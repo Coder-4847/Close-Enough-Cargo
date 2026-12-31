@@ -657,7 +657,7 @@ if (wants('padload')) {
 // The two trucks, from a save that can afford them: buy one, take its job, load it, drive it there.
 const fleetSave = (stars, money, owned) => ({
   version: 8, settings: { sound: false, quality: 'low' }, bestTimes: {}, deliveries: {},
-  company: { name: 'Bump & Sons', named: true, money, stars, reputation: 60, trips: 0, vehicle: 'pickup', fleet: Object.fromEntries(owned.map((v) => [v, { engine: 0, suspension: 0, grip: 0, brakes: 0, capacity: 0, straps: 0 }])) },
+  company: { name: 'Bump & Sons', named: true, money, stars, reputation: 60, trips: 0, vehicle: 'pickup', awards: owned.length > 3 ? ['fleet'] : [], fleet: Object.fromEntries(owned.map((v) => [v, { engine: 0, suspension: 0, grip: 0, brakes: 0, capacity: 0, straps: 0 }])) },
 });
 const openWith = async (save, options) => {
   const page = await open('?debug&quality=low&fast', options);

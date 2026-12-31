@@ -94,7 +94,7 @@
 - Run playtest scenarios at most two at a time here. More, and they starve each other and fail.
 
 ## Tuning notes (Phase 8)
-- All reaction numbers are in `ODD` in `src/config/cargo.ts`. Every reaction gives at least about 1.5 s of notice.
+- All reaction numbers are in `ODD` in `src/sim/Oddities.ts`. Every reaction gives at least about 1.5 s of notice.
 - Drivers: $12 to $450 an hour each, $898 for all six. One good late delivery pays more than a full 8 hours of most of them. Judge again in Phase 10.
 - The cat will not walk while the truck shakes, so driving fast over rough ground keeps it still, at the usual cost.
 
