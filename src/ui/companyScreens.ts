@@ -199,7 +199,7 @@ export function partCard(c: Company, id: UpgradeId, v: VehicleId, now: readonly 
 <table><tbody>${rows}</tbody></table>
 <div class="menu">
   ${next ? `<button class="buy${short > 0 ? ' short' : ''}" data-do="buy" ${short > 0 ? 'aria-disabled="true"' : 'data-strong'}>${short > 0 ? `${money(short)} short` : `Fit it for ${money(cost ?? 0)}`}</button>` : ''}
-  <button data-do="testDrive">Test drive</button>
+  <button data-do="testDrive">${isBoat(v) ? 'Sea trial' : 'Test drive'}</button>
 </div>`;
 }
 

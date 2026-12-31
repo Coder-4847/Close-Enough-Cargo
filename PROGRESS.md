@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 5 (Pickup campaign and trucks). Waiting for the owner to say "next" before starting Phase 6.
+**Current phase:** 6 (Boats). Waiting for the owner to say "next" before starting Phase 7.
 
 ## Decisions
 - Layers: `sim` and `physics` never import rendering, UI or the DOM. `render` reads the simulation and never writes to it.
@@ -23,13 +23,25 @@
 - Stars are pay targets, worked out per contract from what a sensible load is worth.
 - Save version 2 adds `deliveries`. Version 1 saves migrate.
 
+## How the sea works (Phase 6)
+- `sim/Sea.ts` is the only wave system. Height depends on place and time alone, so the same moment always gives the same wave. Physics reads it directly, and `render/sea/Water.ts` samples it into a line texture every frame.
+- `sim/Boat.ts` measures the water at several stations along the hull. Each station gives lift, drag and, once the rail is under, water in the bilge. Too much water sinks the boat.
+- The view is from the side, so a boat lists by bow and stern, and capsizes end over end. The panel in the yard shows Stern to Bow and reads the real trim.
+- `sim/Waters.ts` runs debris, whirlpools, rocks and the seabed. A hard knock (1.1 m/s or more) holes the hull. The pump copes with a small leak if you slow down.
+- Whirlpools wake and rest on a clock, tides rise and fall on a clock. Every hazard can be waited out.
+- Lost cargo floats if it weighs less than the water it pushes aside, otherwise it sinks. The numbers come from each item's weight and size.
+- Boats and trucks share the `Craft` interface, so the camera, cargo, straps, scoring and pay did not need a second version.
+- The water mirror is a second, small render of layer `MIRROR`. Low and Medium skip it and reflect the sky only. Every light must also be on that layer.
+- Save version 6 marks the arrival of boats. Nothing is converted, because the fleet already allowed for more vehicles.
+- The payslip ignores taps for its first 0.7 s, so a finger still on the brake can't press "New load".
+
 ## How the roads and trucks work (Phase 5)
 - `config/vehicles.ts` holds the three vehicles: size, axles, crane height and the tuning that differs from the pickup. `vehicleTuning(id)` gives the full tuning.
 - `sim/routes.ts` holds all twelve roads. Each plan names its vehicle, region, surface, one-line idea and hazards. `sim/Hazards.ts` runs the hazards, `render/HazardView.ts` draws them.
 - The lorry's trailer is a real joint. In a side view it can only fold up or down, so a jackknife is the joint lifting: `strain` builds while the trailer shoves harder than the tyres can hold, faster on ice.
 - `straighten()` in `PhysicsWorld` merges ground points that lie on one line. Without it, long cargo on a flat yard touched dozens of tiny edges and a physics step took up to 49 ms.
 - Rocks crumble after half a second under a wheel, and a gap that wedges the truck counts as a fall. Nothing can trap a trip for good.
-- Upgrades belong to a vehicle. The board always offers one job for each vehicle you own.
+- Upgrades belong to a vehicle. The board shows three jobs: always one for the newest vehicle, and the others take turns.
 - Save version 5 turns `company.upgrades` into `company.fleet`. Older saves keep their pickup and its parts.
 - Regions change colours, plants, skyline and landmarks through `biome`. Valley, desert and frost share the same shaders.
 - The big yards don't fit a phone at a useful size, so with touch or a controller the view follows the hook.
@@ -61,6 +73,12 @@
 - `?quality=ultra` forces a preset for one visit. `?fast` draws small and only every tenth frame, for the automated playtest.
 - Run playtest scenarios at most two at a time here. More, and they starve each other and fail.
 
+## Tuning notes (Phase 6)
+- Boats cost $5,000 (coaster, level 4) and $14,000 (barge, level 6).
+- A sensible run finishes all six crossings with a full load. Full throttle all the way sinks the boat on five of the six; Lagoon Run only costs an item.
+- Cargo rarely gets scratched at sea. The danger is losing it or the boat, so careful sailing pays well. Judge again in Phase 10.
+- The boats were bow-heavy when empty until the centre of mass moved aft.
+
 ## Tuning notes (Phase 5)
 - 0 to 50 km/h, stock and empty: pickup 2.4 s, flatbed 5.4 s, lorry 6.0 s. Stopping from 50: 11.5 m, 15.0 m, 14.9 m.
 - Trucks cost $2,500 (level 3) and $9,000 (level 5).
@@ -83,7 +101,7 @@
 - Proving Ground times: about 55 s careful, 44 s normal, 36 s fast with air control. Holding the gas flips the truck.
 
 ## Known issues
-- Tags can't be pushed from the cloud session (HTTP 403). `phase-1` belongs on `187eeed`. `phase-2` belongs on the deployed Phase 2 commit, `8335dc1`. `phase-3` belongs on `f697398`. `phase-4` belongs on `d9bc37f`.
+- Tags can't be pushed from the cloud session (HTTP 403). `phase-1` belongs on `187eeed`. `phase-2` belongs on the deployed Phase 2 commit, `8335dc1`. `phase-3` belongs on `f697398`. `phase-4` belongs on `d9bc37f`. `phase-5` belongs on `beed0e4`.
 - The horn from the controls table isn't built yet. It needs a phase: suggest Phase 9 with the other sounds.
 - Real frame rates are unmeasured: the cloud machine has no graphics card.
 - No gameplay bugs confirmed. Real phones, real controllers, rumble, Firefox and Safari are untested.

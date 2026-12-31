@@ -181,7 +181,7 @@ const TEMPLATE = `
       <tr><th>Longest air</th><td data-id="air"></td></tr>
     </tbody></table>
     <div class="menu">
-      <button data-do="restart" data-first>Drive again</button>
+      <button data-do="restart" data-first data-id="againLabel">Drive again</button>
       <button data-do="quit">Back</button>
     </div>
   </div>
@@ -344,7 +344,7 @@ export class Ui {
     this.loading = loading;
     const html = (list: readonly (readonly [string, string])[]): string =>
       list.map(([key, what]) => `<div><dt>${key}</dt><dd>${what}</dd></div>`).join('');
-    const list = html((loading ? LOAD_PROMPTS : PROMPTS)[this.current]);
+    const list = html((loading ? LOAD_PROMPTS : PROMPTS)[this.current].map(([key, what]) => [key, this.afloat && what === 'Tilt in the air' ? 'Lift, dip the bow' : what] as const));
     this.root.querySelectorAll('.prompts').forEach((el) => (el.innerHTML = list));
     const keys = this.root.querySelector('.keys');
     if (keys) keys.innerHTML = html(LOAD_PROMPTS[this.current]);
@@ -353,6 +353,7 @@ export class Ui {
   /** Sets up the parts of the HUD that differ between a delivery and a test drive. */
   trip(delivery: boolean, loading: boolean, afloat = false): void {
     this.afloat = afloat;
+    this.text('againLabel', afloat ? 'Sail again' : 'Drive again');
     this.text('departLabel', afloat ? 'Cast off' : 'Drive off');
     this.text('tailLabel', afloat ? 'Stern' : 'Tail');
     this.text('noseLabel', afloat ? 'Bow' : 'Nose');
