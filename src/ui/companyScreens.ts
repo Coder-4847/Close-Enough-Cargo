@@ -130,7 +130,7 @@ export function jobCards(jobs: readonly Contract[], routes: readonly Route[]): s
       const stars = starTargets(c);
       const twist = c.modifier && MODIFIERS[c.modifier];
       return `<button class="job${c.day ? ' daily' : ''}" data-do="take" data-arg="${c.id}"${i === 0 ? ' data-first' : ''} aria-label="${c.day ? 'Job of the day. ' : ''}${twist ? `${twist.name}. ` : ''}${c.title} for ${safe(c.client)}. ${summary(c.cargo)}">
-  <span class="stub"><b>${c.day ? 'Job of the day ×1.5' : ROAD_NAME[c.route]}</b><span>${c.day ? ROAD_NAME[c.route] : `${VEHICLES[vehicleFor(c)].name}<i>, ${route?.finishX.toFixed(0)} m</i>`}</span></span>
+  <span class="stub"><b>${c.day ? "Today's job ×1.5" : ROAD_NAME[c.route]}</b><span>${c.day ? ROAD_NAME[c.route] : `${VEHICLES[vehicleFor(c)].name}<i>, ${route?.finishX.toFixed(0)} m</i>`}</span></span>
   <span class="job-title">${c.title}</span>
   <span class="client">${safe(c.client)}</span>
   ${twist ? `<span class="twist"><b>${twist.name} +${Math.round(twist.share * 100)}%</b><span>${twist.about}</span></span>` : `<span class="note">${c.note}</span>`}

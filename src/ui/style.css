@@ -196,6 +196,8 @@ h3 { font-size: 23px; }
 .stub { display: flex; justify-content: space-between; gap: 10px; margin: 0 -22px 18px; padding: 13px 22px 12px; border-bottom: 2px dashed rgb(42 38 34 / 0.3); font-size: 13px; color: var(--soft); }
 .stub b { color: var(--accent); white-space: nowrap; }
 .stub i { font-style: normal; }
+.stub span { white-space: nowrap; }
+.daily .stub span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Punched holes where the stub tears off. */
 .stub::before, .stub::after { content: ''; position: absolute; top: 37px; width: 14px; height: 14px; border-radius: 50%; background: #75695a; }
 .stub::before { left: -7px; }
@@ -439,8 +441,8 @@ body[data-device='touch'] .gauge { display: none; }
   .goods { width: 25px; height: 25px; }
   .terms { padding: 7px 0; gap: 3px 8px; font-size: 12px; }
   .terms b { font-size: 15px; }
-  .goal { padding-top: 9px; font-size: 14px; }
-  .goal .star { width: 11px; height: 11px; }
+  .goal { padding-top: 9px; font-size: 13px; letter-spacing: -0.01em; }
+  .goal .star { width: 9px; height: 9px; }
   .goal b { margin-left: 3px; }
   .shop { gap: 8px 0; }
   .lines { padding: 4px; }
@@ -465,6 +467,7 @@ body[data-device='touch'] .gauge { display: none; }
   .road { padding: 14px 16px 8px; }
   .road .fine { margin-top: 3px; font-size: 12px; line-height: 1.25; }
   .road :is(th, td) { padding: 3px 0; }
+  .road:has(.menu) tr:nth-child(4) { display: none; }
   .road .menu { margin-top: 6px; }
   .profile { height: 40px; margin-top: 6px; }
   .road .menu { grid-template-columns: 1fr; }
