@@ -211,7 +211,7 @@ function start(): void {
     const title = next === 'menu' || (next === 'settings' && settingsFrom === 'menu');
     const { innerWidth: w, innerHeight: h } = window;
     // Slide the view so the truck stands beside the card instead of behind it.
-    renderer.menuShift = title && h <= 460 ? 0.13 : next === 'delivered' && w >= 1000 ? (w * 0.94 - 720) / w / 2 - 0.5 : 0;
+    renderer.menuShift = title && h <= 460 ? 0.13 : next === 'delivered' && w >= 1000 ? (w * 0.94 - 720) / w / 2 - (sim.vehicle === 'pickup' ? 0.5 : 0.59) : 0;
     // Time passes at the base too: a different light after every job.
     const playing = ['load', 'drive', 'paused', 'finished', 'delivered'].includes(next);
     renderer.hour = title ? 0.8 : playing ? null : ([0.35, 0.85, 1.25][company.trips % 3] ?? 0.5);

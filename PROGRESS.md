@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 4 (The tycoon). Waiting for the owner to say "next" before starting Phase 5.
+**Current phase:** 5 (Pickup campaign and trucks). Waiting for the owner to say "next" before starting Phase 6.
 
 ## Decisions
 - Layers: `sim` and `physics` never import rendering, UI or the DOM. `render` reads the simulation and never writes to it.
@@ -23,8 +23,20 @@
 - Stars are pay targets, worked out per contract from what a sensible load is worth.
 - Save version 2 adds `deliveries`. Version 1 saves migrate.
 
+## How the roads and trucks work (Phase 5)
+- `config/vehicles.ts` holds the three vehicles: size, axles, crane height and the tuning that differs from the pickup. `vehicleTuning(id)` gives the full tuning.
+- `sim/routes.ts` holds all twelve roads. Each plan names its vehicle, region, surface, one-line idea and hazards. `sim/Hazards.ts` runs the hazards, `render/HazardView.ts` draws them.
+- The lorry's trailer is a real joint. In a side view it can only fold up or down, so a jackknife is the joint lifting: `strain` builds while the trailer shoves harder than the tyres can hold, faster on ice.
+- `straighten()` in `PhysicsWorld` merges ground points that lie on one line. Without it, long cargo on a flat yard touched dozens of tiny edges and a physics step took up to 49 ms.
+- Rocks crumble after half a second under a wheel, and a gap that wedges the truck counts as a fall. Nothing can trap a trip for good.
+- Upgrades belong to a vehicle. The board always offers one job for each vehicle you own.
+- Save version 5 turns `company.upgrades` into `company.fleet`. Older saves keep their pickup and its parts.
+- Regions change colours, plants, skyline and landmarks through `biome`. Valley, desert and frost share the same shaders.
+- The big yards don't fit a phone at a useful size, so with touch or a controller the view follows the hook.
+- Holes add their exact edges to the ground mesh. Otherwise sky shows through where two meshes meet.
+
 ## How the company works (Phase 4)
-- `src/company` is pure rules: `company.ts` (money, stars, reputation, six levels), `upgrades.ts` (six lines, five levels), `contracts.ts` (14 jobs, a board of three that changes after every delivery).
+- `src/company` is pure rules: `company.ts` (money, stars, reputation, six levels), `upgrades.ts` (six lines, five levels), `contracts.ts` (a board of three that changes after every delivery).
 - Stars from every delivery add up and set the company level (0, 3, 8, 16, 28, 44). Levels open roads and add to the base.
 - Reputation (0 to 100, starts at 40) moves with the stars earned and adds up to 20% to the pay.
 - `fit(base, levels, out)` turns base tuning plus upgrades into the truck's tuning. The debug sliders change the base.
@@ -34,7 +46,6 @@
 - `truckKit.ts` holds the parts you can see, `baseStages.ts` the buildings. Tyres get wider and blockier but never taller, so the drawn wheel is the wheel that rolls.
 - Changing road rebuilds the scenery behind a title card (`ui.veil`).
 - Menus move the highlight to the nearest control in the pressed direction, measured on screen. The `company` playtest proves arrow keys reach every button.
-- Windmill Ridge and Quarry Road were built early so the board and map are real. They count towards Phase 5's six pickup routes.
 - Save version 4 adds `company`. Older saves get their best delivery pay as starting money and up to three stars.
 
 ## How the look works (Phase 3)
@@ -49,6 +60,12 @@
 - Save version 3 adds `settings.quality`. Older saves start on auto.
 - `?quality=ultra` forces a preset for one visit. `?fast` draws small and only every tenth frame, for the automated playtest.
 - Run playtest scenarios at most two at a time here. More, and they starve each other and fail.
+
+## Tuning notes (Phase 5)
+- 0 to 50 km/h, stock and empty: pickup 2.4 s, flatbed 5.4 s, lorry 6.0 s. Stopping from 50: 11.5 m, 15.0 m, 14.9 m.
+- Trucks cost $2,500 (level 3) and $9,000 (level 5).
+- Lorry fold: under 0.06 rad when driven calmly, 0.27 to 0.40 rad braking hard on ice from 50 to 65 km/h. It counts as a jackknife from 0.24 rad.
+- Big Grade first used ice-like snow and steeper slopes. A stock flatbed at its rated load could not climb it, so grip went up to 0.4 and the slopes came down.
 
 ## Tuning notes (Phase 4)
 - Upgrades cost $350, $750, $1,500, $2,800 and $5,000 in every line. A stock Mill Lane run pays about $600.
@@ -66,7 +83,7 @@
 - Proving Ground times: about 55 s careful, 44 s normal, 36 s fast with air control. Holding the gas flips the truck.
 
 ## Known issues
-- Tags can't be pushed from the cloud session (HTTP 403). `phase-1` belongs on `187eeed`. `phase-2` belongs on the deployed Phase 2 commit, `8335dc1`. `phase-3` belongs on `f697398`.
+- Tags can't be pushed from the cloud session (HTTP 403). `phase-1` belongs on `187eeed`. `phase-2` belongs on the deployed Phase 2 commit, `8335dc1`. `phase-3` belongs on `f697398`. `phase-4` belongs on `d9bc37f`.
 - The horn from the controls table isn't built yet. It needs a phase: suggest Phase 9 with the other sounds.
 - Real frame rates are unmeasured: the cloud machine has no graphics card.
 - No gameplay bugs confirmed. Real phones, real controllers, rumble, Firefox and Safari are untested.

@@ -1,5 +1,5 @@
 // Plays the built game in a real browser: node scripts/playtest.mjs [url] [outDir] [scenario,...]
-// Scenarios: keyboard, route, phone, controller, debug, delivery, company, phoneload, padload, graphics. Run them as separate processes to save time.
+// Scenarios: keyboard, route, phone, controller, debug, delivery, company, phoneload, padload, graphics, flatbed, lorry, phonelorry. Run them as separate processes to save time.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -216,7 +216,7 @@ const until = async (page, test, ms = 45000) => {
 };
 const hideDebug = (page) => page.addStyleTag({ content: '.debug{display:none}' });
 /** Drive the loaded truck with real keys, gently, and stop in the bay. */
-const driveKeys = async (page, down, up, shots) => {
+const driveKeys = async (page, down, up, shots, top = 11.5) => {
   let gas = false;
   let brake = false;
   const set = async (g, b) => {
@@ -229,35 +229,36 @@ const driveKeys = async (page, down, up, shots) => {
   while (Date.now() < end) {
     const s = await page.evaluate(() => {
       const { sim, screen } = window.__game;
-      const bay = sim.route.delivery.bay;
+      const { bay } = sim.route.delivery;
+      const { reach, axles } = sim.truck;
       const x = sim.truck.chassis.body.getPosition().x;
-      return { screen, x, v: sim.truck.forwardSpeed, left: (bay.from + bay.to) / 2 + 1 - x, flipped: sim.flippedFor };
+      return { screen, x, big: axles.length > 2, v: sim.truck.forwardSpeed, left: (bay.from + bay.to) / 2 - (reach.back + reach.front) / 2 - x, flipped: sim.flippedFor };
     });
     if (s.screen === 'delivered') break;
     if (s.flipped > 2) throw new Error('Flipped');
-    const want = s.left < 0 ? 0 : Math.min(11.5, Math.sqrt(3 * s.left));
-    await set(s.v < want - 0.7 && s.left > 1, s.v > want + 1 || (s.left < 2 && s.v > 0.3));
+    const want = s.left < 0 ? 0 : Math.min(top, Math.sqrt((s.big ? 2 : 3) * s.left));
+    // Overshot: hold the brake to back up.
+    if (s.left < -1 && Math.abs(s.v) < 3) await set(false, s.v > -1.2);
+    else await set(s.v < want - 0.7 && s.left > 1, s.v > want + 1 || (s.left < 2 && s.v > 0.3));
     if (shots.length && s.x > shots[0][0]) await shot(page, shots.shift()[1]);
     await page.waitForTimeout(25);
   }
   await set(false, false);
 };
-
-// A whole delivery with a real mouse and keyboard.
-if (wants('delivery')) {
-  const page = await open('?debug&quality=low&fast', desktop);
-  await hideDebug(page);
-  // Start, name, base, board, first job: five presses of Enter.
-  for (const screen of ['name', 'base', 'board', 'load']) {
-    await page.keyboard.press('Enter');
-    await arrive(page, screen);
-  }
-  await page.waitForTimeout(700);
-  await shot(page, '60-yard');
-  check('Enter leads all the way to the yard', (await yard(page)).screen === 'load');
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(200);
-  check('an empty truck cannot leave', (await yard(page)).screen === 'load');
+const keys = (page) => {
+  const key = { gas: 'd', brake: 'a' };
+  return [(k) => page.keyboard.down(key[k]), (k) => page.keyboard.up(key[k])];
+};
+/** Picks items up and sets them down with a real mouse: (yard index, x on the truck, screenshot name). */
+const settled = (page) =>
+  page.waitForFunction(() => {
+    const { x } = window.__game.toScreen(0, 0);
+    const same = Math.abs(x - (window.__was ?? 1e9)) < 0.2;
+    window.__was = x;
+    window.__still = same ? (window.__still ?? 0) + 1 : 0;
+    return window.__still > 9;
+  }, null, { timeout: 40000, polling: 300 });
+const mouseCrane = (page) => {
   const point = async (x, y, steps) => {
     const p = await page.evaluate(([a, b]) => window.__game.toScreen(a, b), [x, y]);
     await page.mouse.move(p.x, p.y, { steps });
@@ -266,7 +267,7 @@ if (wants('delivery')) {
     await page.mouse.down();
     await page.mouse.up();
   };
-  const put = async (index, x, name) => {
+  return async (index, x, name) => {
     const item = (await yard(page)).items[index];
     const top = item.y + item.h / 2;
     await point(item.x, top + 1.6, 4);
@@ -291,6 +292,24 @@ if (wants('delivery')) {
     await until(page, (q) => q.held === null);
     await page.waitForTimeout(400);
   };
+};
+
+// A whole delivery with a real mouse and keyboard.
+if (wants('delivery')) {
+  const page = await open('?debug&quality=low&fast', desktop);
+  await hideDebug(page);
+  // Start, name, base, board, first job: five presses of Enter.
+  for (const screen of ['name', 'base', 'board', 'load']) {
+    await page.keyboard.press('Enter');
+    await arrive(page, screen);
+  }
+  await page.waitForTimeout(700);
+  await shot(page, '60-yard');
+  check('Enter leads all the way to the yard', (await yard(page)).screen === 'load');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
+  check('an empty truck cannot leave', (await yard(page)).screen === 'load');
+  const put = mouseCrane(page);
   await put(0, -1.05, '61');
   await put(6, -1.1);
   await put(5, -1.1, '62');
@@ -300,10 +319,7 @@ if (wants('delivery')) {
   await page.keyboard.press('Enter');
   await page.waitForTimeout(300);
   check('Enter drives off', (await yard(page)).screen === 'drive');
-  const key = { gas: 'd', brake: 'a' };
-  const down = (k) => page.keyboard.down(key[k]);
-  const up = (k) => page.keyboard.up(key[k]);
-  await driveKeys(page, down, up, [[40, '64-rollers'], [118, '65-hill'], [300, '66-hop'], [425, '67-bay']]);
+  await driveKeys(page, ...keys(page), [[40, '64-rollers'], [118, '65-hill'], [300, '66-hop'], [425, '67-bay']]);
   await page.waitForTimeout(1900);
   await shot(page, '68-payslip');
   const done = await yard(page);
@@ -331,13 +347,13 @@ if (wants('delivery')) {
   await page.reload();
   await page.waitForFunction(() => window.__game);
   const kept = await page.evaluate(() => window.__game.company);
-  check('company survives a refresh', kept.money === earned - 350 && kept.upgrades.engine === 1 && kept.trips === 1 && (await power()) > stock, JSON.stringify(kept));
+  check('company survives a refresh', kept.money === earned - 350 && kept.fleet.pickup.engine === 1 && kept.trips === 1 && (await power()) > stock, JSON.stringify(kept));
   await page.context().close();
 }
 
 // Every company screen, by keyboard on a desktop and by touch on two phones: nothing cut off, nothing too small, nothing dead.
 if (wants('company')) {
-  const rich = { version: 4, settings: { sound: false, quality: 'low' }, bestTimes: {}, deliveries: { 'mill-lane': { pay: 642, stars: 2 } }, company: { name: 'Wobbly Wheels & Sons', named: true, money: 12345, stars: 17, reputation: 80, trips: 7, upgrades: { engine: 5, suspension: 2, grip: 3, brakes: 0, capacity: 4, straps: 1 } } };
+  const rich = { version: 5, settings: { sound: false, quality: 'low' }, bestTimes: {}, deliveries: { 'mill-lane': { pay: 642, stars: 2 } }, company: { name: 'Wobbly Wheels & Sons', named: true, money: 12345, stars: 17, reputation: 80, trips: 7, fleet: { pickup: { engine: 5, suspension: 2, grip: 3, brakes: 0, capacity: 4, straps: 1 } }, vehicle: 'pickup' } };
   const phone = { hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
   const sizes = [['desktop', desktop], ['phone', { ...phone, viewport: { width: 844, height: 390 } }], ['small phone', { ...phone, viewport: { width: 667, height: 375 } }]];
   for (const [name, options] of sizes) {
@@ -377,18 +393,32 @@ if (wants('company')) {
         check('a finished line has nothing to sell', !(await page.isVisible('.part [data-do=buy]')));
         await press('[data-arg=brakes]');
         await press('[data-do=buy]');
-        check('buying takes the money and fits the part', await page.evaluate(() => window.__game.company.money === 12345 - 350 && window.__game.company.upgrades.brakes === 1));
+        check('buying takes the money and fits the part', await page.evaluate(() => window.__game.company.money === 12345 - 350 && window.__game.company.fleet.pickup.brakes === 1));
         await press('[data-arg=capacity]');
+        await look('workshop');
+        await press('[data-arg=artic]');
+        await look('workshop');
+        check('a lorry waits for its level', await page.evaluate(() => window.__game.sim.vehicle === 'artic' && !document.querySelector('.part [data-do=buyVehicle]:not([aria-disabled=true]):not([disabled])')));
+        await press('[data-arg=flatbed]');
+        await look('workshop');
+        await press('[data-do=buyVehicle]');
+        check('a flatbed can be bought', await page.evaluate(() => window.__game.company.money === 12345 - 350 - 2500 && !!window.__game.company.fleet.flatbed));
         await look('workshop');
         await press('[data-do=testDrive]');
         await arrive(page, 'drive');
         await page.evaluate(() => document.querySelector('.pause').click());
         await press('[data-do=quit]');
         await look('workshop');
+        check('the test drive comes back to the same truck', await page.evaluate(() => window.__game.sim.vehicle === 'flatbed'));
       }
       if (screen === 'map') {
         await press('[data-arg=quarry-road]');
         check('map shows the quarry', (await page.textContent('.road h3')) === 'Quarry Road');
+        for (const region of ['desert', 'frost']) {
+          await press(`[data-arg=${region}]`);
+          await look('map');
+          await page.screenshot({ path: `${out}/75-${name.replace(' ', '-')}-map-${region}.png` });
+        }
       }
       await press('[data-do=back]');
       await arrive(page, 'base');
@@ -425,25 +455,18 @@ if (wants('company')) {
   }
 }
 
-// Crane by touch on a phone.
-if (wants('phoneload')) {
-  const page = await open('?debug&quality=low&fast', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-  await hideDebug(page);
-  for (const [button, screen] of [['[data-do=work]', 'name'], ['[type=submit]', 'base'], ['[data-do=openBoard]', 'board'], ['.job', 'load']]) {
-    await page.tap(`.screen.on ${button} >> nth=0`);
-    await arrive(page, screen);
-  }
-  await page.waitForTimeout(700);
-  await shot(page, '70-phone-yard');
+const touchCrane = async (page) => {
   const cdp = await page.context().newCDPSession(page);
   const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  // Pixels to a metre, and the crane moves 1.8 times as far as the finger.
+  const scale = await page.evaluate(() => window.__game.toScreen(1, 0).x - window.__game.toScreen(0, 0).x);
   /** Drags the crane until `value` is where we want it, one swipe at a time. */
-  const dragTo = async (value, target) => {
-    for (let i = 0; i < 30; i++) {
+  return async (value, target) => {
+    for (let i = 0; i < 40; i++) {
       const s = await yard(page);
       const d = target(s);
       if (Math.hypot(d.x, d.y) < 0.12 && s.swing < 0.25) return;
-      const k = 27;
+      const k = scale / 1.8;
       const dx = Math.max(Math.min(d.x * k, 150), -150);
       const dy = Math.max(Math.min(-d.y * k, 90), -90);
       await touch('touchStart', 420, 190);
@@ -464,6 +487,19 @@ if (wants('phoneload')) {
     }
     throw new Error(`Could not drag to ${value}`);
   };
+};
+
+// Crane by touch on a phone.
+if (wants('phoneload')) {
+  const page = await open('?debug&quality=low&fast', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  await hideDebug(page);
+  for (const [button, screen] of [['[data-do=work]', 'name'], ['[type=submit]', 'base'], ['[data-do=openBoard]', 'board'], ['.job', 'load']]) {
+    await page.tap(`.screen.on ${button} >> nth=0`);
+    await arrive(page, screen);
+  }
+  await page.waitForTimeout(700);
+  await shot(page, '70-phone-yard');
+  const dragTo = await touchCrane(page);
   const crate = (await yard(page)).items[8];
   await dragTo('crate', (s) => ({ x: crate.x - s.hook.x, y: crate.y + 0.6 - s.hook.y }));
   await shot(page, '71-phone-reach');
@@ -556,6 +592,99 @@ if (wants('padload')) {
   check('X drives off', (await yard(page)).screen === 'drive');
   await press(9);
   await shot(page, '81-pad-pause');
+  await page.context().close();
+}
+
+// The two trucks, from a save that can afford them: buy one, take its job, load it, drive it there.
+const fleetSave = (stars, money, owned) => ({
+  version: 5, settings: { sound: false, quality: 'low' }, bestTimes: {}, deliveries: {},
+  company: { name: 'Bump & Sons', named: true, money, stars, reputation: 60, trips: 0, vehicle: 'pickup', fleet: Object.fromEntries(owned.map((v) => [v, { engine: 0, suspension: 0, grip: 0, brakes: 0, capacity: 0, straps: 0 }])) },
+});
+const openWith = async (save, options) => {
+  const page = await open('?debug&quality=low&fast', options);
+  await page.evaluate((s) => localStorage.setItem('close-enough-cargo', JSON.stringify(s)), save);
+  await page.reload();
+  await page.waitForFunction(() => window.__game);
+  await hideDebug(page);
+  return page;
+};
+const haul = [
+  { name: 'flatbed', stars: 9, money: 2600, owned: ['pickup'], kind: 'log', at: [2.2, 2.2], road: 'timber-line', top: 11, shots: [[120, 'mud'], [320, 'bog'], [500, 'nearly']] },
+  { name: 'lorry', id: 'artic', stars: 30, money: 9100, owned: ['pickup', 'flatbed'], kind: 'container', at: [2, 5.4], road: 'rattle-pass', top: 9, shots: [[170, 'rocks'], [300, 'middle'], [440, 'nearly']] },
+];
+for (const h of haul) {
+  if (!wants(h.name)) continue;
+  const id = h.id ?? h.name;
+  const page = await openWith(fleetSave(h.stars, h.money, h.owned), desktop);
+  await page.keyboard.press('Enter');
+  await arrive(page, 'base');
+  await page.click('.screen.on [data-do=openWorkshop]');
+  await arrive(page, 'workshop');
+  await page.click(`.screen.on [data-arg=${id}]`);
+  await page.waitForTimeout(500);
+  await shot(page, `100-${h.name}-sale`);
+  await page.click('.screen.on [data-do=buyVehicle]');
+  await page.waitForTimeout(300);
+  check(`${h.name} is bought`, await page.evaluate(([v, left]) => !!window.__game.company.fleet[v] && window.__game.company.money === left, [id, h.money - (id === 'artic' ? 9000 : 2500)]));
+  await page.keyboard.press('Escape');
+  await arrive(page, 'base');
+  await page.click('.screen.on [data-do=openBoard]');
+  await arrive(page, 'board');
+  await page.keyboard.press('Enter');
+  await arrive(page, 'load');
+  check(`its first job is on ${h.road}`, await page.evaluate(() => window.__game.sim.route.id) === h.road);
+  await settled(page);
+  await shot(page, `101-${h.name}-yard`);
+  const put = mouseCrane(page);
+  const front = await page.evaluate(() => window.__game.sim.truck.spec.bed.to);
+  for (const [n, x] of h.at.entries()) {
+    // Whatever lies on top, nearest the truck.
+    const { items } = await yard(page);
+    const next = items.map((it, i) => ({ ...it, i })).filter((it) => it.kind === h.kind && it.x < -4.5).sort((a, b) => b.y - a.y || b.x - a.x)[0];
+    await put(next.i, front - x, n ? undefined : `102-${h.name}`);
+  }
+  const s = await yard(page);
+  check(`mouse loads the ${h.name}`, s.load.length === 2, s.load.join(', '));
+  await shot(page, `103-${h.name}-loaded`);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  await driveKeys(page, ...keys(page), h.shots.map(([x, n]) => [x, `104-${h.name}-${n}`]), h.top);
+  await page.waitForTimeout(1900);
+  await shot(page, `105-${h.name}-paid`);
+  const done = await yard(page);
+  check(`${h.name} delivery is paid`, done.screen === 'delivered' && done.result?.total > 400, JSON.stringify(done.result));
+  await page.context().close();
+}
+
+// The biggest yard on a small screen, by touch: the view follows the hook.
+if (wants('phonelorry')) {
+  const page = await openWith(fleetSave(30, 0, ['pickup', 'flatbed', 'artic']), { viewport: { width: 667, height: 375 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  for (const [button, screen] of [['[data-do=work]', 'base'], ['[data-do=openBoard]', 'board'], ['.job', 'load']]) {
+    await page.tap(`.screen.on ${button} >> nth=0`);
+    await arrive(page, screen);
+  }
+  await settled(page);
+  await shot(page, '110-phone-lorry-yard');
+  const dragTo = await touchCrane(page);
+  const { items } = await yard(page);
+  const i = items.findIndex((it) => it.kind === 'drum');
+  await dragTo('over the drum', (s) => ({ x: items[i].x - s.hook.x, y: items[i].y + items[i].h / 2 + 1.5 - s.hook.y }));
+  await dragTo('drum', (s) => ({ x: items[i].x - s.hook.x, y: items[i].y + items[i].h / 2 + 0.1 - s.hook.y }));
+  await shot(page, '111-phone-lorry-reach');
+  await page.tap('[data-action=grab]');
+  await until(page, (s) => s.held === 'drum');
+  await dragTo('up', (s) => ({ x: 0, y: 4.6 - s.items[i].y }));
+  await dragTo('trailer', (s) => ({ x: -4 - s.items[i].x, y: 0 }));
+  await shot(page, '112-phone-lorry-hang');
+  await dragTo('deck', (s) => ({ x: 0, y: s.landing ? s.landing.y + 0.04 - s.items[i].y : 0 }));
+  await page.tap('[data-action=grab]');
+  await until(page, (s) => s.held === null);
+  await page.waitForTimeout(500);
+  check('touch loads the lorry', (await yard(page)).load.length === 1, (await yard(page)).load.join());
+  await page.tap('.depart');
+  await page.waitForTimeout(900);
+  await shot(page, '113-phone-lorry-off');
+  check('the lorry drives off by touch', (await yard(page)).screen === 'drive');
   await page.context().close();
 }
 

@@ -392,9 +392,11 @@ body:not([data-device='touch']) .touch { display: none; }
   .goal .star { width: 7px; height: 7px; }
   .goal b { margin-left: 2px; }
   .shop { grid-template-columns: 205px 1fr 215px; }
-  .part { padding: 10px 12px 4px; }
-  .part th { font-size: 12px; }
-  .part td { font-size: 14px; }
+  .part { padding: 10px 10px 4px; }
+  .part th { font-size: 11.5px; }
+  .part td { font-size: 13.5px; letter-spacing: -0.01em; }
+  .part td.to { width: 17px; padding-left: 2px; }
+  .part th { letter-spacing: -0.01em; }
   .atlas { grid-template-columns: minmax(0, 1fr) 212px; }
   .chart { height: auto; width: 100%; }
   .shop .tabs { gap: 4px; }
