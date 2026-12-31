@@ -27,6 +27,8 @@ export class GameRenderer {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 1, 800);
   private readonly sun = new THREE.DirectionalLight('#ffffff', 3);
+  /** Always in the scene, even when off: changing the number of lights rebuilds every shader. */
+  private readonly workshop = new THREE.PointLight('#ffb868', 0, 6, 1.8);
   private readonly fog = new THREE.Fog('#ffffff', 40, 400);
   private readonly mood = new Mood();
   private readonly skyLight: SkyLight;
@@ -39,6 +41,8 @@ export class GameRenderer {
   private quality: Quality = QUALITY.high;
   private post: Post | null = null;
   private world: WorldView | null = null;
+  /** Last route's scenery, kept until the new one is drawn, so shared shaders aren't compiled twice. */
+  private retired: WorldView | null = null;
   private route: Route | null = null;
   private time = 0;
   /** Share of the view width to slide the truck right, clear of the menu card. */
@@ -71,7 +75,7 @@ export class GameRenderer {
     this.sun.shadow.normalBias = 0.035;
     this.sun.shadow.radius = 2.2;
     Object.assign(this.sun.shadow.camera, { left: -SHADOW_SPAN, right: SHADOW_SPAN, top: SHADOW_SPAN, bottom: -SHADOW_SPAN, near: 1, far: 170 });
-    this.scene.add(this.sun, this.sun.target);
+    this.scene.add(this.sun, this.sun.target, this.workshop);
     this.rig = new CameraRig(tuning, (FOV * Math.PI) / 360);
     this.setQuality(quality);
   }
@@ -119,11 +123,14 @@ export class GameRenderer {
     if (this.route === route) return;
     if (this.world) {
       this.scene.remove(this.world.group);
-      this.world.dispose();
+      this.retired?.dispose();
+      this.retired = this.world;
     }
     this.route = route;
     this.world = new WorldView(route);
     this.world.setQuality(this.quality);
+    this.workshop.intensity = this.world.yard ? 9 : 0;
+    if (this.world.yard) this.workshop.position.copy(this.world.yard.workshop);
     this.scene.add(this.world.group);
   }
 
@@ -284,6 +291,8 @@ export class GameRenderer {
     this.renderer.info.reset();
     if (this.post) this.post.render(this.mood.exposure, this.time);
     else this.renderer.render(this.scene, this.camera);
+    this.retired?.dispose();
+    this.retired = null;
   }
 
   /** Moves the sun with the camera in whole shadow texels, so edges don't crawl. */

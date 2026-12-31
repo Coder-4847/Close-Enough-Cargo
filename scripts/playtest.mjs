@@ -45,7 +45,7 @@ if (wants('keyboard')) {
   await page.keyboard.press('Enter');
   check('Arrow and Enter start the test drive', (await state(page)).screen === 'drive');
   await page.keyboard.down('d');
-  await page.waitForTimeout(1500);
+  await page.waitForFunction(() => window.__game.sim.truck.forwardSpeed > 3, null, { timeout: 15000 }).catch(() => {});
   await shot(page, '02-accelerate');
   const moving = await state(page);
   check('D accelerates', moving.v > 3, `${moving.v.toFixed(1)} m/s`);
@@ -328,7 +328,18 @@ if (wants('phoneload')) {
       await touch('touchStart', 420, 190);
       for (let j = 1; j <= 4; j++) await touch('touchMove', 420 + (dx * j) / 4, 190 + (dy * j) / 4);
       await touch('touchEnd');
-      await page.waitForTimeout(650);
+      // Let the crane arrive before judging where it is, or each swipe overcorrects the last.
+      await page.waitForTimeout(150);
+      await page
+        .waitForFunction(() => {
+          const c = window.__game.sim.crane;
+          const load = (c.held ?? c.hook).body;
+          const v = load.getLinearVelocity();
+          const x = c.trolley.body.getPosition().x;
+          // Hanging straight down as well as still: a swinging load also stops at the end of each swing.
+          return Math.abs(x - c.target.x) < 0.1 && Math.abs(load.getPosition().x - x) < 0.08 && Math.hypot(v.x, v.y) < 0.2;
+        }, null, { timeout: 8000 })
+        .catch(() => {});
     }
     throw new Error(`Could not drag to ${value}`);
   };
@@ -410,12 +421,12 @@ if (wants('padload')) {
 
 // Graphics: every preset draws, the choice survives a reload, and auto backs off when slow.
 if (wants('graphics')) {
-  const page = await open('?debug&fast', desktop);
+  const page = await open('?debug', desktop);
   const level = () => page.evaluate(() => window.__game.renderer.qualityName);
   const button = page.locator('.screen[data-for="menu"] [data-quality]');
   for (const name of ['low', 'medium', 'high', 'ultra']) {
     await button.click();
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(100);
     check(`graphics set to ${name}`, (await level()) === name, await button.textContent());
     await shot(page, `90-${name}`);
   }

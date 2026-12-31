@@ -29,6 +29,8 @@ function concrete(): THREE.MeshStandardMaterial {
 /** Garage, overhead crane and delivery depot. */
 export class YardView {
   readonly group = new THREE.Group();
+  /** Where the workshop bulb shines from. */
+  readonly workshop = new THREE.Vector3();
   private readonly trolley: THREE.Group;
   private readonly hook: THREE.Group;
   private readonly cable: THREE.Mesh;
@@ -151,9 +153,7 @@ export class YardView {
     for (let i = 0; i < 3; i++) b.add(new THREE.TorusGeometry(0.33, 0.13, 14, 32), plain(PALETTE.rubber, 0.95), [door.x + 1.25, y + 0.2 + i * 0.26, z - 0.5], [Math.PI / 2, 0, 0]);
     b.add(tube(0.02, 0.8, 'y', 6), this.dark, [door.x, y + 3.6, z + 0.6]);
     b.add(new THREE.SphereGeometry(0.1, 16, 12), lamp('#fff2d2', '#ffc878', 6, 2.2), [door.x, y + 3.15, z + 0.6]);
-    const glow = new THREE.PointLight('#ffb868', 9, 6, 1.8);
-    glow.position.set(door.x, y + 2.9, z + 1);
-    this.group.add(glow);
+    this.workshop.set(door.x, y + 2.9, z + 1);
 
     // Rolled-up shutter
     b.add(rbox(door.w + 0.3, 0.55, 0.5, 0.08), this.dark, [door.x, y + door.h + 0.05, front - 0.1]);
