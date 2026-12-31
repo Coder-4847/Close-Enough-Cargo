@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { hash } from '../Baker';
+import type { BiomeId } from '../../sim/Route';
 import type { Mood } from '../mood';
 import { shared } from '../shading';
 import { canvasTexture } from '../textures';
@@ -16,7 +17,7 @@ export class Sky {
   private readonly birds: THREE.InstancedMesh;
   private readonly flocks: { x: number; y: number; z: number; speed: number }[] = [];
 
-  constructor(private readonly from: number, private readonly to: number, base: number) {
+  constructor(private readonly from: number, private readonly to: number, base: number, private readonly biome: BiomeId = 'valley') {
     this.dome = new THREE.Mesh(
       new THREE.SphereGeometry(620, 48, 24),
       new THREE.ShaderMaterial({
@@ -66,7 +67,12 @@ export class Sky {
       for (let x = this.from - reach; x <= this.to + reach; x += 3, i++) {
         const u = x / (1 + k * 0.45);
         const ridge = Math.abs(Math.sin(u * 0.0105 + k * 2.1)) ** 1.5 * 1.05 + Math.sin(u * 0.031 + k * 5) * 0.2 + Math.sin(u * 0.083 + k) * 0.055 + Math.sin(u * 0.21) * 0.018 * (k + 1);
-        const y = base + l.y + ridge * l.amp;
+        // Mesas have flat tops and steep sides. Peaks have neither.
+        const wave = Math.sin(u * 0.021 + k * 2.4) + Math.sin(u * 0.047 + k) * 0.5;
+        const mesa = (Math.min(Math.max((wave - 0.15) * 3.4, 0), 1) * 0.95 + Math.min(Math.max((wave - 0.95) * 5, 0), 1) * 0.35) * (0.85 + 0.12 * Math.sin(u * 0.009 + k)) + Math.sin(u * 0.19) * 0.012;
+        const tooth = (v: number): number => 1 - Math.abs(((((v % 2) + 2) % 2) - 1) * 1);
+        const peak = tooth(u * 0.0135 + k * 0.6) * 0.95 + tooth(u * 0.037 + k) * 0.34 + tooth(u * 0.093) * 0.12;
+        const y = base + l.y + (this.biome === 'desert' ? mesa * 0.95 : this.biome === 'frost' ? peak * 1.25 : ridge) * l.amp;
         position.push(x, y, 0, x, base - 70, 0);
         top.push(0, y - base + 70);
         if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1);
@@ -79,13 +85,16 @@ export class Sky {
         g,
         new THREE.ShaderMaterial({
           side: THREE.DoubleSide,
-          uniforms: { tint: { value: new THREE.Color() }, haze: { value: new THREE.Color() }, rim: { value: new THREE.Color() } },
+          uniforms: { snow: { value: this.biome === 'frost' ? 1 : 0 }, strata: { value: this.biome === 'desert' ? 1 : 0 }, tint: { value: new THREE.Color() }, haze: { value: new THREE.Color() }, rim: { value: new THREE.Color() } },
           vertexShader: 'attribute float below; varying float vBelow; varying float vX; void main() { vBelow = below; vX = position.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
           fragmentShader: /* glsl */ `
-            uniform vec3 tint, haze, rim; varying float vBelow, vX;
+            uniform vec3 tint, haze, rim; uniform float snow, strata; varying float vBelow, vX;
             void main() {
               vec3 c = mix(tint, haze, smoothstep(1.0, 26.0, vBelow) * 0.8);
               c = mix(c, rim, smoothstep(7.0, 0.0, vBelow) * 0.16);
+              float jag = sin(vX * 0.55) * 1.6 + sin(vX * 1.7) * 0.8 + sin(vX * 0.13) * 1.5;
+              c = mix(c, mix(haze, vec3(1.0), 0.55), snow * smoothstep(9.5 + jag, 8.0 + jag, vBelow) * 0.75);
+              c *= 1.0 - strata * 0.1 * step(0.5, fract(vBelow * 0.22 + sin(vX * 0.05) * 0.2)) * smoothstep(24.0, 4.0, vBelow);
               gl_FragColor = vec4(c, 1.0);
               ${TONE}
             }`,

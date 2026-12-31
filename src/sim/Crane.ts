@@ -49,6 +49,7 @@ export class Crane {
     private readonly cargo: readonly CargoItem[],
     readonly rail: { readonly from: number; readonly to: number; readonly y: number; readonly floor: number },
     startX: number,
+    private readonly strength = 500,
   ) {
     this.cable = 3;
     this.trolley = physics.addBody({ type: 'kinematic', position: new Vec2(startX, rail.y) });
@@ -107,7 +108,7 @@ export class Crane {
     target.y = clamp(target.y, rail.floor + 0.1, rail.y - MIN_CABLE);
 
     // Heavy loads make the crane lazier.
-    const strain = 1 / (1 + (this.held?.def.mass ?? 0) / 500);
+    const strain = 1 / (1 + (this.held?.def.mass ?? 0) / this.strength);
     const x = this.trolley.body.getPosition().x;
     const want = clamp((target.x - x) * 4.5, -t.trolleySpeed, t.trolleySpeed) * strain;
     this.speed += clamp(want - this.speed, -t.trolleyAccel * STEP_DT, t.trolleyAccel * STEP_DT);

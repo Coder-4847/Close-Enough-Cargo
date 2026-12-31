@@ -37,6 +37,8 @@ export function clauseText(c: Clause): string {
 export interface Deal {
   readonly rate: number;
   readonly clause: Clause | null;
+  /** Weight that starts to pay extra, in kg. Bigger trucks have a bigger tariff. */
+  readonly tariff?: number;
   /** Share added for a good name, 0 to 0.2. */
   readonly reputation: number;
 }
@@ -53,8 +55,8 @@ function clauseMet(c: Clause, items: readonly PayItem[], seconds: number): boole
 }
 
 /** ×1 up to the tariff weight, then climbing faster the sillier it gets. */
-export function overloadMultiplier(kg: number): number {
-  const { safe, serious } = LOAD_LIMITS;
+export function overloadMultiplier(kg: number, safe: number = LOAD_LIMITS.safe): number {
+  const serious = seriousFor(safe);
   if (kg <= safe) return 1;
   const over = (kg - safe) / (serious - safe);
   const m = over <= 1 ? 1 + over * 0.4 : 1.4 + (over - 1) * 0.7;
@@ -83,9 +85,9 @@ export interface Payslip {
 }
 
 /** Cargo pay only. The multiplier uses the weight still aboard, so spilled ballast earns nothing. */
-export function cargoPay(items: readonly PayItem[], rate = 1): { base: number; multiplier: number } {
+export function cargoPay(items: readonly PayItem[], rate = 1, tariff?: number): { base: number; multiplier: number } {
   const base = items.reduce((sum, i) => sum + (i.pay * i.condition * rate) / 100, 0);
-  return { base: Math.round(base), multiplier: overloadMultiplier(items.reduce((s, i) => s + i.mass, 0)) };
+  return { base: Math.round(base), multiplier: overloadMultiplier(items.reduce((s, i) => s + i.mass, 0), tariff) };
 }
 
 export function payslip(
@@ -96,7 +98,7 @@ export function payslip(
   styles: Partial<Record<StyleId, number>>,
   deal: Deal = PLAIN,
 ): Payslip {
-  const { base, multiplier } = cargoPay(items, deal.rate);
+  const { base, multiplier } = cargoPay(items, deal.rate, deal.tariff);
   const overload = Math.round(base * multiplier) - base;
   // Turning up with nothing worth having earns nothing, however stylishly.
   const paid = base > 0;

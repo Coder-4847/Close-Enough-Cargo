@@ -3,7 +3,7 @@ import type { Mood } from './mood';
 
 const MAX = 700;
 const WHITE = new THREE.Color('#ffffff');
-export type PuffKind = 'dust' | 'smoke' | 'haze' | 'spark';
+export type PuffKind = 'dust' | 'smoke' | 'haze' | 'spark' | 'mud';
 interface Look {
   readonly colour: string;
   readonly gravity: number;
@@ -15,6 +15,7 @@ interface Look {
 const LOOKS: Record<PuffKind, Look> = {
   dust: { colour: '#c9b99f', gravity: 0.2, drag: 2.2, grow: 3.2, life: 1.05, glow: 0 },
   smoke: { colour: '#8f8a84', gravity: 0.9, drag: 1.7, grow: 3.2, life: 1.1, glow: 0 },
+  mud: { colour: '#5a3a22', gravity: -9.5, drag: 0.3, grow: 0.5, life: 0.75, glow: 0 },
   haze: { colour: '#f1e8da', gravity: 0.35, drag: 0.3, grow: 3.4, life: 6, glow: 0 },
   spark: { colour: '#ffb648', gravity: -12, drag: 0.4, grow: -0.7, life: 0.5, glow: 7 },
 };

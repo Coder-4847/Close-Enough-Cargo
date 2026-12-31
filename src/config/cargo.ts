@@ -1,4 +1,5 @@
-export type CargoKind = 'crate' | 'barrel' | 'sofa' | 'watermelon' | 'tyres' | 'fridge' | 'vase' | 'piano';
+export type CargoKind = 'crate' | 'barrel' | 'sofa' | 'watermelon' | 'tyres' | 'fridge' | 'vase' | 'piano'
+  | 'log' | 'pipe' | 'car' | 'statue' | 'drum' | 'container' | 'girder' | 'boat';
 
 type Point = readonly [number, number];
 export type CargoShape =
@@ -133,6 +134,50 @@ export const CARGO: Record<CargoKind, CargoDef> = {
     fragility: 9,
     pay: 320,
   },
+
+  // Truck cargo
+  log: {
+    name: 'Log',
+    shape: { type: 'polygons', parts: [box(4.4, 0.52)] },
+    size: [4.4, 0.52], mass: 520, friction: 0.42, bounce: 0.04, toughness: 6, fragility: 1.5, pay: 190,
+  },
+  pipe: {
+    name: 'Pipe',
+    shape: { type: 'circle', radius: 0.62 },
+    size: [1.24, 1.24], mass: 480, friction: 0.55, bounce: 0.05, toughness: 3.2, fragility: 6, pay: 230,
+  },
+  car: {
+    name: 'Car',
+    // Rolls a little, whatever the handbrake says.
+    shape: { type: 'polygons', parts: [[[-1.9, -0.62], [1.9, -0.62], [1.95, 0.02], [1.75, 0.12], [-1.8, 0.16], [-1.95, 0]], [[-1.35, 0.1], [0.95, 0.1], [0.35, 0.68], [-0.95, 0.68]]] },
+    size: [3.9, 1.36], mass: 900, friction: 0.24, bounce: 0.12, toughness: 2.6, fragility: 9, pay: 620,
+  },
+  statue: {
+    name: 'Giant statue',
+    shape: { type: 'polygons', parts: [box(1.7, 0.6, 0, -1.4), [[-0.55, -1.1], [0.55, -1.1], [0.72, 0.4], [0.5, 1.1], [-0.5, 1.1], [-0.72, 0.4]], box(0.62, 0.66, 0, 1.37)] },
+    size: [1.7, 3.4], mass: 1350, friction: 0.62, bounce: 0.02, toughness: 2.3, fragility: 11, pay: 980,
+  },
+  drum: {
+    name: 'Cable drum',
+    shape: { type: 'circle', radius: 0.86 },
+    size: [1.72, 1.72], mass: 700, friction: 0.6, bounce: 0.08, toughness: 4.2, fragility: 4, pay: 340,
+  },
+  container: {
+    name: 'Container',
+    shape: { type: 'polygons', parts: [box(3.2, 2)] },
+    size: [3.2, 2], mass: 1250, friction: 0.5, bounce: 0.02, toughness: 4.6, fragility: 3, pay: 560,
+  },
+  girder: {
+    name: 'Girder',
+    shape: { type: 'polygons', parts: [box(6.2, 0.46)] },
+    size: [6.2, 0.46], mass: 850, friction: 0.32, bounce: 0.03, toughness: 7, fragility: 1.2, pay: 330,
+  },
+  boat: {
+    name: 'Rowing boat',
+    // A round bottom on a flat bed. It rocks.
+    shape: { type: 'polygons', parts: [[[-1.9, 0.3], [-1.5, -0.12], [-0.8, -0.36], [0, -0.42], [0.8, -0.36], [1.5, -0.12], [1.9, 0.3], [0, 0.3]]] },
+    size: [3.8, 0.84], mass: 330, friction: 0.45, bounce: 0.15, toughness: 3, fragility: 8, pay: 420,
+  },
 };
 
 /** The haulage tariff, in kg: heavier than `safe` starts to pay extra. The truck's own rating is in the tuning. */
@@ -163,14 +208,16 @@ export const YARD: readonly YardItem[] = [
 /** Lines items up from the left, small things stacked on a twin where the yard gets full. */
 export function layOut(kinds: readonly CargoKind[], length = 12.9): YardItem[] {
   const width = (k: CargoKind): number => CARGO[k].size[0];
-  const stackable = (k: CargoKind): boolean => k === 'crate' || k === 'tyres';
+  const stackable = (k: CargoKind): boolean => k === 'crate' || k === 'tyres' || k === 'log' || k === 'girder' || k === 'container';
   const out: YardItem[] = [];
   let used = kinds.reduce((s, k) => s + width(k), 0) + (kinds.length - 1) * 0.28;
   // Pair up stackable items until everything fits.
   const riders = new Map<number, number>();
   kinds.forEach((k, i) => {
     const under = i - 1;
-    if (used <= length || !stackable(k) || kinds[under] !== k || riders.has(under)) return;
+    // Long things go in piles, whether or not there's room.
+    const pile = k === 'log' || k === 'girder';
+    if ((used <= length && !pile) || !stackable(k) || kinds[under] !== k || (riders.has(under) && !(pile && kinds[i - 3] !== k))) return;
     riders.set(i, under);
     used -= width(k) + 0.28;
   });

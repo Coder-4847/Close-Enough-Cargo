@@ -3,6 +3,7 @@ import { Baker, hash, rbox, slabOf, tube, type Vec3 } from '../Baker';
 import { PALETTE } from '../palette';
 import { chrome, glass, lamp, paint, plain } from '../shading';
 import { canvasTexture, lettering } from '../textures';
+import { buildDesert, buildFrost } from './landmarks';
 import { LANE_Z, ROAD_FAR, ROAD_NEAR, type Land } from './Land';
 
 const roofShape = (w: number, h: number, over = 0.35): THREE.Shape => {
@@ -17,43 +18,51 @@ export class Props {
   readonly group = new THREE.Group();
   /** Chimney tops, for smoke. */
   readonly chimneys: THREE.Vector3[] = [];
+  /** Anything that turns in the wind. */
+  readonly spinners: { readonly root: THREE.Object3D; readonly speed: number }[] = [];
   private sails: THREE.Group | null = null;
   private readonly traffic: { root: THREE.Group; speed: number; offset: number; dir: number }[] = [];
-  private readonly baker = new Baker(45);
+  readonly baker = new Baker(45);
   private readonly cream = paint(PALETTE.cream, { wear: 0.35, dirt: 0.5, dirtTop: -9 });
   private readonly wood = plain('#8d7355', 0.95);
   private readonly oldWood = plain('#a08c70', 0.95);
   private readonly stone = plain('#d3c8b0', 0.9);
   private readonly steel = plain('#8a8d8c', 0.55, 0.6);
   private readonly dark = plain('#2f3032', 0.8);
-  private readonly window = lamp('#3b5258', '#ffb765', 2.6);
+  readonly window = lamp('#3b5258', '#ffb765', 2.6);
 
-  constructor(private readonly land: Land) {
+  constructor(readonly land: Land) {
     const { route } = land;
     this.signs();
     this.poles();
-    this.fences();
+    if (land.biome !== 'desert') this.fences();
     this.verge();
     if (!route.delivery) this.finish();
     this.barriers();
     // Landmarks spaced along the route so there is always something to pass.
     const span = route.endX - route.startX;
     const at = (f: number): number => route.startX + span * f;
-    this.farm(at(0.24), -33, 1);
-    this.windmill(at(0.41), -43);
-    this.farm(at(0.68), -39, 2);
-    this.church(at(0.86), -92);
-    this.tower(at(0.12), -84);
-    this.bales();
+    if (land.biome === 'desert') buildDesert(this, at);
+    else if (land.biome === 'frost') buildFrost(this, at);
+    else {
+      this.farm(at(0.24), -33, 1);
+      this.windmill(at(0.41), -43);
+      this.farm(at(0.68), -39, 2);
+      this.church(at(0.86), -92);
+      this.tower(at(0.12), -84);
+      this.bales();
+    }
     this.group.add(this.baker.build());
     this.buildTraffic();
   }
 
-  private y(x: number, z: number): number {
+  y(x: number, z: number): number {
     return this.land.at(x, z);
   }
 
-  private board(text: string, x: number, z: number, w: number, h: number, lift: number, back: string, front: string, tilt = 0): void {
+  board(text: string, x: number, z: number, w: number, h: number, lift: number, back: string, front: string, tilt = 0): void {
+    // Never in mid-air or on the tracks.
+    for (let i = 0; i < 12 && !this.land.clear(x, -3.2, w / 2 + 0.3) && x > 8; i++) x += 2;
     const y = this.y(x, z);
     const face = new THREE.MeshStandardMaterial({ map: lettering(text, w, h, back, front, { border: true, wear: 0.4 }), roughness: 0.55 });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.03, h - 0.03), face);
@@ -71,6 +80,7 @@ export class Props {
     const { route } = this.land;
     const z = ROAD_FAR - 1.15;
     for (let m = 50; m < route.finishX - 14; m += 50) {
+      if (!this.land.clear(m, z, 0.6)) continue;
       const y = this.y(m, z);
       // Round-topped milestones.
       const s = new THREE.Shape();
@@ -85,7 +95,7 @@ export class Props {
     if (route.delivery) {
       const { bay } = route.delivery;
       this.board('DELIVERIES 100 m', bay.from - 100, z - 0.3, 3.6, 0.8, 1.6, PALETTE.teal, PALETTE.cream, 0.012);
-      this.board('GREEN VALLEY', route.delivery.yard.to + 22, z - 0.6, 3.6, 0.95, 1.1, PALETTE.teal, PALETTE.cream, -0.01);
+      this.board({ valley: 'GREEN VALLEY', desert: 'RED DESERT', frost: 'FROST PASS' }[this.land.biome], route.delivery.pad + 13.8, z - 0.6, 3.6, 0.95, 1.1, PALETTE.teal, PALETTE.cream, -0.01);
     }
   }
 
@@ -98,6 +108,7 @@ export class Props {
     const insulator = plain('#d8d3c4', 0.35);
     const tips: THREE.Vector3[][] = [];
     for (let x = route.startX - 30; x < route.endX + 40; x += step) {
+      if (route.crossings.some((c) => Math.abs(c - x) < 3) || route.spans.some((s) => x > s.from - 2 && x < s.to + 2)) continue;
       const y = this.y(x, z);
       const lean = (hash(x) - 0.5) * 0.05;
       this.baker.add(tube(0.13, h + 0.8, 'y', 12, 0.085), this.wood, [x, y + h / 2 - 0.4, z], [0, 0, lean]);
@@ -426,6 +437,7 @@ export class Props {
 
   update(time: number): void {
     if (this.sails) this.sails.rotation.z = -time * 0.42;
+    for (const s of this.spinners) s.root.rotation.z = -time * s.speed;
     const { route } = this.land;
     const from = route.startX - 100;
     const span = route.endX - route.startX + 200;

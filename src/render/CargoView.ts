@@ -5,7 +5,7 @@ import { rbox } from './Baker';
 import { plain } from './shading';
 import { HALF, STRAP_COLOUR } from './truckKit';
 import type { Truck } from '../sim/Truck';
-import { PICKUP } from '../config/tuning';
+import { HEAVY_HALF } from './HeavyView';
 import type { Pose } from '../physics/PhysicsWorld';
 import { dress, itemUniforms, model, stageOf, type ItemUniforms, type Stage } from './cargoModels';
 import { canvasTexture } from './textures';
@@ -105,7 +105,10 @@ export class CargoView {
       m.scale.set(this.strapLevel >= 4 ? 1.5 : 1, d.length(), 1);
       m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
     };
-    const c = truck.chassis.pose(alpha);
+    const c = truck.deck.pose(alpha);
+    const { bed, id } = truck.spec;
+    const half = id === 'pickup' ? HALF : HEAVY_HALF;
+    const anchor = id === 'pickup' ? bed.wall : -0.12;
     const cos = Math.cos(c.angle);
     const sin = Math.sin(c.angle);
     for (const { item, root } of this.views) {
@@ -116,17 +119,17 @@ export class CargoView {
       const up = Math.abs(Math.sin(p.angle)) > 0.7 ? w : h;
       const wide = Math.abs(Math.sin(p.angle)) > 0.7 ? h : w;
       const lean = p.angle - Math.round(p.angle / (Math.PI / 2)) * (Math.PI / 2);
-      for (const side of wide > 1.2 ? [-0.27, 0.27] : [0]) {
+      for (const side of wide > 3 ? [-0.38, 0, 0.38] : wide > 1.2 ? [-0.27, 0.27] : [0]) {
         const o = side * wide;
         const top = (z: number): THREE.Vector3 => new THREE.Vector3(p.x + o * Math.cos(lean) - (up / 2 + 0.01) * Math.sin(lean), p.y + o * Math.sin(lean) + (up / 2 + 0.01) * Math.cos(lean), z);
         // Anchored to the rail nearest the item.
         const localX = (p.x + o - c.x) * cos + (p.y - c.y) * sin;
-        const ax = Math.min(Math.max(localX, PICKUP.rear + 0.15), PICKUP.cabRear - 0.12);
-        const rail = (z: number): THREE.Vector3 => new THREE.Vector3(c.x + ax * cos - PICKUP.bedWall * sin, c.y + ax * sin + PICKUP.bedWall * cos, z);
-        const half = Math.min(depth / 2 + 0.015, HALF);
-        place(top(-half), top(half));
-        place(rail(HALF - 0.02), top(half));
-        place(rail(-HALF + 0.02), top(-half));
+        const ax = Math.min(Math.max(localX, bed.from + 0.15), bed.to - 0.12);
+        const rail = (z: number): THREE.Vector3 => new THREE.Vector3(c.x + ax * cos - anchor * sin, c.y + ax * sin + anchor * cos, z);
+        const over = Math.min(depth / 2 + 0.015, half);
+        place(top(-over), top(over));
+        place(rail(half - 0.02), top(over));
+        place(rail(-half + 0.02), top(-over));
       }
     }
     for (let i = used; i < this.straps.children.length; i++) (this.straps.children[i] as THREE.Mesh).visible = false;

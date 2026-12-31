@@ -36,6 +36,25 @@ describe('save', () => {
     });
   });
 
+  it('upgrades a Phase 4 save: parts already bought stay on the pickup', () => {
+    const old = { version: 4, settings: { sound: false, quality: 'high' }, bestTimes: {}, deliveries: { 'mill-lane': { pay: 900, stars: 3 } }, company: { name: 'Bump & Sons', named: true, money: 1234, stars: 17, reputation: 66, trips: 9, upgrades: { engine: 3, suspension: 0, grip: 2, brakes: 5, capacity: 1, straps: 4 } } };
+    const save = parseSave(JSON.stringify(old))!;
+    expect(save.version).toBe(SAVE_VERSION);
+    expect(save.company).toEqual({ name: 'Bump & Sons', named: true, money: 1234, stars: 17, reputation: 66, trips: 9, fleet: { pickup: old.company.upgrades }, vehicle: 'pickup' });
+    expect(save.deliveries).toEqual(old.deliveries);
+  });
+
+  it('keeps every vehicle, and drops ones it has never heard of', () => {
+    const save = newSave();
+    save.company.fleet.flatbed = { ...save.company.fleet.pickup, straps: 2 };
+    save.company.vehicle = 'flatbed';
+    expect(parseSave(JSON.stringify(save))).toEqual(save);
+    const odd = JSON.parse(JSON.stringify(save));
+    odd.company.fleet = { pickup: null, submarine: { engine: 5 }, artic: 'yes' };
+    odd.company.vehicle = 'submarine';
+    expect(parseSave(JSON.stringify(odd))!.company).toMatchObject({ fleet: { pickup: { engine: 0 } }, vehicle: 'pickup' });
+  });
+
   it('upgrades a Phase 2 save and ignores unknown graphics settings', () => {
     const old = '{"version":2,"settings":{"sound":false},"bestTimes":{"a":9},"deliveries":{"mill-lane":{"pay":634,"stars":2}}}';
     expect(parseSave(old)).toEqual({
@@ -56,12 +75,12 @@ describe('save', () => {
     const m = memory();
     const save = newSave();
     Object.assign(save.company, { name: 'Oops Logistics', named: true, money: 1234, stars: 9, reputation: 61, trips: 5 });
-    save.company.upgrades.engine = 3;
+    save.company.fleet.pickup.engine = 3;
     writeSave(save, m.get);
     expect(loadSave(m.get)).toEqual(save);
     const bad = parseSave('{"version":4,"company":{"name":"   ","money":-5,"stars":"x","reputation":900,"upgrades":{"engine":99,"brakes":2}}}')!.company;
     expect(bad).toMatchObject({ name: 'Close Enough Cargo', money: 0, stars: 0, reputation: 100 });
-    expect(bad.upgrades).toMatchObject({ engine: 5, brakes: 2, straps: 0 });
+    expect(bad.fleet.pickup).toMatchObject({ engine: 5, brakes: 2, straps: 0 });
   });
 
   it('works when storage is blocked', () => {

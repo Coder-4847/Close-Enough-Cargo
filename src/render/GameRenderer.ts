@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { PICKUP, type Tuning } from '../config/tuning';
+import type { Tuning } from '../config/tuning';
+import { VEHICLES, type VehicleId } from '../config/vehicles';
 import type { CargoItem } from '../sim/Cargo';
 import type { Route } from '../sim/Route';
 import type { LandingEvent, Simulation } from '../sim/Simulation';
@@ -14,7 +15,9 @@ import { Particles } from './Particles';
 import { Post } from './Post';
 import { QUALITY, type Quality, type QualityName } from './quality';
 import { installGrade, shared } from './shading';
-import { TruckView } from './TruckView';
+import type { HazardEvent } from '../sim/Hazards';
+import { HeavyView } from './HeavyView';
+import { TruckView, type VehicleView } from './TruckView';
 import { disposeAll, WorldView } from './WorldView';
 import type { BaseLook } from './YardView';
 import type { Upgrades } from '../company/upgrades';
@@ -34,7 +37,12 @@ export class GameRenderer {
   private readonly fog = new THREE.Fog('#ffffff', 40, 400);
   private readonly mood = new Mood();
   private readonly skyLight: SkyLight;
-  private readonly truck = new TruckView();
+  /** Built the first time each is needed. */
+  private readonly vehicles = new Map<VehicleId, VehicleView>();
+  private truck: VehicleView = new TruckView();
+  private driving: VehicleId = 'pickup';
+  /** The one headlight beam, moved to whichever vehicle is out. */
+  private readonly beam = new THREE.SpotLight('#ffdf9e', 0, 34, 0.42, 0.75, 1.3);
   private readonly particles = new Particles();
   private readonly chunks = new Chunks();
   private readonly skids = new SkidMarks();
@@ -71,6 +79,10 @@ export class GameRenderer {
     this.scene.fog = this.fog;
     this.skyLight = new SkyLight(this.renderer);
     void this.skyLight.load();
+    this.vehicles.set('pickup', this.truck);
+    this.aimBeam();
+    // Trains are sliced off where the ground is.
+    this.renderer.localClippingEnabled = true;
     this.scene.add(this.truck.group, this.particles.points, this.cargo.group, this.chunks.mesh, this.skids.mesh, this.contact.mesh);
 
     this.sun.castShadow = true;
@@ -79,7 +91,7 @@ export class GameRenderer {
     this.sun.shadow.radius = 2.2;
     Object.assign(this.sun.shadow.camera, { left: -SHADOW_SPAN, right: SHADOW_SPAN, top: SHADOW_SPAN, bottom: -SHADOW_SPAN, near: 1, far: 170 });
     this.scene.add(this.sun, this.sun.target, this.workshop);
-    this.rig = new CameraRig(tuning, (FOV * Math.PI) / 360);
+    this.rig = new CameraRig((FOV * Math.PI) / 360);
     this.setQuality(quality);
   }
 
@@ -135,6 +147,24 @@ export class GameRenderer {
     this.scene.add(this.world.group);
   }
 
+  private aimBeam(): void {
+    const { x, y, z } = this.truck.headlight;
+    this.beam.position.set(x, y, z);
+    this.beam.target.position.set(x + 12, y - 1.55, 0);
+    this.truck.mount(this.beam);
+  }
+
+  private showVehicle(id: VehicleId): void {
+    if (id === this.driving) return;
+    this.driving = id;
+    let next = this.vehicles.get(id);
+    if (!next) this.vehicles.set(id, (next = new HeavyView(VEHICLES[id])));
+    this.scene.remove(this.truck.group);
+    this.truck = next;
+    this.scene.add(next.group);
+    this.aimBeam();
+  }
+
   private lightWorkshop(): void {
     const yard = this.world?.yard;
     this.workshop.intensity = yard ? 9 : 0;
@@ -142,7 +172,8 @@ export class GameRenderer {
   }
 
   /** Company name, level and truck parts, all as they stand now. */
-  dressUp(look: BaseLook, upgrades: Readonly<Upgrades>): void {
+  dressUp(look: BaseLook, upgrades: Readonly<Upgrades>, vehicle: VehicleId = 'pickup'): void {
+    this.showVehicle(vehicle);
     this.truck.equip(upgrades, look.name);
     this.cargo.strapLevel = upgrades.straps;
     if (look.name === this.look.name && look.level === this.look.level) return;
@@ -155,6 +186,11 @@ export class GameRenderer {
   /** A puff of dust, for when something new turns up. */
   celebrate(points: readonly { readonly x: number; readonly y: number; readonly z?: number }[], power = 0.6): void {
     for (const p of points) this.particles.burst(p.x, p.y, power, p.z ?? 1);
+  }
+
+  /** Fingers and sticks move the hook a little at a time, so the view can travel with it. */
+  set followHook(on: boolean) {
+    this.rig.followHook = on;
   }
 
   /** Screen pixels to the flat plane the game is played on. */
@@ -188,7 +224,10 @@ export class GameRenderer {
   }
 
   restart(sim: Simulation): void {
+    this.showVehicle(sim.vehicle);
     this.showRoute(sim.route);
+    this.world?.hazards.reset();
+    this.mood.biome = sim.route.delivery?.biome ?? 'valley';
     this.cargo.reset(sim.cargo);
     this.rig.snap(sim);
     this.particles.clear();
@@ -198,7 +237,7 @@ export class GameRenderer {
   }
 
   landing(e: LandingEvent, sim: Simulation): void {
-    this.rig.land(e.impact);
+    this.rig.land(e.impact, sim);
     const power = Math.min(e.impact / 12, 1);
     if (power < 0.12) return;
     for (const axle of sim.truck.axles) {
@@ -208,8 +247,26 @@ export class GameRenderer {
     if (power > 0.6) {
       const p = sim.truck.chassis.body.getPosition();
       const v = sim.truck.chassis.body.getLinearVelocity();
-      for (const x of [PICKUP.rear, PICKUP.nose]) this.particles.sparks(p.x + x * 0.9, sim.route.heightAt(p.x + x) + 0.06, v.x * 0.6, power * 9);
+      for (const x of [sim.truck.spec.rear, sim.truck.spec.nose]) this.particles.sparks(p.x + x * 0.9, sim.route.heightAt(p.x + x) + 0.06, v.x * 0.6, power * 9);
     }
+  }
+
+  /** Dust, sparks and splinters for whatever the road just did. */
+  hazard(e: HazardEvent, x: number, sim: Simulation): void {
+    const y = sim.route.floorAt(x);
+    if (e === 'rocks') this.particles.burst(x, y + 5, 0.5, -2);
+    if (e === 'crumble') {
+      this.particles.burst(x, y + 0.2, 0.45);
+      this.chunks.throw({ colours: ['#9a8a78', '#b58c6a'], size: [0.12, 0.09, 0.1] }, x, y + 0.3, sim.truck.forwardSpeed * 0.4, 1.5, Math.round(12 * this.quality.particles));
+    }
+    if (e === 'collapse') this.particles.burst(x, y - 0.4, 0.6);
+    if (e === 'fallen') this.particles.burst(x, y, 1);
+    if (e === 'trainHit') {
+      this.particles.burst(x, y + 0.5, 1);
+      this.particles.sparks(x, y + 1.2, 0, 40);
+      this.rig.land(14, sim);
+    }
+    if (e === 'jackknife') this.particles.sparks(x - 4, y + 0.8, sim.truck.forwardSpeed * 0.5, 14);
   }
 
   /** Per physics step, so the amount of dust doesn't depend on frame rate. */
@@ -234,14 +291,21 @@ export class GameRenderer {
       const slip = Math.abs(axle.slip);
       this.skids.draw(i, p.x, axle.grounded && slip > 1.8 ? Math.min(0.35 + slip / 14, 1) : 0, sim.route);
       if (!axle.grounded) return;
-      const ground = p.y - PICKUP.wheelRadius + 0.05;
+      const ground = p.y - truck.spec.wheelRadius + 0.05;
+      const zone = sim.route.zoneAt(p.x)?.kind;
+      if (zone === 'mud') {
+        const stir = Math.min((Math.abs(truck.forwardSpeed) + slip) / 14, 1);
+        if (Math.random() < stir * 0.3 * amount) this.particles.puff('mud', p.x - 0.3, ground, truck.forwardSpeed * 0.2 - Math.sign(axle.slip) * Math.min(slip * 0.35, 3), 1.6 + Math.random() * 2.4, 0.14, 0.9, 1.2);
+        return;
+      }
+      if (zone === 'ice') return;
       if (slip > 1.5 && Math.random() < Math.min(slip / 25, 0.35) * amount) {
         const v = -Math.sign(axle.slip) * Math.min(slip * 0.3, 3);
         this.particles.puff('dust', p.x, ground, v, 0.4 + Math.random(), 0.5, 0.34);
       }
       // Fine road dust trails behind at speed.
       const speed = Math.abs(truck.forwardSpeed);
-      if (speed > 7 && Math.random() < Math.min((speed - 7) / 90, 0.12) * amount * (sim.route.delivery?.surface.name === 'Loose gravel' ? 3.5 : 1)) this.particles.puff('dust', p.x - 0.3, ground, speed * 0.25, 0.35, 0.42, 0.16);
+      if (speed > 7 && Math.random() < Math.min((speed - 7) / 90, 0.12) * amount * ({ 'Loose gravel': 3.5, 'Forest track': 2, 'Sandy tarmac': 2.4, 'Broken tarmac': 2.2, 'Packed snow': 2 }[sim.route.delivery?.surface.name ?? ''] ?? 1)) this.particles.puff('dust', p.x - 0.3, ground, speed * 0.25, 0.35, 0.42, 0.16);
     });
   }
 
@@ -254,11 +318,15 @@ export class GameRenderer {
   private groundShadows(sim: Simulation, alpha: number): void {
     const { contact } = this;
     contact.begin();
+    const { spec } = sim.truck;
+    const heavy = spec.id !== 'pickup';
     const c = sim.truck.chassis.pose(alpha);
-    contact.add(sim.route, c.x - 0.2, c.y - 0.95, 0, 6.2, 3, 0.62);
+    contact.add(sim.route, c.x + (spec.rear + spec.nose) / 2, c.y - (heavy ? 1.3 : 0.95), 0, (spec.nose - spec.rear) * 1.29, heavy ? 3.6 : 3, 0.62);
+    const t = sim.truck.trailer?.pose(alpha);
+    if (t) contact.add(sim.route, t.x + (spec.bed.from + spec.bed.to) / 2 - 0.6, t.y - 1.3, 0, (spec.bed.to - spec.bed.from) * 1.05, 3.6, 0.55);
     for (const axle of sim.truck.axles) {
       const p = axle.tracked.pose(alpha);
-      contact.add(sim.route, p.x, p.y - PICKUP.wheelRadius, 0, 1.15, 2.5, 0.75);
+      contact.add(sim.route, p.x, p.y - spec.wheelRadius, 0, spec.wheelRadius * 2.74, heavy ? 3.1 : 2.5, 0.75);
     }
     for (const item of sim.cargo) {
       const p = item.tracked.pose(alpha);
@@ -315,7 +383,10 @@ export class GameRenderer {
     this.time += dt;
     this.light(sim, dt);
     this.truck.update(sim.truck, alpha, dt, this.mood.lamps);
-    const crane = sim.phase === 'loading' ? sim.crane : null;
+    this.beam.intensity = this.mood.lamps * 90;
+    // A truck parked in another vehicle's yard has no business with its crane.
+    const crane = sim.phase === 'loading' && sim.vehicle === sim.route.delivery?.vehicle ? sim.crane : null;
+    this.world?.hazards.update(sim.hazards, this.time, alpha, dt);
     this.cargo.update(dt, alpha, crane?.candidate ?? null);
     this.cargo.showLanding(crane?.held ?? null, crane?.landing ?? null, alpha);
     this.cargo.showStraps(sim.truck, alpha);

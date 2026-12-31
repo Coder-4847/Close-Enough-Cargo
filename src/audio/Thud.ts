@@ -50,4 +50,34 @@ export class Thud {
     scuff.start(t);
     scuff.onended = () => out.disconnect();
   }
+
+  private tone(freqs: readonly number[], type: OscillatorType, level: number, seconds: number, attack = 0.005): void {
+    const { ctx } = this;
+    if (!ctx || !this.enabled || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.exponentialRampToValueAtTime(level, t + attack);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+    out.connect(ctx.destination);
+    freqs.forEach((f, i) => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = f;
+      o.connect(out);
+      o.start(t);
+      o.stop(t + seconds + 0.05);
+      if (i === 0) o.onended = () => out.disconnect();
+    });
+  }
+
+  /** One stroke of the crossing bell. */
+  bell(high: boolean): void {
+    this.tone(high ? [880, 2210] : [740, 1860], 'sine', 0.09, 0.4);
+  }
+
+  /** The train would like a word. */
+  horn(): void {
+    this.tone([311, 370, 466], 'sawtooth', 0.07, 1.3, 0.06);
+  }
 }

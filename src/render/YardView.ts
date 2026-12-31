@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Crane } from '../sim/Crane';
 import type { DeliveryInfo, Route } from '../sim/Route';
 import { texture } from './assets';
+import { VEHICLES } from '../config/vehicles';
 import { neglect, office, roofSign, secondBay, warehouse, type StageTools } from './baseStages';
 import { Baker, hash, rbox, slabOf, tube } from './Baker';
 import { PALETTE } from './palette';
@@ -55,13 +56,13 @@ export class YardView {
 
   constructor(route: Route, info: DeliveryInfo, private readonly look: BaseLook) {
     const floor = route.heightAt(route.spawnX);
-    this.railY = floor + 6.6;
+    this.railY = floor + VEHICLES[info.vehicle].crane.height;
     this.parkedX = info.yard.from + 3;
     const bayY = route.heightAt(info.bay.from + 2);
-    this.slab(info.yard.from - 1.8, 4.6, floor);
+    this.slab(info.yard.from - 1.8, info.pad, floor);
     this.slab(info.bay.from, info.bay.to, bayY);
     this.garage((info.yard.from + info.yard.to) / 2 - 0.4, floor);
-    this.rail(info.yard.from - 1.2, 4.2, floor);
+    this.rail(info.yard.from - 1.2, info.pad - 0.4, floor);
     this.bay(info.bay.from, info.bay.to, bayY);
     this.group.add(this.b.build());
 

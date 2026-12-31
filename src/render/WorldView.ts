@@ -3,6 +3,7 @@ import type { Route } from '../sim/Route';
 import type { Crane } from '../sim/Crane';
 import type { Mood } from './mood';
 import type { Quality } from './quality';
+import { HazardView } from './HazardView';
 import { buildGround } from './world/ground';
 import { Land } from './world/Land';
 import { Plants } from './world/plants';
@@ -10,21 +11,23 @@ import { Props } from './world/props';
 import { Sky } from './world/sky';
 import { YardView, type BaseLook } from './YardView';
 
-/** Green Valley: everything on a route apart from the truck and its cargo. */
+/** Everything on a route apart from the truck and its cargo. */
 export class WorldView {
   readonly group = new THREE.Group();
   yard: YardView | null = null;
   readonly props: Props;
+  readonly hazards: HazardView;
   private readonly plants: Plants;
   private readonly sky: Sky;
 
   constructor(private readonly route: Route, look: BaseLook) {
     const land = new Land(route);
     const base = route.heights.reduce((a, b) => a + b, 0) / route.heights.length;
-    this.sky = new Sky(route.startX, route.endX, base);
+    this.sky = new Sky(route.startX, route.endX, base, land.biome);
     this.plants = new Plants(land);
     this.props = new Props(land);
-    this.group.add(this.sky.group, buildGround(land), this.plants.group, this.props.group);
+    this.hazards = new HazardView(land);
+    this.group.add(this.sky.group, buildGround(land), this.plants.group, this.props.group, this.hazards.group);
     this.rebuildYard(look);
   }
 

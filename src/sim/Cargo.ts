@@ -1,6 +1,6 @@
 import { Circle, Polygon, Vec2 } from 'planck';
 import { CARGO, type CargoDef, type CargoKind } from '../config/cargo';
-import { PICKUP, STEP_DT, type Tuning } from '../config/tuning';
+import { STEP_DT, type Tuning } from '../config/tuning';
 import { LAYER, type PhysicsWorld, type Pose, type TrackedBody } from '../physics/PhysicsWorld';
 import type { Truck } from './Truck';
 
@@ -100,15 +100,16 @@ export class CargoItem {
     return lost;
   }
 
-  /** Middle of the item in truck space. */
+  /** Middle of the item, seen from the bed. */
   localTo(truck: Truck): { x: number; y: number } {
-    return truck.chassis.body.getLocalPoint(this.body.getWorldCenter());
+    return truck.deck.body.getLocalPoint(this.body.getWorldCenter());
   }
 
   /** True when the item is somewhere on top of the truck, bonnet and roof included. */
   isOn(truck: Truck): boolean {
     const p = this.localTo(truck);
-    return p.x > PICKUP.rear - 0.35 && p.x < PICKUP.nose + 0.2 && p.y > 0 && p.y < 6;
+    const { bed, nose, trailer } = truck.spec;
+    return p.x > bed.from - 0.35 && p.x < (trailer ? bed.to + 1.2 : nose + 0.2) && p.y > 0 && p.y < 7;
   }
 
   touching(category: number): boolean {
@@ -133,7 +134,7 @@ export class CargoItem {
    */
   holdDown(truck: Truck, pull: number, give: number): boolean {
     if (!this.strap || pull <= 0) return false;
-    const chassis = truck.chassis.body;
+    const chassis = truck.deck.body;
     const p = this.localTo(truck);
     const dx = this.strap.x - p.x;
     const dy = this.strap.y - p.y;
@@ -169,7 +170,8 @@ export class CargoItem {
     if (!this.aboard || this.lost) return false;
     this.groundTime = this.touching(LAYER.ground) ? this.groundTime + STEP_DT : 0;
     const p = this.localTo(truck);
-    if (this.groundTime < 0.12 && Math.hypot(p.x, p.y) < 9) return false;
+    const { bed } = truck.spec;
+    if (this.groundTime < 0.12 && Math.hypot(p.x - (bed.from + bed.to) / 2, p.y) < 7.5 + (bed.to - bed.from) / 2) return false;
     this.lost = true;
     this.strap = null;
     this.spill();

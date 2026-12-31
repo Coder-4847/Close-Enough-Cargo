@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { BiomeId } from '../sim/Route';
 
 /** One time of day. Colours are display colours, blended in linear light. */
 interface MoodDef {
@@ -41,6 +42,22 @@ const MOODS: readonly [MoodDef, MoodDef, MoodDef] = [
   },
 ];
 
+type Three = readonly [Partial<MoodDef>, Partial<MoodDef>, Partial<MoodDef>];
+/** What each region changes about the valley's light. */
+const REGIONS: Record<BiomeId, Three> = {
+  valley: [{}, {}, {}],
+  desert: [
+    { sunColour: '#ffe0b0', sunPower: 6.2, skyTop: '#2b7fae', skyMid: '#9fd0cf', skyLow: '#ffe2b0', haze: '#f0cda0', hillTint: '#b0644a', bounce: '#d08850', cloudShade: '#d0ab94' },
+    { sunColour: '#ffb060', skyTop: '#3a86a0', skyMid: '#ffc47c', skyLow: '#ff9448', haze: '#f5b67c', hillTint: '#a3583f', bounce: '#c8703c' },
+    { sunColour: '#ff7a48', skyTop: '#2c2f68', skyMid: '#b8506e', skyLow: '#ff7038', haze: '#c26a62', hillTint: '#6d3a52' },
+  ],
+  frost: [
+    { sunColour: '#fff0d8', sunPower: 4.1, skyTop: '#4a8fc0', skyMid: '#a9d3e6', skyLow: '#f3efe2', haze: '#d9e8f2', hillTint: '#5f86a8', bounce: '#b8c8da', envPower: 0.56, cloudShade: '#aebfd0', exposure: 0.88 },
+    { sunColour: '#ffc592', sunPower: 4.8, skyTop: '#4d86b4', skyMid: '#f2cfae', skyLow: '#ffb98a', haze: '#ecd0c0', hillTint: '#6a7ba6', bounce: '#c0a8a8', envPower: 0.5, exposure: 0.9 },
+    { sunColour: '#ff9a80', sunPower: 1.7, skyTop: '#152a5c', skyMid: '#7d5f98', skyLow: '#f08a78', haze: '#8f86ac', hillTint: '#454d7c', envPower: 0.28, exposure: 1 },
+  ],
+};
+
 const COLOURS = ['sunColour', 'skyTop', 'skyMid', 'skyLow', 'haze', 'hillTint', 'bounce', 'cloud', 'cloudShade'] as const;
 const NUMBERS = ['sunPower', 'envPower', 'lamps', 'exposure'] as const;
 
@@ -61,6 +78,15 @@ export class Mood {
   lamps = 0;
   exposure = 1;
   hour = -1;
+  private place: BiomeId = 'valley';
+
+  set biome(b: BiomeId) {
+    if (b === this.place) return;
+    this.place = b;
+    const { hour } = this;
+    this.hour = -1;
+    this.set(hour);
+  }
 
   /** 0 is morning, 1 golden hour, 2 dusk. */
   set(hour: number): void {
@@ -69,8 +95,10 @@ export class Mood {
     this.hour = h;
     const i = h >= 1 ? 1 : 0;
     const t = h - i;
-    const a = MOODS[i];
-    const b = MOODS[(i + 1) as 1 | 2];
+    const own = REGIONS[this.place];
+    const next = (i + 1) as 1 | 2;
+    const a = { ...MOODS[i], ...own[i] };
+    const b = { ...MOODS[next], ...own[next] };
     const mix = new THREE.Color();
     for (const k of COLOURS) this[k].set(a[k]).lerp(mix.set(b[k]), t);
     for (const k of NUMBERS) this[k] = a[k] + (b[k] - a[k]) * t;

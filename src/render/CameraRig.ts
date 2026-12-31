@@ -1,4 +1,5 @@
-import { STEP_DT, type Tuning } from '../config/tuning';
+import { STEP_DT } from '../config/tuning';
+import { VEHICLES } from '../config/vehicles';
 import type { Simulation } from '../sim/Simulation';
 
 interface CameraState {
@@ -26,11 +27,12 @@ export class CameraRig {
   /** 0 just after leaving the yard, 1 once the camera has caught up. */
   private settled = 0;
   aspect = 16 / 9;
+  /** For fingers and sticks. A mouse needs the view to hold still. */
+  followHook = false;
   /** Window height in CSS pixels, to keep the yard clear of the HUD. */
   screenHeight = 720;
 
   constructor(
-    private readonly tuning: Tuning,
     private readonly halfFov: number,
   ) {}
 
@@ -39,29 +41,35 @@ export class CameraRig {
     const p = sim.truck.chassis.body.getPosition();
     this.dipVelocity = 0;
     this.settled = 1;
-    this.now = { x: p.x, y: p.y, distance: this.tuning.camera.distance, dip: 0, look: 0 };
+    this.now = { x: p.x, y: p.y, distance: sim.tuning.camera.distance, dip: 0, look: 0 };
     if (sim.phase === 'loading') this.now = this.yardFrame(sim);
     this.before = { ...this.now };
   }
 
-  land(impact: number): void {
-    this.dipVelocity -= Math.min(impact, 16) * this.tuning.camera.landingDip * 2.2;
+  land(impact: number, sim: Simulation): void {
+    this.dipVelocity -= Math.min(impact, 16) * sim.tuning.camera.landingDip * 2.2;
   }
 
   /** The whole yard and the crane rail, whatever the screen shape. */
   private yardFrame(sim: Simulation): CameraState {
-    const yard = sim.route.delivery?.yard ?? { from: -17, to: -3 };
+    const { yard, pad, vehicle } = sim.route.delivery ?? { yard: { from: -17, to: -3 }, pad: 4.6, vehicle: 'pickup' as const };
     const tan = Math.tan(this.halfFov);
-    const right = 4;
-    const width = right - yard.from + 1.6;
+    const right = pad - 0.6;
+    const whole = right - yard.from + 1.6;
+    // On small screens the big yards don't fit at a useful size, so the view follows the hook.
+    const most = Math.max((this.screenHeight * this.aspect) / 27, 21);
+    const width = this.followHook ? Math.min(whole, most) : whole;
     // Fit the ground above the weight panel and the crane rail below the top row.
     const below = Math.min(126 / this.screenHeight, 0.36);
     const above = Math.min(66 / this.screenHeight, 0.2);
-    const tall = 7.9 / (1 - below - above);
+    const tall = (VEHICLES[vehicle].crane.height + 1.3) / (1 - below - above);
     const distance = Math.max(width / (2 * tan * this.aspect), tall / (2 * tan));
     const visible = distance * 2 * tan;
+    const middle = (yard.from + right) / 2 - 0.1;
+    const spare = Math.max(whole - visible * this.aspect, 0) / 2;
+    const hook = sim.crane?.target.x ?? middle;
     return {
-      x: (yard.from + right) / 2 - 0.1,
+      x: Math.min(Math.max(hook, middle - spare), middle + spare),
       y: sim.route.heightAt(0) + visible * (0.5 - below) - LOOK_LIFT,
       distance,
       dip: 0,
@@ -70,7 +78,7 @@ export class CameraRig {
   }
 
   step(sim: Simulation): void {
-    const t = this.tuning.camera;
+    const t = sim.tuning.camera;
     this.before = { ...this.now };
     if (sim.phase === 'loading') {
       this.settled = 0;

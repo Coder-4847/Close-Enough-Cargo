@@ -1,11 +1,16 @@
-import { CARGO, layOut, type CargoKind } from '../config/cargo';
+import { CARGO, LOAD_LIMITS, layOut, type CargoKind } from '../config/cargo';
+import { VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
+import { ROUTE_IDS, routeVehicle, routeYard, type RouteId } from '../sim/routes';
 import type { Job } from '../sim/Simulation';
 import { overloadMultiplier, type Clause } from '../sim/scoring';
 import { reputationBonus } from './company';
 
-export type RouteId = 'mill-lane' | 'windmill-ridge' | 'quarry-road';
+export type { RouteId };
 /** Company level that opens each road. */
-export const ROUTE_LEVEL: Record<RouteId, number> = { 'mill-lane': 1, 'windmill-ridge': 2, 'quarry-road': 3 };
+export const ROUTE_LEVEL: Record<RouteId, number> = {
+  'mill-lane': 1, 'windmill-ridge': 2, 'quarry-road': 3, 'lowbridge-canyon': 4, 'gulch-jump': 5, 'sled-run': 6,
+  'timber-line': 3, 'cactus-crossing': 4, 'big-grade': 5, 'rattle-pass': 5, 'crumble-causeway': 6, 'long-white': 6,
+};
 
 export interface Contract {
   readonly id: string;
@@ -83,43 +88,139 @@ export const CONTRACTS: readonly Contract[] = [
     id: 'manor', client: 'Lord Ashby-Downe', title: 'The entire manor', note: 'He would like it all in one trip.',
     route: 'windmill-ridge', level: 6, cargo: HOUSE, rate: 2.8, ask: 0.6, clause: { kind: 'count', value: 7, pay: 700 },
   },
+
+  // Red Desert and Frost Pass, by pickup
+  {
+    id: 'saloon', client: 'The Flat Hat Saloon', title: 'Mind your head', note: 'Three tunnels. One piano. You do the maths.',
+    route: 'lowbridge-canyon', level: 4, cargo: ['piano', 'barrel', 'barrel', 'barrel', 'sofa', 'crate', 'crate', 'watermelon'], rate: 1.8, ask: 0.5, clause: { kind: 'careful', value: 60, pay: 260 },
+  },
+  {
+    id: 'cold-drinks', client: 'Last Chance Petrol', title: 'Cold drinks', note: 'Fridges travel upright. In theory.',
+    route: 'lowbridge-canyon', level: 4, cargo: ['fridge', 'fridge', 'fridge', 'crate', 'crate', 'barrel', 'watermelon'], rate: 2, ask: 0.5, clause: { kind: 'count', value: 5, pay: 280 },
+  },
+  {
+    id: 'stunt', client: 'Dusty Knox Stunt Show', title: 'The understudy', note: 'Their driver quit halfway across.',
+    route: 'gulch-jump', level: 5, cargo: ['tyres', 'tyres', 'tyres', 'crate', 'crate', 'sofa', 'barrel', 'barrel'], rate: 2.8, ask: 0.5, clause: { kind: 'rush', value: 36, pay: 360 },
+  },
+  {
+    id: 'airmail', client: 'Gulch Post Office', title: 'Airmail, technically', note: 'Melons, by air, for about a second.',
+    route: 'gulch-jump', level: 5, cargo: ['watermelon', 'watermelon', 'crate', 'watermelon', 'watermelon', 'crate', 'vase', 'sofa', 'fridge'], rate: 3, ask: 0.5, clause: { kind: 'careful', value: 45, pay: 420 },
+  },
+  {
+    id: 'igloo', client: 'Hotel Minus Ten', title: 'Fridges to the snow', note: 'Do not mention the irony. They know.',
+    route: 'sled-run', level: 6, cargo: ['fridge', 'fridge', 'piano', 'sofa', 'vase', 'vase', 'crate'], rate: 3, ask: 0.5, clause: { kind: 'careful', value: 75, pay: 520 },
+  },
+  {
+    id: 'presents', client: 'A Mr Klaus', title: 'Late for the season', note: 'His usual transport has a cold.',
+    route: 'sled-run', level: 6, cargo: ['crate', 'crate', 'crate', 'crate', 'sofa', 'tyres', 'barrel', 'vase'], rate: 3.4, ask: 0.5, clause: { kind: 'rush', value: 56, pay: 560 },
+  },
+
+  // By flatbed
+  {
+    id: 'sawmill', client: 'Splinter Sawmill', title: 'Heartwood', note: 'Six logs. No sides on the truck. Think about it.',
+    route: 'timber-line', level: 3, cargo: ['log', 'log', 'log', 'log', 'log', 'log'], rate: 1.5, ask: 0.62, clause: { kind: 'heavy', value: 2500, pay: 260 },
+  },
+  {
+    id: 'pipes', client: 'Valley Water Board', title: 'Pipe dream', note: 'Round things on a flat thing. What could go wrong?',
+    route: 'timber-line', level: 3, cargo: ['pipe', 'pipe', 'log', 'log', 'log', 'pipe', 'pipe'], rate: 1.6, ask: 0.5, clause: { kind: 'count', value: 4, pay: 280 },
+  },
+  {
+    id: 'classic', client: 'Red Rock Motors', title: 'One careful owner', note: 'It has never been driven in the wet. Or at all.',
+    route: 'cactus-crossing', level: 4, cargo: ['car', 'drum', 'girder', 'girder', 'log', 'log'], rate: 1.7, ask: 0.55, clause: { kind: 'careful', value: 70, pay: 420 },
+  },
+  {
+    id: 'telegraph', client: 'Desert Telegraph', title: 'Long distance call', note: 'Four drums of cable. They want to roll home.',
+    route: 'cactus-crossing', level: 4, cargo: ['drum', 'drum', 'girder', 'girder', 'drum', 'drum'], rate: 1.8, ask: 0.5, clause: { kind: 'rush', value: 84, pay: 400 },
+  },
+  {
+    id: 'founder', client: 'Town of Upper Drift', title: 'Our glorious founder', note: 'He looked better in the drawings.',
+    route: 'big-grade', level: 5, cargo: ['statue', 'girder', 'girder', 'log', 'log', 'drum'], rate: 2, ask: 0.55, clause: { kind: 'careful', value: 55, pay: 640 },
+  },
+  {
+    id: 'regatta', client: 'Summit Yacht Club', title: 'The mountain regatta', note: 'There is a lake up there. Allegedly.',
+    route: 'big-grade', level: 5, cargo: ['boat', 'boat', 'container', 'drum', 'boat'], rate: 2.1, ask: 0.55, clause: { kind: 'count', value: 3, pay: 560 },
+  },
+
+  // By lorry
+  {
+    id: 'boxes', client: 'Rattlesnake Freight', title: 'Three boxes, no questions', note: 'One of them is humming.',
+    route: 'rattle-pass', level: 5, cargo: ['container', 'container', 'container', 'drum', 'girder', 'girder'], rate: 1.9, ask: 0.6, clause: { kind: 'heavy', value: 3700, pay: 700 },
+  },
+  {
+    id: 'showroom', client: 'Red Rock Motors', title: 'New showroom', note: 'Same cars. Bigger lorry. More confidence.',
+    route: 'rattle-pass', level: 5, cargo: ['car', 'car', 'car', 'boat', 'drum'], rate: 2, ask: 0.55, clause: { kind: 'careful', value: 60, pay: 900 },
+  },
+  {
+    id: 'repairs', client: 'Department of Bridges', title: 'Parts for the bridge', note: 'Yes, that bridge. Yes, today.',
+    route: 'crumble-causeway', level: 6, cargo: ['girder', 'girder', 'girder', 'pipe', 'pipe', 'log', 'log', 'pipe'], rate: 2.6, ask: 0.55, clause: { kind: 'rush', value: 88, pay: 900 },
+  },
+  {
+    id: 'turbine', client: 'Frost Pass Power', title: 'Keep the lights on', note: 'The town has one candle left.',
+    route: 'crumble-causeway', level: 6, cargo: ['drum', 'drum', 'container', 'container', 'drum', 'girder', 'girder'], rate: 2.6, ask: 0.55, clause: { kind: 'heavy', value: 4200, pay: 950 },
+  },
+  {
+    id: 'gallery', client: 'The Far Gallery', title: 'Two founders', note: 'The first one did not survive the unveiling.',
+    route: 'long-white', level: 6, cargo: ['statue', 'statue', 'car', 'container', 'boat'], rate: 2.6, ask: 0.5, clause: { kind: 'careful', value: 60, pay: 1400 },
+  },
+  {
+    id: 'firewood', client: 'Outpost Nine', title: 'Winter fuel', note: 'Bring wood. Bring all the wood.',
+    route: 'long-white', level: 6, cargo: ['log', 'log', 'log', 'log', 'log', 'log', 'pipe', 'pipe', 'boat'], rate: 3.2, ask: 0.55, clause: { kind: 'count', value: 6, pay: 1100 },
+  },
 ];
 
 const roundTo = (n: number, step: number): number => Math.round(n / step) * step;
+
+export const vehicleFor = (c: Contract): VehicleId => routeVehicle(c.route);
+/** What the vehicle carries before it counts as a heavy load, whatever upgrades it has. */
+export const tariffFor = (id: VehicleId): number => (id === 'pickup' ? LOAD_LIMITS.safe : vehicleTuning(id).cargo.rated);
 
 /** Star targets, from what a sensible full load would be worth. */
 export function starTargets(c: Contract): readonly [number, number, number] {
   const worth = c.cargo.reduce((s, k) => s + CARGO[k].pay, 0) * c.rate;
   const kg = c.cargo.reduce((s, k) => s + CARGO[k].mass, 0);
-  const top = worth * overloadMultiplier(Math.min(kg, 620)) * c.ask;
+  const tariff = tariffFor(vehicleFor(c));
+  const top = worth * overloadMultiplier(Math.min(kg, tariff * 1.77), tariff) * c.ask;
   return [roundTo(top * 0.3, 10), roundTo(top * 0.63, 25), roundTo(top, 25)];
 }
 
 export function toJob(c: Contract, reputation: number): Job {
-  return { yard: layOut(c.cargo), rate: c.rate, clause: c.clause, stars: starTargets(c), reputation: reputationBonus(reputation) };
+  const yard = routeYard(c.route);
+  return { yard: layOut(c.cargo, yard.to - yard.from - 0.5), tariff: tariffFor(vehicleFor(c)), rate: c.rate, clause: c.clause, stars: starTargets(c), reputation: reputationBonus(reputation) };
 }
 
 /** Three jobs on the board. The same company at the same point always sees the same ones. */
-export function offers(level: number, trips: number): readonly Contract[] {
-  const open = CONTRACTS.filter((c) => c.level <= level);
+export function offers(level: number, trips: number, owned: readonly VehicleId[] = ['pickup']): readonly Contract[] {
+  const open = CONTRACTS.filter((c) => c.level <= level && owned.includes(vehicleFor(c)));
   // Newest work first, so a level-up changes the board straight away.
   const fresh = open.filter((c) => c.level >= level - 1);
   const rest = open.filter((c) => c.level < level - 1);
   const pick = (list: readonly Contract[], n: number, turn: number): Contract[] =>
     Array.from({ length: Math.min(n, list.length) }, (_, i) => list[(turn + i) % list.length] as Contract);
+  if (owned.length > 1) {
+    // Something for every vehicle, biggest first, so none of them sits idle.
+    const board = [...owned].reverse().flatMap((v) => {
+      const mine = open.filter((c) => vehicleFor(c) === v);
+      const best = mine.filter((c) => c.level >= level - 1);
+      // Every third time round, an older job comes back.
+      return pick(best.length > 1 && trips % 3 !== 2 ? best : mine, 1, trips);
+    });
+    const spare = open.filter((c) => !board.includes(c));
+    return [...board, ...pick(spare, 3 - board.length, trips * 2)];
+  }
   if (rest.length === 0) return pick(fresh, 3, trips);
   // Two at your level and one easy earner.
   return [...pick(rest, 1, trips), ...pick(fresh, 2, trips * 2)];
 }
 
 /** What the next level brings, for the base screen. */
-export const newRouteAt = (level: number): RouteId | null =>
-  (Object.keys(ROUTE_LEVEL) as RouteId[]).find((r) => ROUTE_LEVEL[r] === level && level > 1) ?? null;
+export const newRoutesAt = (level: number): readonly RouteId[] => (level > 1 ? ROUTE_IDS.filter((r) => ROUTE_LEVEL[r] === level) : []);
+/** What goes on sale at this level. */
+export const newVehicleAt = (level: number): VehicleId | null => (level > 1 ? (Object.values(VEHICLES).find((v) => v.level === level)?.id ?? null) : null);
 
 export const summary = (cargo: readonly CargoKind[]): string => {
   const count = new Map<CargoKind, number>();
   for (const k of cargo) count.set(k, (count.get(k) ?? 0) + 1);
-  const plural: Partial<Record<CargoKind, string>> = { tyres: 'stacks of tyres' };
+  const plural: Partial<Record<CargoKind, string>> = { tyres: 'stacks of tyres', statue: 'giant statues' };
   const text = [...count].map(([k, n]) => (n === 1 ? CARGO[k].name.toLowerCase() : `${n} ${plural[k] ?? `${CARGO[k].name.toLowerCase()}s`}`)).join(', ');
   return text.charAt(0).toUpperCase() + text.slice(1);
 };

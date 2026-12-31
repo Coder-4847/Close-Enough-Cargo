@@ -3,12 +3,13 @@ import type { Company, Outcome } from '../company/company';
 import { LEVELS, nextLevel, NAME_IDEAS } from '../company/company';
 import type { Contract, RouteId } from '../company/contracts';
 import type { Stat, UpgradeId } from '../company/upgrades';
+import type { VehicleId } from '../config/vehicles';
 import { LOAD_LIMITS } from '../config/cargo';
 import type { DeliveryRecord } from '../save/save';
 import type { Route } from '../sim/Route';
 import { clauseText, loadZone, overloadMultiplier, seriousFor, type Clause, type LoadZone, type Payslip } from '../sim/scoring';
 import type { TripStats } from '../sim/Simulation';
-import { baseNotes, chart, COMPANY_TEMPLATE, jobCards, money, partCard, roadCard, upgradeLines } from './companyScreens';
+import { baseNotes, chart, COMPANY_TEMPLATE, fleetTabs, jobCards, money, partCard, regionOf, regionTabs, roadCard, saleCard, upgradeLines } from './companyScreens';
 import { line as CHEVRON, STAR } from './icons';
 
 export { money };
@@ -18,13 +19,16 @@ export interface UiActions {
   /** Open the gates, naming the company first if it's new. */
   work(): void;
   openBoard(): void;
-  openWorkshop(): void;
+  openWorkshop(vehicle?: string): void;
   openMap(): void;
   openName(): void;
   openSettings(): void;
   /** Out of whatever is open. */
   back(): void;
   take(id: string): void;
+  chooseVehicle(id: string): void;
+  chooseRegion(id: string): void;
+  buyVehicle(): void;
   chooseLine(id: string): void;
   chooseRoad(id: string): void;
   buy(): void;
@@ -282,7 +286,7 @@ export class Ui {
     });
     if (screen !== 'paused') this.toastBox.replaceChildren();
     (document.activeElement as HTMLElement | null)?.blur();
-    this.root.querySelector<HTMLElement>(`.screen[data-for="${screen}"] [data-first]`)?.focus({ preventScroll: true });
+    this.root.querySelector<HTMLElement>(`.screen[data-for="${screen}"] :is([data-first], .tab.chosen)`)?.focus({ preventScroll: true });
     if (screen === 'name' && this.current === 'keyboard') this.nameBox.select();
   }
 
@@ -358,7 +362,7 @@ export class Ui {
 
   private rated = 0;
   /** `rated` is what the truck is built to carry, which rises with upgrades. */
-  scale(kg: number, worth: number, frontShare: number, ready: boolean, rated: number): void {
+  scale(kg: number, worth: number, frontShare: number, ready: boolean, rated: number, tariff: number, trailer: boolean): void {
     const full = Math.max(LOAD_LIMITS.max, rated * 2.2);
     if (rated !== this.rated) {
       this.rated = rated;
@@ -366,15 +370,15 @@ export class Ui {
       this.root.querySelectorAll<HTMLElement>('.meter i').forEach((el, i) => (el.style.flex = String(parts[i])));
     }
     const zoneNow = loadZone(kg, rated);
-    const m = overloadMultiplier(kg);
-    this.text('kg', `${kg} kg`);
+    const m = overloadMultiplier(kg, tariff);
+    this.text('kg', `${kg.toLocaleString('en-GB')} kg`);
     this.text('zone', m > 1 ? `${ZONE_NAME[zoneNow]}, pays ×${m.toFixed(2)}` : ZONE_NAME[zoneNow]);
     this.text('worth', money(worth));
     const box = this.root.querySelector('.scale') as HTMLElement;
     box.dataset.zone = zoneNow;
     box.style.setProperty('--kg', String(Math.min(kg / full, 1)));
-    box.style.setProperty('--front', String(Math.min(Math.max(frontShare / 0.56, 0), 1)));
-    this.text('balance', frontShare > 0.32 ? 'Balanced' : frontShare > 0.27 ? 'Tail heavy' : 'Wheelie risk');
+    box.style.setProperty('--front', String(Math.min(Math.max(frontShare / 0.56, 0), 0.97)));
+    this.text('balance', frontShare > 0.32 ? 'Balanced' : frontShare > 0.27 ? 'Tail heavy' : trailer ? 'Wheels will spin' : 'Wheelie risk');
     box.classList.toggle('tail', frontShare <= 0.32);
     this.root.querySelector('.depart')?.classList.toggle('ready', ready);
   }
@@ -497,17 +501,19 @@ export class Ui {
   }
 
   /** `focus` says where the highlight goes after the redraw. */
-  workshop(c: Company, id: UpgradeId, now: readonly Stat[], next: readonly Stat[] | null, focus: 'line' | 'buy' | null): void {
-    this.fill('lines', upgradeLines(c, id));
-    this.fill('part', partCard(c, id, now, next));
+  workshop(c: Company, v: VehicleId, id: UpgradeId, now: readonly Stat[], next: readonly Stat[] | null, focus: 'line' | 'buy' | 'tab' | null): void {
+    this.fill('fleet', fleetTabs(c, v));
+    this.fill('lines', upgradeLines(c, id, v));
+    this.fill('part', c.fleet[v] ? partCard(c, id, v, now, next) : saleCard(c, v));
     this.cash(c.money, true);
-    if (focus) this.refocus(focus === 'buy' ? '.part button' : '.line.chosen');
+    if (focus) this.refocus(focus === 'buy' ? '.part button' : focus === 'tab' ? '.tab.chosen' : '.line.chosen');
   }
 
-  map(c: Company, id: RouteId, route: Route, record: DeliveryRecord | undefined, jobs: readonly Contract[], focus: boolean): void {
+  map(c: Company, id: RouteId, route: Route, record: DeliveryRecord | undefined, jobs: readonly Contract[], focus: 'pin' | 'tab' | null): void {
+    this.fill('regions', regionTabs(c, regionOf(id)));
     this.fill('chart', chart(c, id, jobs));
     this.fill('road', roadCard(c, id, route, record, jobs));
-    if (focus) this.refocus('.pin.chosen');
+    if (focus) this.refocus(focus === 'tab' ? '.tab.chosen' : '.pin.chosen');
   }
 
   naming(name: string): void {

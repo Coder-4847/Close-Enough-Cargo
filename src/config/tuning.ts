@@ -19,7 +19,7 @@ export const TUNING_DEFS = {
   },
   engine: {
     /** Total wheel torque at a standstill. */
-    maxTorque: d(3300, 500, 8000, 50),
+    maxTorque: d(3300, 500, 60000, 50),
     /** Above the speed where torque × spin reaches this, torque falls away. */
     powerKw: d(92, 20, 300, 1),
     topSpeed: d(29, 8, 60, 0.5),
@@ -63,8 +63,14 @@ export const TUNING_DEFS = {
     /** Metres added to the top of the tailgate. */
     tailgate: d(0, 0, 0.6, 0.01),
   },
+  trailer: {
+    /** Push from the trailer that the coupling shrugs off, in newtons. */
+    shoveLimit: d(9000, 0, 60000, 500),
+    /** Lift at the coupling once it folds, in kilonewtons. */
+    shoveLift: d(95, 0, 160, 5),
+  },
   wheels: {
-    mass: d(42, 15, 120, 1),
+    mass: d(42, 15, 200, 1),
     grip: d(1.1, 0.2, 3, 0.05),
   },
   air: {

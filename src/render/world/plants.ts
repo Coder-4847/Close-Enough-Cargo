@@ -137,6 +137,64 @@ function crown(s: Species, seed: number): THREE.BufferGeometry {
   return g;
 }
 
+/** Bakes a tint into a part, so one instanced mesh can carry several colours. */
+function tinted(g: THREE.BufferGeometry, colour: (x: number, y: number, z: number) => string): THREE.BufferGeometry {
+  const flat = g.index ? g.toNonIndexed() : g;
+  const p = flat.attributes.position as THREE.BufferAttribute;
+  const out = new Float32Array(p.count * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) c.set(colour(p.getX(i), p.getY(i), p.getZ(i))).toArray(out, i * 3);
+  flat.setAttribute('color', new THREE.BufferAttribute(out, 3));
+  flat.deleteAttribute('uv');
+  return flat;
+}
+
+/** Drooping tiers of needles, each with a lid of snow. */
+function pine(seed: number): THREE.BufferGeometry {
+  const parts = [tinted(tube(0.2, 1.8, 'y', 8, 0.12).translate(0, 0.6, 0), () => '#5a4332')];
+  const tiers = 7;
+  for (let i = 0; i < tiers; i++) {
+    const t = i / (tiers - 1);
+    const r = 1.75 * (1 - t) + 0.28;
+    const h = 1.25 - t * 0.25;
+    const y = 1.35 + i * 0.83;
+    const g = new THREE.ConeGeometry(r, h, 18, 3, true);
+    const p = g.attributes.position as THREE.BufferAttribute;
+    for (let k = 0; k < p.count; k++) {
+      const a = Math.atan2(p.getZ(k), p.getX(k));
+      const low = 0.5 - p.getY(k) / h;
+      const jag = 1 + low * (0.16 * Math.sin(a * 9 + seed + i * 2) + 0.07 * Math.sin(a * 4 + i));
+      p.setXYZ(k, p.getX(k) * jag, p.getY(k) - low * low * 0.16 * (1 + Math.sin(a * 9 + seed + i * 2)), p.getZ(k) * jag);
+    }
+    g.computeVertexNormals();
+    const base = y - h / 2;
+    parts.push(tinted(g.translate(0, y, 0), (x, py, z) => {
+      const low = 1 - (py - base) / h;
+      const patch = Math.sin(Math.atan2(z, x) * 5 + i * 1.9 + seed);
+      return low < 0.42 + patch * 0.22 ? '#e6edf5' : low > 0.8 ? '#1f3f38' : '#2f5a4c';
+    }));
+  }
+  return mergeGeometries(parts) ?? (parts[0] as THREE.BufferGeometry);
+}
+
+/** Saguaro: ribbed, armed, unbothered. */
+function saguaro(seed: number): THREE.BufferGeometry {
+  const green = (x: number, y: number, z: number): string => (Math.sin(Math.atan2(z, x) * 12) > 0.35 ? '#8fa565' : Math.sin(y * 9) > 0.9 ? '#7c9457' : '#5f7d46');
+  const limb = (points: readonly (readonly [number, number, number])[], r: number): THREE.BufferGeometry => {
+    const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+    return new THREE.TubeGeometry(curve, 20, r, 14);
+  };
+  const h = 3.6 + (seed % 2) * 0.9;
+  const parts = [limb([[0, -0.4, 0], [0.03, h * 0.5, 0], [0, h, 0]], 0.3), new THREE.SphereGeometry(0.3, 14, 10).translate(0, h, 0)];
+  const arm = (side: number, y: number, up: number): void => {
+    parts.push(limb([[0, y, 0], [side * 0.55, y - 0.02, 0.05], [side * 0.88, y + 0.28, 0.08], [side * 0.9, y + up, 0.08]], 0.19));
+    parts.push(new THREE.SphereGeometry(0.19, 12, 8).translate(side * 0.9, y + up, 0.08));
+  };
+  arm(1, h * 0.42, 1.5);
+  if (seed !== 1) arm(-1, h * 0.55, 1.15);
+  return mergeGeometries(parts.map((g) => tinted(g, green))) ?? (parts[0] as THREE.BufferGeometry);
+}
+
 function trunk(s: Species): THREE.BufferGeometry {
   const parts = [tube(s.trunk * 1.25, s.trunkTop + 0.8, 'y', 10, s.trunk * 0.6).translate(0, (s.trunkTop - 0.8) / 2, 0)];
   s.blobs.slice(1, 4).forEach(([x, y, z]) => {
@@ -157,8 +215,8 @@ export class Plants {
   private readonly tufts: { mesh: THREE.InstancedMesh; full: number }[] = [];
 
   constructor(private readonly land: Land) {
-    const leaf = leafTexture();
-    this.trees(leaf);
+    if (land.biome === 'valley') this.trees(leafTexture());
+    else this.outcrops(land.biome);
     this.farTrees();
     this.grass();
   }
@@ -229,6 +287,63 @@ export class Plants {
     });
   }
 
+  /** What grows where trees won't, or won't without a coat of snow. */
+  private outcrops(biome: 'desert' | 'frost'): void {
+    const { land } = this;
+    const { route } = land;
+    const length = route.endX - route.startX + 90;
+    const start = route.startX - 45;
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+    const forms = biome === 'desert' ? [saguaro(0), saguaro(1), saguaro(2)] : [pine(1), pine(4), pine(7)];
+    const lists: { matrix: THREE.Matrix4; colour: THREE.Color }[][] = forms.map(() => []);
+    const at = (share: number): number => route.startX + (route.endX - route.startX) * share;
+    const sites = biome === 'desert' ? [[at(0.3), 11]] : [[at(0.22), 7], [at(0.245) + 13, 6], [at(0.66), 8], [at(0.85), 5]] as const;
+    const put = (x: number, z: number, s: number, k: number): void => {
+      if (!land.clear(x, z, biome === 'desert' ? 2 : 3)) return;
+      // Leave the buildings in view.
+      if (z > -40 && sites.some(([at, wide]) => Math.abs(x - at) < wide)) return;
+      lists[k % 3]?.push({
+        matrix: new THREE.Matrix4().compose(
+          new THREE.Vector3(x, land.at(x, z) - 0.1, z),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, hash(x + z) * 6.3, (hash(x * 1.7) - 0.5) * 0.07)),
+          new THREE.Vector3(s, s * (0.9 + hash(x * 2.3) * 0.25), s),
+        ),
+        colour: new THREE.Color('#ffffff').multiplyScalar(0.84 + hash(x * 3.7) * 0.2),
+      });
+    };
+    if (biome === 'desert') {
+      for (let i = 0; i * 9 < length; i++) put(start + i * 9 + hash(i + 0.1) * 8, -7.6 - hash(i + 0.4) ** 1.6 * 38, 0.7 + hash(i + 0.7) * 0.65, i);
+    } else {
+      // Dense stands with clearings, thinning out towards the road.
+      for (let g = 0; g * 13 < length; g++) {
+        const cx = start + g * 13 + hash(g + 0.1) * 9;
+        const cz = -14 - hash(g + 0.5) * 38;
+        for (let i = 0; i < 3 + hash(g + 0.3) * 6; i++) put(cx + (hash(g * 13 + i) - 0.5) * 12, cz + (hash(g * 17 + i) - 0.5) * 11, 0.7 + hash(g * 19 + i) * 0.75, g + i);
+      }
+      for (let i = 0; i * 37 < length; i++) put(start + i * 37 + hash(i + 0.7) * 22, -8.4 - hash(i + 0.4) * 2.5, 0.55 + hash(i + 0.6) * 0.3, i);
+    }
+    // Loose boulders, and scrub in the desert
+    const stone = smoothBlob(2);
+    const p = stone.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      const v = new THREE.Vector3().fromBufferAttribute(p, i);
+      const k = 1 + 0.18 * Math.sin(v.x * 3.1 + 1) * Math.sin(v.y * 2.7) + 0.1 * Math.sin(v.z * 5 + v.x * 2);
+      p.setXYZ(i, v.x * k, v.y * k * 0.75, v.z * k);
+    }
+    stone.computeVertexNormals();
+    const tints = biome === 'desert' ? ['#a8694a', '#ba8058', '#94583c'] : ['#8a94a0', '#dfe7f0', '#737d89'];
+    const boulders = Array.from({ length: Math.round(length / 5) }, (_, i) => {
+      const x = start + hash(i + 0.21) * length;
+      const z = -5.6 - hash(i + 0.61) ** 2 * 34;
+      const s = land.clear(x, z, 2) ? 0.18 + hash(i + 0.91) ** 3 * 1.3 : 0;
+      return { matrix: new THREE.Matrix4().makeRotationY(hash(i) * 6).scale(new THREE.Vector3(s * 1.3, s, s)).setPosition(x, land.at(x, z) + s * 0.2, z), colour: new THREE.Color(tints[i % 3]) };
+    });
+    for (const mesh of [...forms.flatMap((g, k) => (lists[k]?.length ? scatter(g, material, lists[k] ?? []) : [])), ...scatter(stone, plain('#ffffff', 0.95), boulders)]) {
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.group.add(mesh);
+    }
+  }
+
   /** Soft round copses on the distant fields. */
   private farTrees(): void {
     const { route } = this.land;
@@ -241,20 +356,27 @@ export class Plants {
       p.setXYZ(i, v.x * k, v.y * k + 0.55, v.z * k);
     }
     blob.computeVertexNormals();
-    const n = 560;
+    const { biome } = this.land;
+    const far = { valley: '#56783a', desert: '#7d7a45', frost: '#3f6a62' }[biome];
+    const n = biome === 'desert' ? 260 : 560;
     const from = route.startX - 150;
     const span = route.endX - route.startX + 300;
     const places = Array.from({ length: n }, (_, i) => {
       const grove = Math.floor(i / 7);
       const x = from + hash(grove + 0.15) * span + (hash(i + 0.5) - 0.5) * 17;
       const z = -76 - hash(grove + 0.65) * 92 + (hash(i + 0.25) - 0.5) * 6;
-      const s = 1.5 + hash(i + 0.85) * 1.7;
+      const s = (1.5 + hash(i + 0.85) * 1.7) * (biome === 'desert' ? 0.4 : 1);
       return {
-        matrix: new THREE.Matrix4().makeScale(s, s * (0.85 + hash(i) * 0.5), s).setPosition(x, this.land.at(x, z), z),
-        colour: new THREE.Color(hash(grove) > 0.86 ? '#a8763a' : '#56783a').offsetHSL(0, 0, (hash(i + 0.4) - 0.5) * 0.07),
+        matrix: new THREE.Matrix4().makeScale(s, s * (0.85 + hash(i) * 0.5) * (biome === 'frost' ? 1.9 : 1), s).setPosition(x, this.land.at(x, z), z),
+        colour: new THREE.Color(hash(grove) > 0.86 ? { valley: '#a8763a', desert: '#a39152', frost: '#c9d6e2' }[biome] : far).offsetHSL(0, 0, (hash(i + 0.4) - 0.5) * 0.07),
       };
     });
-    this.group.add(...scatter(blob, plain('#ffffff', 1), places, 70));
+    if (biome === 'frost') {
+      // Same copses, but pointed.
+      const cone = new THREE.ConeGeometry(0.75, 2, 9);
+      cone.translate(0, 0.8, 0);
+      this.group.add(...scatter(cone, plain('#ffffff', 1), places, 70));
+    } else this.group.add(...scatter(blob, plain('#ffffff', 1), places, 70));
   }
 
   private grass(): void {
@@ -310,8 +432,11 @@ export class Plants {
     const chunk = 14;
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
-    const turfTints = ['#6d8f2c', '#7e9a34', '#93a03c', '#5c8130', '#b3a34d'];
-    const flowerTints = ['#d8452e', '#f3e3b8', '#e9b13b', '#8f7fc0'];
+    const { biome } = this.land;
+    const turfTints = { valley: ['#6d8f2c', '#7e9a34', '#93a03c', '#5c8130', '#b3a34d'], desert: ['#c9a75c', '#b8934c', '#a58a4e', '#d6b870', '#8d8a4a'], frost: ['#c9bd93', '#b5aa84', '#dfe4e6', '#a79d78', '#cfd8dd'] }[biome];
+    const flowerTints = biome === 'desert' ? ['#d8452e', '#e08fb0', '#e9b13b', '#f3e3b8'] : ['#d8452e', '#f3e3b8', '#e9b13b', '#8f7fc0'];
+    // Desert grass grows in tufts with bare sand between. In the snow only the tallest show.
+    const sparse = { valley: 0, desert: 0.72, frost: 0.86 }[biome];
     const euler = new THREE.Euler();
     const q = new THREE.Quaternion();
     const place = (mesh: THREE.InstancedMesh, i: number, x: number, z: number, s: number): void => {
@@ -321,9 +446,9 @@ export class Plants {
     };
     const paved = (x: number): boolean => !this.land.clear(x, -3, 0.2);
     for (let x0 = route.startX + 2, k = 0; x0 < route.endX; x0 += chunk, k++) {
-      const n = 1150;
+      const n = biome === 'valley' ? 1150 : 700;
       const mesh = new THREE.InstancedMesh(blades, material, n);
-      const nf = 70;
+      const nf = biome === 'valley' ? 70 : biome === 'desert' ? 14 : 1;
       const flowers = new THREE.InstancedMesh(head, bloom, nf);
       for (let i = 0; i < n + nf; i++) {
         const r = k * 1700 + i;
@@ -332,7 +457,8 @@ export class Plants {
         const front = hash(r + 0.2) < 0.4;
         const t = hash(r + 0.3);
         const z = front ? ROAD_NEAR + 0.22 + t * (EDGE - ROAD_NEAR - 0.2) : ROAD_FAR - 0.25 - t ** 1.35 * 9.5;
-        const s = (front ? 0.5 + t * 0.55 : 0.75 + t * 0.75) * (0.7 + hash(r + 0.4) * 0.6);
+        const bare = hash(Math.floor(x * 1.3) + Math.floor(z * 1.7) * 31) < sparse || (biome === 'frost' && i >= n);
+        const s = (bare ? 0 : 1) * (front ? 0.5 + t * 0.55 : 0.75 + t * 0.75) * (0.7 + hash(r + 0.4) * 0.6);
         if (i < n) {
           place(mesh, i, x, z, paved(x) && z > -12 ? 0 : s);
           mesh.setColorAt(i, c.set(turfTints[Math.floor(hash(r + 0.6) ** 1.3 * turfTints.length)] ?? '#7e9a34'));

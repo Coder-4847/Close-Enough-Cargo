@@ -1,9 +1,10 @@
 import './ui/style.css';
 import { Thud } from './audio/Thud';
-import { buy, cleanName, DEFAULT_NAME, levelOf, newCompany, settle, upgradeCost } from './company/company';
-import { CONTRACTS, offers, ROUTE_LEVEL, toJob, type Contract, type RouteId } from './company/contracts';
+import { buy, buyVehicle, cleanName, DEFAULT_NAME, levelOf, newCompany, ownedBy, partsOf, settle, upgradeCost } from './company/company';
+import { CONTRACTS, offers, ROUTE_LEVEL, tariffFor, toJob, vehicleFor, type Contract, type RouteId } from './company/contracts';
 import { fit, MAX_LEVEL, stats, UPGRADE_IDS, type UpgradeId } from './company/upgrades';
-import { createTuning, STEP_DT } from './config/tuning';
+import { createTuning, STEP_DT, type Tuning } from './config/tuning';
+import { VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from './config/vehicles';
 import { InputManager, type Device } from './input/InputManager';
 import { FixedStepper } from './physics/FixedStepper';
 import { GameRenderer } from './render/GameRenderer';
@@ -11,15 +12,18 @@ import { AutoQuality, QUALITY_SETTINGS, type QualitySetting } from './render/qua
 import { loadSave, writeSave } from './save/save';
 import { autopilot } from './sim/autopilot';
 import type { CargoItem } from './sim/Cargo';
-import { createDeliveryRoutes, createProvingGround, type Route } from './sim/Route';
+import { createProvingGround, type Route } from './sim/Route';
+import { createDeliveryRoutes, createHaulLoop } from './sim/routes';
 import { STYLE } from './sim/scoring';
-import { Simulation, type Departure, type LandingEvent } from './sim/Simulation';
+import { Simulation, type Departure, type Job, type LandingEvent } from './sim/Simulation';
 import { NO_INPUT } from './sim/Truck';
+import type { HazardEvent } from './sim/Hazards';
+import { firstRoadIn } from './ui/companyScreens';
 import { DebugPanel } from './ui/DebugPanel';
 import { money, Ui, type Screen, type UiActions } from './ui/Ui';
 
 declare const __COMMIT__: string;
-const PHASE = 4;
+const PHASE = 5;
 const BUILD = `Phase ${PHASE} · ${__COMMIT__}`;
 const RESTART_HOLD = 0.4;
 
@@ -34,6 +38,9 @@ const GO_HOW: Record<Device, string> = {
   touch: 'Hold Gas to drive',
 };
 
+/** A truck parked in a yard laid out for something else: nothing to load. */
+const NO_JOB: Job = { yard: [], stars: [0, 0, 0], rate: 1, clause: null, reputation: 0 };
+
 function averageCondition(items: readonly CargoItem[]): number {
   const pay = items.reduce((s, c) => s + c.def.pay, 0);
   return pay ? items.reduce((s, c) => s + c.condition * c.def.pay, 0) / pay : 0;
@@ -43,12 +50,17 @@ function start(): void {
   const params = new URLSearchParams(location.search);
   const tuning = createTuning();
   const provingGround = createProvingGround();
+  const haulLoop = createHaulLoop();
   const roads = createDeliveryRoutes();
   const road = (id: RouteId): Route => roads.find((r) => r.id === id) ?? (roads[0] as Route);
   const save = loadSave();
   const { company } = save;
-  /** The truck as it stands: base tuning plus upgrades. */
-  const truckTuning = fit(tuning, company.upgrades, createTuning());
+  /** Each vehicle as it stands: base tuning plus upgrades. Runs keep a reference, so these are changed in place. */
+  const setups: Record<VehicleId, Tuning> = { pickup: createTuning(), flatbed: createTuning(), artic: createTuning() };
+  const refit = (): void => {
+    for (const v of VEHICLE_IDS) fit(vehicleTuning(v, tuning), partsOf(company, v), setups[v]);
+  };
+  refit();
   const input = new InputManager();
   const thud = new Thud();
   thud.enabled = save.settings.sound;
@@ -68,7 +80,7 @@ function start(): void {
   input.toWorld = (x, y) => renderer.toWorld(x, y);
   const stepper = new FixedStepper(STEP_DT);
 
-  let sim: Simulation;
+  let sim!: Simulation;
   let screen: Screen = 'menu';
   /** The current load, so a restart can put it straight back. */
   let departure: Departure | null = null;
@@ -77,6 +89,8 @@ function start(): void {
   let home: Screen = 'menu';
   let settingsFrom: Screen = 'menu';
   let line: UpgradeId = 'engine';
+  /** The vehicle on show in the workshop, owned or not. */
+  let shown: VehicleId = company.vehicle;
   let place: RouteId = 'mill-lane';
   let sure = false;
   /** Company level the base was last drawn at, so new buildings get an entrance. */
@@ -85,6 +99,7 @@ function start(): void {
   let restartHold = 0;
   let timeScale = 1;
   let quietUntil = 0;
+  let strokes = 0;
   /** The grab label goes away once the player has the hang of it. */
   let drops = 0;
 
@@ -97,9 +112,26 @@ function start(): void {
     }
   };
 
-  const run = (route: Route, load: Departure | null): void => {
+  const look = (v: VehicleId): void => renderer.dressUp({ name: company.name, level: levelOf(company.stars) }, partsOf(company, v), v);
+
+  const happen = (e: HazardEvent, x: number): void => {
+    renderer.hazard(e, x, sim);
+    const words: Partial<Record<HazardEvent, string>> = { rocks: 'Falling rocks', bells: 'Train coming', trainHit: 'That was a train', jackknife: 'Jackknifed' };
+    const text = words[e];
+    if (text) ui.toast(text, e !== 'bells');
+    if (e === 'train') thud.horn();
+    const power = { rocks: 0.45, bells: 0, train: 0, trainHit: 1, collapse: 0.4, jackknife: 0.55, crumble: 0.3, fallen: 0.9, bogged: 0 }[e];
+    if (power) {
+      thud.play(power);
+      input.rumble(power, 160);
+    }
+  };
+
+  const run = (route: Route, load: Departure | null, vehicle: VehicleId = contract ? vehicleFor(contract) : (sim?.vehicle ?? company.vehicle)): void => {
     departure = load;
-    sim = new Simulation(route, truckTuning, load, route.delivery && contract ? toJob(contract, company.reputation) : null);
+    look(vehicle);
+    sim = new Simulation(route, setups[vehicle], load, route.delivery && contract ? toJob(contract, company.reputation) : vehicle === 'pickup' && route.delivery?.vehicle === 'pickup' ? null : NO_JOB, vehicle);
+    sim.hazards.onEvent = happen;
     sim.onLanding = land;
     sim.onDamage = (item, percent) => {
       if (percent > 2) renderer.hurt(item, percent);
@@ -136,7 +168,12 @@ function start(): void {
     if (screen === 'workshop') {
       // The truck fills the gap between the two panels.
       const gap = Math.max(w - Math.min(w * 0.58, 700), 240);
-      renderer.focus = { x: 0.05, y: ground - 1.7, distance: renderer.distanceFor((6.4 * w) / gap, 5) };
+      const { spec } = sim.truck;
+      const from = Math.min(spec.rear, spec.bed.from);
+      const long = spec.nose - from + 0.6;
+      // Lifted a little, clear of the vehicle tabs.
+      const distance = renderer.distanceFor((long * w) / gap, spec.id === 'pickup' ? 5 : 7);
+      renderer.focus = { x: (from + spec.nose) / 2, y: ground - (spec.id === 'pickup' ? 1.9 : 1.5) - distance * (h <= 460 ? 0.035 : 0.01), distance };
     } else if (['base', 'board', 'map', 'settings', 'name'].includes(screen) && !(screen === 'settings' && settingsFrom === 'menu')) {
       const wide = seenLevel >= 5;
       const distance = renderer.distanceFor(wide ? 36 : 25.5, 13.5);
@@ -146,20 +183,29 @@ function start(): void {
     } else renderer.focus = null;
   };
 
-  const jobs = (): readonly Contract[] => offers(levelOf(company.stars), company.trips);
+  const jobs = (): readonly Contract[] => offers(levelOf(company.stars), company.trips, ownedBy(company));
   const cheapest = (): number | null => {
-    const costs = UPGRADE_IDS.map((id) => upgradeCost(company, id)).filter((c) => c !== null);
+    const costs = ownedBy(company).flatMap((v) => UPGRADE_IDS.map((id) => upgradeCost(company, id, v))).filter((c) => c !== null);
     return costs.length ? Math.min(...costs) : null;
   };
-  const showWorkshop = (focus: 'line' | 'buy' | null): void => {
-    const level = company.upgrades[line];
-    const next = level < MAX_LEVEL ? stats(line, fit(tuning, { ...company.upgrades, [line]: level + 1 }, createTuning())) : null;
-    ui.workshop(company, line, stats(line, truckTuning), next, focus);
+  const showWorkshop = (focus: 'line' | 'buy' | 'tab' | null): void => {
+    const parts = partsOf(company, shown);
+    const level = parts[line];
+    const next = level < MAX_LEVEL ? stats(line, fit(vehicleTuning(shown, tuning), { ...parts, [line]: level + 1 }, createTuning()), shown) : null;
+    ui.workshop(company, shown, line, stats(line, setups[shown], shown), next, focus);
   };
-  const showMap = (focus: boolean): void => ui.map(company, place, road(place), save.deliveries[place], jobs(), focus);
+  /** Rolls another vehicle out in front of the garage. */
+  const rollOut = (v: VehicleId): void => {
+    shown = v;
+    if (company.fleet[v]) company.vehicle = v;
+    if (sim.vehicle !== v) run(sim.route, null, v);
+  };
+  const showMap = (focus: 'pin' | 'tab' | null): void => ui.map(company, place, road(place), save.deliveries[place], jobs(), focus);
 
   const go = (next: Screen): void => {
     const before = screen;
+    // A vehicle that was only being looked at goes back where it came from.
+    if (before === 'workshop' && !company.fleet[shown] && next !== 'workshop') rollOut(company.vehicle);
     screen = next;
     input.setMode(next === 'drive' || next === 'load' ? next : 'menu');
     const title = next === 'menu' || (next === 'settings' && settingsFrom === 'menu');
@@ -173,7 +219,7 @@ function start(): void {
     if (next === 'base') ui.base(company, jobs().length, cheapest(), before !== 'menu');
     if (next === 'board') ui.board(jobs(), roads);
     if (next === 'workshop') showWorkshop(null);
-    if (next === 'map') showMap(false);
+    if (next === 'map') showMap(null);
     if (next === 'name') ui.naming(company.name);
     if (next === 'settings') ui.erase((sure = false));
     aim();
@@ -192,8 +238,8 @@ function start(): void {
     go('drive');
   };
   const dressUp = (): void => {
-    fit(tuning, company.upgrades, truckTuning);
-    renderer.dressUp({ name: company.name, level: levelOf(company.stars) }, company.upgrades);
+    refit();
+    look(sim.vehicle);
   };
 
   /** Runs `work` behind a title card when it means building a different road. */
@@ -207,8 +253,8 @@ function start(): void {
     const yard = sim.route.delivery ? sim.route : road('mill-lane');
     travel(yard, 'Back to base', () => {
       contract = null;
-      dressUp();
-      run(yard, null);
+      refit();
+      run(yard, null, company.vehicle);
       go(next);
       const level = levelOf(company.stars);
       if (next !== 'base' || level <= seenLevel) return;
@@ -229,10 +275,25 @@ function start(): void {
     play();
   };
 
+  /** The truck hops as something new goes on. */
+  const celebrate = (): void => {
+    run(sim.route, null, shown);
+    const { chassis, trailer, spec } = sim.truck;
+    for (const b of [chassis, trailer]) b?.body.setLinearVelocity({ x: 0, y: shown === 'pickup' ? 1.9 : 1.1 });
+    const { x } = chassis.body.getPosition();
+    const y = sim.route.heightAt(x);
+    renderer.celebrate([x + spec.rear + 0.9, x + 1.6, ...(trailer ? [x - 10, x - 6] : [])].map((at) => ({ x: at, y, z: 1.2 })), 0.35);
+    thud.play(0.6);
+    input.rumble(0.6, 160);
+  };
+
   const actions: UiActions & { pause(): void } = {
     work: () => (company.named ? park('base') : go('name')),
     openBoard: () => go('board'),
-    openWorkshop: () => go('workshop'),
+    openWorkshop: (id) => {
+      rollOut(VEHICLE_IDS.find((v) => v === id) ?? company.vehicle);
+      go('workshop');
+    },
     openMap: () => go('map'),
     openName: () => go('name'),
     openSettings: () => {
@@ -250,8 +311,9 @@ function start(): void {
       const job = CONTRACTS.find((c) => c.id === id);
       if (!job || screen !== 'board') return;
       const route = road(job.route);
-      travel(route, job.title, () => {
+      travel(route, route.delivery?.idea ?? job.title, () => {
         contract = job;
+        company.vehicle = vehicleFor(job);
         run(route, null);
         play();
       });
@@ -262,20 +324,30 @@ function start(): void {
     },
     chooseRoad: (id) => {
       if (id in ROUTE_LEVEL) place = id as RouteId;
-      showMap(true);
+      showMap('pin');
+    },
+    chooseRegion: (id) => {
+      place = firstRoadIn(id);
+      showMap('tab');
+    },
+    chooseVehicle: (id) => {
+      rollOut(VEHICLE_IDS.find((v) => v === id) ?? 'pickup');
+      aim();
+      showWorkshop('tab');
+    },
+    buyVehicle: () => {
+      if (!buyVehicle(company, shown)) return;
+      writeSave(save);
+      refit();
+      celebrate();
+      ui.toast(`${VEHICLES[shown].name} bought`);
+      showWorkshop('line');
     },
     buy: () => {
-      if (!buy(company, line)) return;
+      if (!buy(company, line, shown)) return;
       writeSave(save);
-      dressUp();
-      run(sim.route, null);
-      // The truck hops as the new part goes on.
-      sim.truck.chassis.body.setLinearVelocity({ x: 0, y: 1.9 });
-      const x = sim.truck.chassis.body.getPosition().x;
-      const y = sim.route.heightAt(x);
-      renderer.celebrate([{ x: x - 1.6, y, z: 1.2 }, { x: x + 1.6, y, z: 1.2 }], 0.35);
-      thud.play(0.6);
-      input.rumble(0.6, 160);
+      refit();
+      celebrate();
       showWorkshop('buy');
     },
     saveName: (text) => {
@@ -292,14 +364,19 @@ function start(): void {
       save.deliveries = {};
       writeSave(save);
       seenLevel = 1;
-      dressUp();
-      run(road('mill-lane'), null);
+      shown = 'pickup';
+      contract = null;
+      refit();
+      run(road('mill-lane'), null, 'pickup');
       go('menu');
     },
     testDrive: () => {
       home = screen === 'workshop' ? 'workshop' : 'menu';
-      travel(provingGround, home === 'workshop' ? 'Proving the new parts' : 'No cargo, no customers', () => {
-        run(provingGround, null);
+      const vehicle = home === 'workshop' ? shown : company.vehicle;
+      const track = vehicle === 'pickup' ? provingGround : haulLoop;
+      travel(track, home === 'workshop' ? 'Proving the new parts' : 'No cargo, no customers', () => {
+        contract = null;
+        run(track, null, vehicle);
         play();
       });
     },
@@ -333,7 +410,11 @@ function start(): void {
   const ui: Ui = new Ui(document.querySelector('#ui') as HTMLElement, actions, BUILD);
 
   ui.touchRoots.forEach((root) => input.bindTouch(root));
-  input.onDevice = (d) => ui.device(d);
+  input.onDevice = (d) => {
+    renderer.followHook = d !== 'keyboard';
+    ui.device(d);
+  };
+  renderer.followHook = input.device !== 'keyboard';
   input.onMenu = (c) => {
     const playing = screen === 'drive' || screen === 'load';
     if (c === 'depart') depart();
@@ -364,7 +445,7 @@ function start(): void {
   const debug = params.has('debug')
     ? new DebugPanel(tuning, {
         changed: () => {
-          fit(tuning, company.upgrades, truckTuning);
+          refit();
           sim.applyTuning();
         },
         colliders: (on) => renderer.setCollidersVisible(on),
@@ -419,7 +500,7 @@ function start(): void {
     const { crane, load } = sim;
     if (!crane) return;
     const kg = load.reduce((s, c) => s + c.def.mass, 0);
-    ui.scale(kg, sim.payNow(), sim.frontShare, load.length > 0 && !crane.held, truckTuning.cargo.rated);
+    ui.scale(kg, sim.payNow(), sim.frontShare, load.length > 0 && !crane.held, sim.tuning.cargo.rated, tariffFor(sim.vehicle), sim.truck.trailer !== null);
     const hook = crane.hookPose(1);
     const at = renderer.toScreen(hook.x, hook.y);
     const state = crane.held ? 'drop' : crane.candidate ? 'grab' : null;
@@ -429,18 +510,27 @@ function start(): void {
 
   const driveHint = (): string => {
     if (sim.finished) return '';
+    if (sim.hazards.fallen) return `The road won. ${RESTART_HOW[input.device]}`;
     if (sim.flippedFor > 0.8) return `Wrong way up. ${RESTART_HOW[input.device]}`;
     const { delivery } = sim.route;
     if (!delivery) return '';
     if (sim.load.length === 0) return `Nothing left to deliver. ${RESTART_HOW[input.device]}`;
     const x = sim.truck.chassis.body.getPosition().x;
     if (sim.stats.time === 0) return GO_HOW[input.device];
+    const nose = x + sim.truck.spec.nose;
+    if (sim.hazards.crossings.some((c) => c.state !== 'open' && !c.broken && nose < c.x - 3 && nose > c.x - 50)) return 'Stop before the barrier';
+    if (sim.hazards.stuck) return 'Bogged down. Back up and take a run at it';
     if (x > delivery.bay.to) return 'Too far. Back up into the bay';
     if (x > delivery.bay.from - 45) return 'Stop in the bay';
     return '';
   };
 
   const updateDrive = (dt: number): void => {
+    // The crossing bell, while the lights flash and you're near enough to hear it.
+    const at = sim.truck.chassis.body.getPosition().x;
+    const ringing = screen === 'drive' && sim.hazards.crossings.some((c) => c.state !== 'open' && Math.abs(c.x - at) < 55);
+    strokes = ringing ? strokes + dt * 2.6 : 0;
+    if (ringing && Math.floor(strokes) !== Math.floor(strokes - dt * 2.6)) thud.bell(Math.floor(strokes) % 2 === 0);
     ui.hud(sim.progress, sim.truck.forwardSpeed);
     if (sim.route.delivery) {
       const { load } = sim;
@@ -494,6 +584,7 @@ function start(): void {
           `speed ${t.forwardSpeed.toFixed(1)} m/s   air ${sim.airTime.toFixed(2)} s`,
           `spring  rear ${t.rear.compression.toFixed(3)}  front ${t.front.compression.toFixed(3)}`,
           `slip    rear ${t.rear.slip.toFixed(1)}  front ${t.front.slip.toFixed(1)}`,
+          `${sim.vehicle}   fold ${((t.fold * 180) / Math.PI).toFixed(0)}°`,
           `front weight ${(sim.frontShare * 100).toFixed(0)}%`,
         ].join('\n'),
       );
@@ -503,8 +594,7 @@ function start(): void {
   ui.device(input.device);
   ui.sound(thud.enabled);
   ui.quality(quality, renderer.qualityName);
-  renderer.dressUp({ name: company.name, level: seenLevel }, company.upgrades);
-  run(road('mill-lane'), null);
+  run(road('mill-lane'), null, company.vehicle);
   go('menu');
   renderer.settleShift();
   if (params.has('debug') || robot) {

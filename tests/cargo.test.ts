@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { CARGO, type CargoKind } from '../src/config/cargo';
 import { createTuning, STEP_HZ } from '../src/config/tuning';
-import { createMillLane } from '../src/sim/Route';
+import { createRoute } from '../src/sim/routes';
 import { cargoPay, loadZone, overloadMultiplier, payslip } from '../src/sim/scoring';
 import { Simulation, type Departure } from '../src/sim/Simulation';
 import { NO_INPUT } from '../src/sim/Truck';
 import { driveTrip, loadWithCrane, type Plan } from './robot';
 
-const route = createMillLane();
+const route = createRoute('mill-lane');
 const yard = (): Simulation => new Simulation(route, createTuning());
 const again = (d: Departure): Simulation => new Simulation(route, createTuning(), d);
 const PACKED: Plan = [[8, -0.75], [7, -1.7], [0, -1.2], [6, -1.2], [5, -1.2]];
@@ -129,8 +129,8 @@ describe('packing', () => {
 
 describe('damage', () => {
   const drop = (kind: CargoKind, height: number): number => {
-    const s = yard();
-    const item = s.cargo.find((c) => c.kind === kind)!;
+    const s = new Simulation(route, createTuning(), null, { yard: [{ kind, x: 0 }], stars: [1, 2, 3], rate: 1, clause: null, reputation: 0 });
+    const item = s.cargo[0]!;
     const p = item.body.getPosition();
     item.body.setTransform({ x: -28, y: p.y + height }, 0);
     item.body.setAwake(true);

@@ -11,13 +11,33 @@ import { bodyKit, buildAxle, buildDiscs, HALF, type TruckMaterials } from './tru
 const ARCH = 0.53;
 const ARCH_Y = -0.38;
 
+/** Where the headlight beam starts, in cab space. */
+export interface Headlight {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+/** What the renderer needs from any vehicle's model. */
+export interface VehicleView {
+  readonly group: THREE.Group;
+  /** Tail pipe in body space. */
+  readonly exhaust: { readonly x: number; readonly y: number; readonly z: number };
+  readonly headlight: Headlight;
+  equip(u: Readonly<Upgrades>, name: string): void;
+  update(truck: Truck, alpha: number, dt: number, lamps: number): void;
+  /** Takes the one headlight beam. There is only ever one, because adding lights rebuilds every shader. */
+  mount(light: THREE.SpotLight): void;
+}
+
 /** The pickup. Its outline matches its colliders, so cargo rests on what you see. */
-export class TruckView {
+export class TruckView implements VehicleView {
   readonly group = new THREE.Group();
+  readonly headlight: Headlight = { x: PICKUP.nose, y: 0.15, z: 0.3 };
   /** Tail pipe in body space. Moves up when stacks are fitted. */
   exhaust = { x: PICKUP.rear - 0.12, y: -0.3, z: 0.62 };
   private readonly body = new THREE.Group();
-  private readonly driver = new THREE.Group();
+  private readonly driver: THREE.Group;
   private readonly wheels: readonly [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
   private readonly discs: readonly [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
   private readonly springs: THREE.Mesh[] = [];
@@ -28,7 +48,6 @@ export class TruckView {
   private springWidth = 1;
   private readonly brakeLight = new THREE.MeshStandardMaterial({ color: '#8c1d13', emissive: '#ff2d14', emissiveIntensity: 0, roughness: 0.25 });
   private readonly reverseLight = new THREE.MeshStandardMaterial({ color: '#d8d4c8', emissive: '#fff0d8', emissiveIntensity: 0, roughness: 0.25 });
-  private readonly beam: THREE.SpotLight;
   private readonly red = paint(PALETTE.paint, { roughness: 0.38, clearcoat: 0.75, wear: 0.42, dirt: 0.85, dirtTop: 0.12, scale: 1 });
   private readonly cream = paint(PALETTE.cream, { roughness: 0.4, clearcoat: 0.6, wear: 0.28, dirt: 0.3, dirtTop: 0, scale: 1.3 });
   private readonly chrome = chrome();
@@ -37,15 +56,13 @@ export class TruckView {
 
   constructor() {
     this.buildBody();
-    this.buildDriver();
+    this.driver = buildDriver(this.dark);
+    this.driver.position.set(0.33, 0.82, 0.38);
+    this.body.add(this.driver);
     this.body.add(this.kit);
     this.group.add(this.body, ...this.wheels, ...this.discs);
     this.buildSprings();
     this.equip(NO_UPGRADES, 'Close Enough Cargo');
-    this.beam = new THREE.SpotLight('#ffdf9e', 0, 34, 0.42, 0.75, 1.3);
-    this.beam.position.set(PICKUP.nose, 0.15, 0.3);
-    this.beam.target.position.set(PICKUP.nose + 12, -1.4, 0);
-    this.body.add(this.beam, this.beam.target);
   }
 
   private buildBody(): void {
@@ -231,29 +248,6 @@ export class TruckView {
     b.add(tube(0.008, 0.62, 'y', 6), this.chrome, [0.96, 0.75, -0.78], [0, 0, 0.12]);
   }
 
-  /** Flat cap, moustache, no concerns. */
-  private buildDriver(): void {
-    const b = new Baker();
-    const skin = plain('#d49a70', 0.7);
-    const shirt = plain('#3f6f86', 0.9);
-    const cap = plain('#6d5a3c', 0.95);
-    const hair = plain('#5a4634', 0.95);
-    b.add(rbox(0.3, 0.42, 0.42, 0.12), shirt, [0, -0.3, 0]);
-    b.add(tube(0.055, 0.12, 'y', 14), skin, [0, -0.07, 0]);
-    b.add(new THREE.SphereGeometry(0.135, 28, 20), skin, [0.01, 0.06, 0], [0, 0, 0], [1, 1.1, 0.95]);
-    b.add(new THREE.SphereGeometry(0.035, 14, 10), skin, [0.15, 0.045, 0]);
-    b.add(rbox(0.05, 0.035, 0.13, 0.016), hair, [0.135, 0.005, 0]);
-    b.add(new THREE.SphereGeometry(0.03, 12, 10), skin, [-0.01, 0.05, 0.13]);
-    for (const z of [-0.055, 0.055]) b.add(new THREE.SphereGeometry(0.016, 10, 8), this.dark, [0.125, 0.09, z]);
-    b.add(new THREE.SphereGeometry(0.15, 28, 14, 0, 6.3, 0, 1.45), cap, [-0.01, 0.11, 0], [0, 0, 0.06], [1.06, 0.72, 1.04]);
-    b.add(rbox(0.13, 0.025, 0.2, 0.012), cap, [0.16, 0.135, 0], [0, 0, -0.16]);
-    for (const z of [-0.17, 0.17]) b.add(tube(0.045, 0.32, 'x', 12, 0.038), shirt, [0.17, -0.24, z], [0, 0, 0.12]);
-    for (const z of [-0.17, 0.17]) b.add(new THREE.SphereGeometry(0.045, 12, 10), skin, [0.34, -0.22, z]);
-    this.driver.add(b.build());
-    this.driver.position.set(0.33, 0.82, 0.38);
-    this.body.add(this.driver);
-  }
-
   /** Fits upgrade parts and paints the company name on the doors. Only rebuilds what changed. */
   equip(u: Readonly<Upgrades>, name: string): void {
     const key = JSON.stringify([u, name]);
@@ -288,11 +282,7 @@ export class TruckView {
 
   /** Coil springs that really squash between axle and frame. */
   private buildSprings(): void {
-    const coil = new THREE.CatmullRomCurve3(Array.from({ length: 80 }, (_, i) => {
-      const t = i / 79;
-      return new THREE.Vector3(Math.cos(t * Math.PI * 12) * 0.075, t - 0.5, Math.sin(t * Math.PI * 12) * 0.075);
-    }));
-    const g = new THREE.TubeGeometry(coil, 110, 0.014, 5);
+    const g = coilGeometry();
     const m = paint(PALETTE.mustard, { wear: 0.6, dirt: 0.4, scale: 4 });
     for (let i = 0; i < 4; i++) {
       const s = new THREE.Mesh(g, m);
@@ -357,12 +347,47 @@ export class TruckView {
     this.driver.rotation.z = Math.min(Math.max(this.nod, -0.3), 0.3);
     this.brakeLight.emissiveIntensity = truck.braking ? 7 : lamps * 1.6;
     this.reverseLight.emissiveIntensity = truck.reversing ? 5 : 0;
-    this.beam.intensity = lamps * 90;
+  }
+
+  mount(light: THREE.SpotLight): void {
+    this.body.add(light, light.target);
   }
 }
 
+/** Flat cap, moustache, no concerns. */
+export function buildDriver(dark: THREE.Material): THREE.Group {
+  const driver = new THREE.Group();
+  const b = new Baker();
+  const skin = plain('#d49a70', 0.7);
+  const shirt = plain('#3f6f86', 0.9);
+  const cap = plain('#6d5a3c', 0.95);
+  const hair = plain('#5a4634', 0.95);
+  b.add(rbox(0.3, 0.42, 0.42, 0.12), shirt, [0, -0.3, 0]);
+  b.add(tube(0.055, 0.12, 'y', 14), skin, [0, -0.07, 0]);
+  b.add(new THREE.SphereGeometry(0.135, 28, 20), skin, [0.01, 0.06, 0], [0, 0, 0], [1, 1.1, 0.95]);
+  b.add(new THREE.SphereGeometry(0.035, 14, 10), skin, [0.15, 0.045, 0]);
+  b.add(rbox(0.05, 0.035, 0.13, 0.016), hair, [0.135, 0.005, 0]);
+  b.add(new THREE.SphereGeometry(0.03, 12, 10), skin, [-0.01, 0.05, 0.13]);
+  for (const z of [-0.055, 0.055]) b.add(new THREE.SphereGeometry(0.016, 10, 8), dark, [0.125, 0.09, z]);
+  b.add(new THREE.SphereGeometry(0.15, 28, 14, 0, 6.3, 0, 1.45), cap, [-0.01, 0.11, 0], [0, 0, 0.06], [1.06, 0.72, 1.04]);
+  b.add(rbox(0.13, 0.025, 0.2, 0.012), cap, [0.16, 0.135, 0], [0, 0, -0.16]);
+  for (const z of [-0.17, 0.17]) b.add(tube(0.045, 0.32, 'x', 12, 0.038), shirt, [0.17, -0.24, z], [0, 0, 0.12]);
+  for (const z of [-0.17, 0.17]) b.add(new THREE.SphereGeometry(0.045, 12, 10), skin, [0.34, -0.22, z]);
+  driver.add(b.build());
+  return driver;
+}
+
+/** Shared by every vehicle: a coil one metre tall. */
+export function coilGeometry(): THREE.BufferGeometry {
+  const coil = new THREE.CatmullRomCurve3(Array.from({ length: 80 }, (_, i) => {
+    const t = i / 79;
+    return new THREE.Vector3(Math.cos(t * Math.PI * 12) * 0.075, t - 0.5, Math.sin(t * Math.PI * 12) * 0.075);
+  }));
+  return new THREE.TubeGeometry(coil, 110, 0.014, 5);
+}
+
 /** The company name in sign-writer's cream, over a thin rule. */
-function doorSign(name: string): THREE.CanvasTexture {
+export function doorSign(name: string): THREE.CanvasTexture {
   const map = canvasTexture(420, 153, (c) => {
     c.fillStyle = PALETTE.cream;
     c.textAlign = 'center';

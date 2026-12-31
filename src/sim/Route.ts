@@ -1,3 +1,5 @@
+import type { VehicleId } from '../config/vehicles';
+
 const SAMPLE = 0.25;
 const RAD = Math.PI / 180;
 const smooth = (t: number): number => t * t * (3 - 2 * t);
@@ -7,6 +9,43 @@ export interface RouteFeature {
   readonly x: number;
 }
 
+export type BiomeId = 'valley' | 'desert' | 'frost';
+export type ZoneKind = 'ice' | 'mud' | 'gravel' | 'tunnel';
+export interface Zone {
+  readonly kind: ZoneKind;
+  readonly from: number;
+  readonly to: number;
+  /** Tunnels only: metres between road and roof. */
+  readonly clearance: number;
+}
+/** Ground friction, before the tyre's own grip. */
+const ZONE_FRICTION: Record<ZoneKind, number | null> = { ice: 0.035, mud: 0.22, gravel: 0.4, tunnel: null };
+
+export interface Cliff {
+  readonly from: number;
+  readonly to: number;
+  readonly height: number;
+}
+
+/** A hole in the ground, bridged by slabs or not at all. */
+export interface Span {
+  readonly from: number;
+  readonly to: number;
+  readonly depth: number;
+  /** Length of the loose slabs lying across it, or 0 for thin air. */
+  readonly slab: number;
+}
+
+export interface RockSpec {
+  readonly x: number;
+  readonly radius: number;
+  /** Metres above the road it waits at. 0 is already lying there. */
+  readonly drop: number;
+  readonly weight: number;
+  /** How far ahead of the truck it lets go. */
+  readonly warn: number;
+}
+
 /**
  * Builds ground from slopes rather than heights: each piece eases from the current
  * slope to a new one, so the road never has a kink unless we ask for one.
@@ -14,6 +53,12 @@ export interface RouteFeature {
 export class RouteBuilder {
   readonly heights: number[] = [0];
   readonly features: RouteFeature[] = [];
+  readonly zones: Zone[] = [];
+  readonly spans: Span[] = [];
+  readonly rocks: RockSpec[] = [];
+  readonly crossings: number[] = [];
+  /** Rock faces beside the road that stones come off. */
+  readonly cliffs: Cliff[] = [];
   private slope = 0;
 
   constructor(readonly startX: number) {}
@@ -59,6 +104,47 @@ export class RouteBuilder {
     return this;
   }
 
+  /** Whatever `lay` builds gets this surface, or this roof. */
+  zone(kind: ZoneKind, lay: (b: this) => unknown, clearance = 0): this {
+    const from = this.x;
+    lay(this);
+    this.zones.push({ kind, from, to: this.x, clearance });
+    return this;
+  }
+
+  /** A gap in the road, `length` metres across, with an optional floor of loose slabs. */
+  gap(length: number, depth: number, slab = 0): this {
+    const from = this.x;
+    if (slab) this.hold(length);
+    else {
+      // The far side is a little lower, and falls away to meet the wheels.
+      const n = Math.round(length / SAMPLE);
+      for (let i = 0; i < n; i++) this.push(-0.5 / n);
+      this.slope = Math.tan(-4 * RAD);
+    }
+    this.spans.push({ from, to: this.x, depth, slab });
+    return this;
+  }
+
+  /** Rocks along whatever `lay` builds. */
+  rubble(count: number, size: readonly [number, number], lay: (b: this) => unknown, drop = 0, weight = 3): this {
+    const from = this.x;
+    lay(this);
+    if (drop > 0) this.cliffs.push({ from, to: this.x, height: drop * 0.78 });
+    for (let i = 0; i < count; i++) {
+      const r = (k: number): number => Math.abs(Math.sin((i + 1) * k + from) * 4375.5) % 1;
+      this.rocks.push({ x: from + ((i + 0.2 + r(3.1) * 0.6) / count) * (this.x - from), radius: size[0] + r(7.7) * (size[1] - size[0]), drop: drop * (0.8 + r(5.3) * 0.4), weight, warn: 16 + r(1.9) * 6 });
+    }
+    return this;
+  }
+
+  /** Level ground with a railway over it. */
+  crossing(): this {
+    this.to(0, 10).hold(5);
+    this.crossings.push(this.x);
+    return this.hold(9);
+  }
+
   mark(name: string): this {
     this.features.push({ name, x: this.x });
     return this;
@@ -70,6 +156,14 @@ export class RouteBuilder {
 }
 
 export interface DeliveryInfo {
+  /** Right-hand end of the yard's concrete. */
+  readonly pad: number;
+  /** Speed a sensible driver keeps to, in m/s. */
+  readonly cruise: number;
+  readonly vehicle: VehicleId;
+  readonly biome: BiomeId;
+  /** The one thing this road is about. */
+  readonly idea: string;
   readonly yard: { readonly from: number; readonly to: number };
   readonly bay: { readonly from: number; readonly to: number };
   /** Seconds. Arriving sooner earns a time bonus. */
@@ -84,7 +178,15 @@ export class Route {
   readonly startX: number;
   readonly endX: number;
   readonly spawnX = 0;
+  /** The line of the road, across any gaps. */
   readonly heights: readonly number[];
+  /** The ground itself, gaps and all. */
+  readonly ground: readonly number[];
+  readonly zones: readonly Zone[];
+  readonly spans: readonly Span[];
+  readonly rocks: readonly RockSpec[];
+  readonly crossings: readonly number[];
+  readonly cliffs: readonly Cliff[];
   readonly features: readonly RouteFeature[];
 
   constructor(
@@ -99,6 +201,19 @@ export class Route {
     this.endX = builder.x;
     this.heights = builder.heights;
     this.features = builder.features;
+    this.zones = builder.zones;
+    this.spans = builder.spans;
+    this.rocks = builder.rocks;
+    this.crossings = builder.crossings;
+    this.cliffs = builder.cliffs;
+    this.ground = this.heights.map((y, i) => {
+      const x = this.startX + i * SAMPLE;
+      const span = this.spans.find((s) => x > s.from + 0.1 && x < s.to - 0.1);
+      if (!span) return y;
+      // Steep sides, then an uneven floor.
+      const edge = Math.min(x - span.from, span.to - x);
+      return y - Math.min(edge * 7, span.depth + Math.sin(x * 1.3) * 0.25);
+    });
   }
 
   heightAt(x: number): number {
@@ -114,7 +229,46 @@ export class Route {
   }
 
   points(): { x: number; y: number }[] {
-    return this.heights.map((y, i) => ({ x: this.startX + i * SAMPLE, y }));
+    return this.ground.map((y, i) => ({ x: this.startX + i * SAMPLE, y }));
+  }
+
+  /** The ground, gaps and all. */
+  groundAt(x: number): number {
+    const f = Math.min(Math.max((x - this.startX) / SAMPLE, 0), this.ground.length - 1);
+    const i = Math.floor(f);
+    const a = this.ground[i] ?? 0;
+    return a + ((this.ground[i + 1] ?? a) - a) * (f - i);
+  }
+
+  /** What something resting on the road would sit on. */
+  floorAt(x: number): number {
+    const span = this.spans.find((s) => x > s.from && x < s.to);
+    return span && !span.slab ? this.groundAt(x) : this.heightAt(x);
+  }
+
+  zoneAt(x: number, kind?: ZoneKind): Zone | null {
+    return this.zones.find((z) => x >= z.from && x < z.to && z.kind !== 'tunnel' && (!kind || z.kind === kind)) ?? null;
+  }
+
+  /** The ground, cut wherever the surface changes. */
+  surfaces(base: number): { points: { x: number; y: number }[]; friction: number; before?: { x: number; y: number }; after?: { x: number; y: number } }[] {
+    const all = this.points();
+    const frictionAt = (x: number): number => {
+      const zone = this.zoneAt(x);
+      return (zone && ZONE_FRICTION[zone.kind]) ?? base;
+    };
+    const out: ReturnType<Route['surfaces']> = [];
+    let start = 0;
+    for (let i = 1; i < all.length; i++) {
+      const here = frictionAt((all[i - 1]?.x ?? 0) + SAMPLE / 2);
+      const last = i === all.length - 1;
+      if (!last && frictionAt((all[i]?.x ?? 0) + SAMPLE / 2) === here) continue;
+      const before = all[start - 1];
+      const after = all[i + 1];
+      out.push({ points: all.slice(start, i + 1), friction: here, ...(before && { before }), ...(after && { after }) });
+      start = i;
+    }
+    return out;
   }
 
   progress(x: number): number {
@@ -137,49 +291,3 @@ export function createProvingGround(): Route {
   return new Route('proving-ground', 'Proving Ground', b, finishX);
 }
 
-/** The first real delivery: gentle enough to finish first time, lumpy enough to punish a bad load. */
-export function createMillLane(): Route {
-  const b = new RouteBuilder(-44).to(0, 74);
-  b.mark('Rollers').to(4, 11).to(-5, 15).to(6, 15).to(-5, 14).to(0, 10);
-  b.mark('Mill Hill').to(14, 20).hold(24).to(0, 15).to(0, 8).to(-12, 18).hold(20).to(0, 18).to(0, 12);
-  b.mark('Washboard').washboard(36, 3.7, 0.15).to(0, 14);
-  b.mark('Hopper').to(13, 13).to(-9, 9).to(0, 14).to(0, 14);
-  b.mark('The ford').to(-13, 11).to(13, 16).to(0, 11).to(5, 12).to(-5, 13).to(0, 10).to(0, 18);
-  const bay = { from: b.x, to: b.x + 17 };
-  b.to(0, 52);
-  return new Route('mill-lane', 'Mill Lane', b, bay.from + 5, {
-    yard: { from: -17, to: -3.6 },
-    bay,
-    par: 48,
-    surface: { name: 'Dry tarmac', friction: 1 },
-    stars: [250, 550, 875],
-  });
-}
-
-/** Two proper climbs and a long run down. Rewards power, brakes and a load that sits forward. */
-export function createWindmillRidge(): Route {
-  const b = new RouteBuilder(-44).to(0, 70);
-  b.mark('Lower field').to(6, 14).to(-4, 14).to(0, 10);
-  b.mark('The ridge').to(17, 24).hold(30).to(7, 12).to(19, 16).hold(14).to(0, 18).to(0, 20);
-  b.mark('Long way down').to(-9, 16).hold(18).to(-17, 14).hold(26).to(-6, 12).to(-14, 12).hold(8).to(0, 20).to(0, 14);
-  b.mark('Second wind').to(15, 18).hold(20).to(0, 14).to(-11, 18).hold(16).to(0, 18).to(0, 26);
-  const bay = { from: b.x, to: b.x + 17 };
-  b.to(0, 52);
-  return new Route('windmill-ridge', 'Windmill Ridge', b, bay.from + 5, { yard: { from: -17, to: -3.6 }, bay, par: 56, surface: { name: 'Damp tarmac', friction: 0.6 }, stars: [250, 550, 875] });
-}
-
-/** Rough, stepped and rude. Rewards suspension, tyres and straps. */
-export function createQuarryRoad(): Route {
-  const b = new RouteBuilder(-44).to(0, 70);
-  b.mark('Loose slabs').washboard(30, 5.2, 0.24).to(0, 8);
-  b.mark('First step').to(7, 14).hold(4).ledge(0.55, -3).to(0, 14).to(8, 14).hold(4).ledge(0.75, -4).to(0, 20);
-  b.mark('The pit').to(-16, 16).hold(10).to(0, 12).washboard(26, 3.6, 0.17).to(17, 16).hold(14).to(0, 14).to(0, 8);
-  b.mark('Haul road').to(8, 11).to(-8, 13).to(9, 13).to(-9, 14).to(8, 12).to(0, 10);
-  b.mark('Last blast').to(12, 14).hold(3).ledge(0.9, -8).to(-6, 12).to(0, 18).washboard(22, 4.4, 0.18).to(0, 26);
-  const bay = { from: b.x, to: b.x + 17 };
-  b.to(0, 52);
-  return new Route('quarry-road', 'Quarry Road', b, bay.from + 5, { yard: { from: -17, to: -3.6 }, bay, par: 52, surface: { name: 'Loose gravel', friction: 0.32 }, stars: [250, 550, 875] });
-}
-
-/** Every delivery road, easiest first. */
-export const createDeliveryRoutes = (): readonly Route[] => [createMillLane(), createWindmillRidge(), createQuarryRoad()];

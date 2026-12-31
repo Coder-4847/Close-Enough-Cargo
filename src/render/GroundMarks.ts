@@ -52,8 +52,8 @@ export class SkidMarks {
     }
     if (Math.abs(x - from) < 0.16) return;
     this.last[axle] = x;
-    const a = route.heightAt(from) + 0.02;
-    const b = route.heightAt(x) + 0.02;
+    const a = route.floorAt(from) + 0.02;
+    const b = route.floorAt(x) + 0.02;
     // Spanning a ledge would hang rubber in the air.
     if (Math.abs(a - b) > 0.6) return;
     for (const z of [-0.76, 0.76]) {
@@ -104,7 +104,7 @@ export class ContactShadows {
   }
 
   add(route: Route, x: number, bottom: number, z: number, w: number, d: number, strength: number): void {
-    const y = route.heightAt(x);
+    const y = route.floorAt(x);
     const s = strength * Math.max(1 - (bottom - y) / 1.1, 0);
     if (s <= 0.01 || this.count >= this.max) return;
     const m = new THREE.Matrix4().makeRotationZ(route.angleAt(x, Math.max(w * 0.7, 0.5)));

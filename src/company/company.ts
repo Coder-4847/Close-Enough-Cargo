@@ -1,3 +1,4 @@
+import { VEHICLES, type VehicleId } from '../config/vehicles';
 import { MAX_LEVEL, NO_UPGRADES, UPGRADE_COST, type UpgradeId, type Upgrades } from './upgrades';
 
 export interface Company {
@@ -10,13 +11,16 @@ export interface Company {
   /** 0 to 100. */
   reputation: number;
   trips: number;
-  upgrades: Upgrades;
+  /** Every vehicle owned, with the parts fitted to it. */
+  fleet: { pickup: Upgrades } & Partial<Record<VehicleId, Upgrades>>;
+  /** The one parked outside. */
+  vehicle: VehicleId;
 }
 
 export const DEFAULT_NAME = 'Close Enough Cargo';
 export const MAX_NAME = 20;
 export const newCompany = (): Company => ({
-  name: DEFAULT_NAME, named: false, money: 0, stars: 0, reputation: 40, trips: 0, upgrades: { ...NO_UPGRADES },
+  name: DEFAULT_NAME, named: false, money: 0, stars: 0, reputation: 40, trips: 0, fleet: { pickup: { ...NO_UPGRADES } }, vehicle: 'pickup',
 });
 
 export interface CompanyLevel {
@@ -75,14 +79,36 @@ export function settle(c: Company, pay: number, stars: number): Outcome {
   return { reputation: c.reputation - before.reputation, levelBefore: before.level, levelAfter: levelOf(c.stars) };
 }
 
-export const upgradeCost = (c: Company, id: UpgradeId): number | null =>
-  c.upgrades[id] >= MAX_LEVEL ? null : (UPGRADE_COST[c.upgrades[id]] ?? null);
+export const partsOf = (c: Company, v: VehicleId): Readonly<Upgrades> => c.fleet[v] ?? NO_UPGRADES;
+export const ownedBy = (c: Company): readonly VehicleId[] => (Object.keys(VEHICLES) as VehicleId[]).filter((v) => c.fleet[v]);
 
-export function buy(c: Company, id: UpgradeId): boolean {
-  const cost = upgradeCost(c, id);
-  if (cost === null || c.money < cost) return false;
+/** Null when there is nothing left to fit. Parts for big trucks cost more. */
+export function upgradeCost(c: Company, id: UpgradeId, v: VehicleId = 'pickup'): number | null {
+  const cost = UPGRADE_COST[partsOf(c, v)[id]];
+  return cost === undefined || partsOf(c, v)[id] >= MAX_LEVEL ? null : cost * VEHICLES[v].partsCost;
+}
+
+/** Whether a vehicle can be bought today, and if not, why. */
+export function saleState(c: Company, v: VehicleId): 'owned' | 'locked' | 'short' | 'ready' {
+  if (c.fleet[v]) return 'owned';
+  if (levelOf(c.stars) < VEHICLES[v].level) return 'locked';
+  return c.money < VEHICLES[v].price ? 'short' : 'ready';
+}
+
+export function buyVehicle(c: Company, v: VehicleId): boolean {
+  if (saleState(c, v) !== 'ready') return false;
+  c.money -= VEHICLES[v].price;
+  c.fleet[v] = { ...NO_UPGRADES };
+  c.vehicle = v;
+  return true;
+}
+
+export function buy(c: Company, id: UpgradeId, v: VehicleId = 'pickup'): boolean {
+  const cost = upgradeCost(c, id, v);
+  const parts = c.fleet[v];
+  if (cost === null || !parts || c.money < cost) return false;
   c.money -= cost;
-  c.upgrades[id]++;
+  parts[id]++;
   return true;
 }
 

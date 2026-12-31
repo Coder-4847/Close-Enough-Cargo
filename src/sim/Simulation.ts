@@ -1,7 +1,9 @@
 import { CARGO, YARD, type YardItem } from '../config/cargo';
-import { PICKUP, STEP_DT, type Tuning } from '../config/tuning';
+import { STEP_DT, type Tuning } from '../config/tuning';
+import { VEHICLES, type VehicleId } from '../config/vehicles';
 import { LAYER, PhysicsWorld } from '../physics/PhysicsWorld';
 import { CargoItem, type CargoSpawn } from './Cargo';
+import { Hazards } from './Hazards';
 import { Crane, NO_CRANE, type CraneInput } from './Crane';
 import type { Route } from './Route';
 import { cargoPay, payslip, type Deal, type Payslip, type StyleId } from './scoring';
@@ -39,6 +41,7 @@ export type Phase = 'loading' | 'driving';
 export class Simulation {
   readonly physics: PhysicsWorld;
   readonly truck: Truck;
+  readonly hazards: Hazards;
   readonly stats: TripStats = { time: 0, topSpeed: 0, longestAir: 0 };
   airTime = 0;
   finished = false;
@@ -67,12 +70,18 @@ export class Simulation {
     readonly tuning: Tuning,
     departure: Departure | null = null,
     readonly job: Job | null = null,
+    readonly vehicle: VehicleId = route.delivery?.vehicle ?? 'pickup',
   ) {
+    const spec = VEHICLES[vehicle];
     this.physics = new PhysicsWorld(tuning.world.gravity);
-    this.physics.addGround(route.points(), tuning.world.groundFriction * (route.delivery?.surface.friction ?? 1));
+    const base = tuning.world.groundFriction * (route.delivery?.surface.friction ?? 1);
+    for (const g of route.surfaces(base)) this.physics.addGround(g.points, g.friction, g.before, g.after);
+    this.physics.addRoofs(route);
     this.physics.addWall(route.startX + 8, route.heightAt(route.startX + 8), 40);
     this.physics.addWall(route.endX - 8, route.heightAt(route.endX - 8), 40);
-    this.truck = new Truck(this.physics, tuning, route.spawnX, route.heightAt(route.spawnX));
+    this.truck = new Truck(this.physics, tuning, spec, route.spawnX, route.heightAt(route.spawnX));
+    this.hazards = new Hazards(this.physics, route, this.truck);
+    this.hazards.stiffness = tuning.suspension.stiffness;
     if (!route.delivery) return;
 
     const floor = route.heightAt(route.spawnX);
@@ -98,8 +107,9 @@ export class Simulation {
         this.physics,
         tuning,
         this.cargo,
-        { from: route.delivery.yard.from, to: 3, y: floor + 6.6, floor },
-        -4.2,
+        { from: route.delivery.yard.from, to: spec.bed.to + 3.25, y: floor + spec.crane.height, floor },
+        spec.bed.from - 1.6,
+        spec.crane.strength,
       );
     }
     this.physics.world.on('post-solve', (contact, impulse) => {
@@ -118,20 +128,37 @@ export class Simulation {
       : this.cargo.filter((c) => c.aboard && !c.lost);
   }
 
-  /** Share of the total weight on the front wheels. Around half when empty, wheelies near zero. */
+  /** Share of the weight on the front wheels, or on the coupling if there's a trailer. Wheelies near zero. */
   get frontShare(): number {
-    const { mass, comX } = this.tuning.chassis;
-    let total = mass;
-    let moment = mass * comX;
+    const { trailer } = this.truck.spec;
+    const { chassis } = this.tuning;
+    let total = trailer ? trailer.mass : chassis.mass;
+    let moment = total * (trailer ? trailer.com[0] : chassis.comX);
     for (const item of this.load) {
       total += item.def.mass;
       moment += item.def.mass * item.localTo(this.truck).x;
     }
-    return (moment / total - PICKUP.rearAxleX) / (PICKUP.frontAxleX - PICKUP.rearAxleX);
+    const wheels = this.truck.axles.filter((a) => a.spec.role === (trailer ? 'trailer' : 'rear'));
+    const back = wheels.reduce((n, a) => n + a.localX, 0) / wheels.length;
+    const front = trailer ? trailer.kingpin[0] : this.truck.front.localX;
+    return (moment / total - back) / (front - back);
+  }
+
+  /** Top of the load above the road, in metres. */
+  get loadHeight(): number {
+    const { body } = this.truck.deck;
+    let top = this.truck.chassis.body.getPosition().y + 1.15;
+    for (const item of this.load) {
+      const p = item.body.getPosition();
+      const [w, h] = item.def.size;
+      const a = item.body.getAngle();
+      top = Math.max(top, p.y + (Math.abs(Math.cos(a)) * h + Math.abs(Math.sin(a)) * w) / 2);
+    }
+    return top - this.route.heightAt(body.getPosition().x);
   }
 
   payNow(): number {
-    const { base, multiplier } = cargoPay(this.load.map((c) => ({ ...c.def, condition: c.condition })), this.job?.rate);
+    const { base, multiplier } = cargoPay(this.load.map((c) => ({ ...c.def, condition: c.condition })), this.job?.rate, this.job?.tariff);
     return Math.round(base * multiplier);
   }
 
@@ -157,7 +184,7 @@ export class Simulation {
       }
       const { x, y } = item.localTo(this.truck);
       item.restY = y;
-      if (this.tuning.cargo.strapPull > 0) item.strap = { x, y, angle: item.body.getAngle() - this.truck.chassis.body.getAngle() };
+      if (this.tuning.cargo.strapPull > 0) item.strap = { x, y, angle: item.body.getAngle() - this.truck.deck.body.getAngle() };
     }
   }
 
@@ -181,13 +208,16 @@ export class Simulation {
       this.settleCargo();
       return;
     }
+    truck.footing = this.route.zoneAt(truck.chassis.body.getPosition().x, 'ice') ? 0.62 : 1;
     // Past the line the truck parks itself.
     truck.drive(this.finished ? { ...NO_INPUT, brake: truck.forwardSpeed > 0.6 ? 0.7 : 0 } : input, this.cargo.length ? this.frontShare : 1, this.route.angleAt(truck.chassis.body.getPosition().x, 3));
     const { strapPull, strapGive } = this.tuning.cargo;
     for (const item of this.cargo) if (item.holdDown(truck, strapPull, strapGive)) this.onSnap?.(item);
+    this.hazards.drag();
     const before = truck.chassis.body.getLinearVelocity().clone();
     this.physics.step();
     truck.sense();
+    this.hazards.step(this.finished);
     this.settleCargo();
 
     const pos = truck.chassis.body.getPosition();
@@ -282,7 +312,8 @@ export class Simulation {
   get inBay(): boolean {
     const bay = this.route.delivery?.bay;
     const x = this.truck.chassis.body.getPosition().x;
-    return bay !== undefined && x + PICKUP.rear > bay.from - 0.5 && x + PICKUP.nose < bay.to + 0.5;
+    const { back, front } = this.truck.reach;
+    return bay !== undefined && x + back > bay.from - 0.5 && x + front < bay.to + 0.5;
   }
 
   get progress(): number {

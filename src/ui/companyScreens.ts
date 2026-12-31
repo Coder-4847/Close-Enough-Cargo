@@ -1,10 +1,12 @@
-import type { Company } from '../company/company';
+import { partsOf, saleState, upgradeCost, type Company } from '../company/company';
+import { VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
+import { ROUTE_IDS, routeVehicle } from '../sim/routes';
 import { LEVELS, levelOf, MAX_NAME, nextLevel, reputationBonus, reputationWord } from '../company/company';
-import { newRouteAt, ROUTE_LEVEL, starTargets, summary, type Contract, type RouteId } from '../company/contracts';
-import { MAX_LEVEL, UPGRADE_COST, UPGRADE_IDS, UPGRADES, type Stat, type UpgradeId } from '../company/upgrades';
+import { newRoutesAt, newVehicleAt, ROUTE_LEVEL, starTargets, summary, vehicleFor, type Contract, type RouteId } from '../company/contracts';
+import { MAX_LEVEL, UPGRADE_IDS, UPGRADES, type Stat, type UpgradeId } from '../company/upgrades';
 import { CARGO, type CargoKind } from '../config/cargo';
 import type { DeliveryRecord } from '../save/save';
-import type { Route } from '../sim/Route';
+import type { BiomeId, Route } from '../sim/Route';
 import { clauseText } from '../sim/scoring';
 import { cargoIcon, line, STAR } from './icons';
 
@@ -42,11 +44,12 @@ export const COMPANY_TEMPLATE = `
 <section class="screen sheet shop" data-for="workshop">
   <header class="bar-top">${BACK('Base')}<h2>Workshop</h2></header>
   <div class="lines" data-id="lines"></div>
+  <div class="tabs" data-id="fleet" role="group" aria-label="Vehicle"></div>
   <div class="part" data-id="part"></div>
 </section>
 <section class="screen sheet dim" data-for="map">
   <header class="bar-top">${BACK('Base')}<h2>Route map</h2></header>
-  <div class="atlas"><div class="chart" data-id="chart"></div><div class="road" data-id="road"></div></div>
+  <div class="atlas"><div class="chart"><div class="tabs" data-id="regions" role="group" aria-label="Region"></div><div data-id="chart"></div></div><div class="road" data-id="road"></div></div>
 </section>
 <section class="screen dim" data-for="settings">
   <div class="card narrow">
@@ -76,24 +79,32 @@ export const COMPANY_TEMPLATE = `
 export function baseNotes(c: Company, jobs: number, cheapest: number | null): Record<string, string> {
   const level = levelOf(c.stars);
   const next = nextLevel(c.stars);
-  const road = newRouteAt(level + 1);
-  const bonus = reputationBonus(c.reputation);
   const upcoming = LEVELS[level];
+  const road = newRoutesAt(level + 1).find((r) => c.fleet[routeVehicle(r)]);
+  const vehicle = newVehicleAt(level + 1);
+  const gifts = [road ? ROAD_NAME[road] : '', vehicle ? `a ${VEHICLES[vehicle].name.toLowerCase()} for sale` : '', (upcoming?.base ?? '').replace(/^A/, 'a')].filter(Boolean);
+  // Vehicles you could buy come before parts you could fit.
+  const sale = VEHICLE_IDS.find((v) => ['ready', 'short'].includes(saleState(c, v)));
+  const bonus = reputationBonus(c.reputation);
   return {
     companyName: c.name,
     levelTitle: `Level ${level}. ${LEVELS[level - 1]?.title ?? ''}`,
     levelNote:
       next.need === null
         ? 'Top of the ladder. For now.'
-        : `${next.need - next.have} more ${next.need - next.have === 1 ? 'star' : 'stars'} for ${road ? `${ROAD_NAME[road]} and ` : ''}${(upcoming?.base ?? '').replace(/^A/, 'a')}`,
+        : `${next.need - next.have} more ${next.need - next.have === 1 ? 'star' : 'stars'} for ${gifts.length > 1 ? `${gifts.slice(0, -1).join(', ')} and ${gifts.at(-1)}` : gifts[0]}`,
     boardNote: `${jobs} jobs waiting`,
-    shopNote: cheapest === null ? 'Fully upgraded' : c.money >= cheapest ? 'You can afford a part' : `Next part ${money(cheapest)}`,
-    mapNote: `${Object.values(ROUTE_LEVEL).filter((l) => l <= level).length} of ${Object.keys(ROUTE_LEVEL).length} roads open`,
+    shopNote: sale ? `${VEHICLES[sale].name} for sale, ${money(VEHICLES[sale].price)}` : cheapest === null ? 'Fully upgraded' : c.money >= cheapest ? 'You can afford a part' : `Next part ${money(cheapest)}`,
+    mapNote: `${ROUTE_IDS.filter((r) => ROUTE_LEVEL[r] <= level && c.fleet[routeVehicle(r)]).length} of ${Object.keys(ROUTE_LEVEL).length} roads open`,
     reputation: bonus > 0 ? `${reputationWord(c.reputation)} +${Math.round(bonus * 100)}%` : reputationWord(c.reputation),
   };
 }
 
-export const ROAD_NAME: Record<RouteId, string> = { 'mill-lane': 'Mill Lane', 'windmill-ridge': 'Windmill Ridge', 'quarry-road': 'Quarry Road' };
+export const ROAD_NAME: Record<RouteId, string> = {
+  'mill-lane': 'Mill Lane', 'windmill-ridge': 'Windmill Ridge', 'quarry-road': 'Quarry Road', 'timber-line': 'Timber Line',
+  'lowbridge-canyon': 'Lowbridge Canyon', 'gulch-jump': 'Gulch Jump', 'cactus-crossing': 'Cactus Crossing', 'rattle-pass': 'Rattle Pass',
+  'sled-run': 'Sled Run', 'big-grade': 'Big Grade', 'crumble-causeway': 'Crumble Causeway', 'long-white': 'The Long White',
+};
 
 function goods(cargo: readonly CargoKind[]): string {
   const count = new Map<CargoKind, number>();
@@ -108,7 +119,7 @@ export function jobCards(jobs: readonly Contract[], routes: readonly Route[]): s
       const worth = c.cargo.reduce((s, k) => s + CARGO[k].pay, 0) * c.rate;
       const stars = starTargets(c);
       return `<button class="job" data-do="take" data-arg="${c.id}"${i === 0 ? ' data-first' : ''} aria-label="${c.title} for ${safe(c.client)}. ${summary(c.cargo)}">
-  <span class="stub"><b>${ROAD_NAME[c.route]}</b><span><i>${route?.finishX.toFixed(0)} m, </i>${route?.delivery?.surface.name.toLowerCase()}</span></span>
+  <span class="stub"><b>${ROAD_NAME[c.route]}</b><span>${VEHICLES[vehicleFor(c)].name}<i>, ${route?.finishX.toFixed(0)} m</i></span></span>
   <span class="job-title">${c.title}</span>
   <span class="client">${safe(c.client)}</span>
   <span class="note">${c.note}</span>
@@ -122,19 +133,56 @@ export function jobCards(jobs: readonly Contract[], routes: readonly Route[]): s
 
 const pips = (level: number): string => `<span class="pips" aria-hidden="true">${Array.from({ length: MAX_LEVEL }, (_, i) => `<i${i < level ? ' class="on"' : ''}></i>`).join('')}</span>`;
 
-export function upgradeLines(c: Company, chosen: UpgradeId): string {
+const tab = (action: string, id: string, name: string, note: string, chosen: boolean, dim: boolean): string =>
+  `<button class="tab${chosen ? ' chosen' : ''}${dim ? ' shut' : ''}" data-do="${action}" data-arg="${id}" aria-pressed="${chosen}"><b>${name}</b><span>${note}</span></button>`;
+
+export function fleetTabs(c: Company, chosen: VehicleId): string {
+  return VEHICLE_IDS.map((v) => {
+    const state = saleState(c, v);
+    const note = state === 'owned' ? 'Yours' : state === 'locked' ? `Level ${VEHICLES[v].level}` : money(VEHICLES[v].price);
+    return tab('chooseVehicle', v, VEHICLES[v].name, note, v === chosen, state === 'locked');
+  }).join('');
+}
+
+export function upgradeLines(c: Company, chosen: UpgradeId, v: VehicleId): string {
+  if (!c.fleet[v]) {
+    // Not yours yet, so show what it's for.
+    const roads = ROUTE_IDS.filter((r) => routeVehicle(r) === v).map((r) => `<li><b>${ROAD_NAME[r]}</b><span>Level ${ROUTE_LEVEL[r]}, ${REGION_NAME[regionOf(r)]}</span></li>`);
+    return `<div class="opens"><p class="label">Roads it opens</p><ul>${roads.join('')}</ul></div>`;
+  }
   return UPGRADE_IDS.map((id) => {
-    const level = c.upgrades[id];
-    const cost = UPGRADE_COST[level];
-    const label = level >= MAX_LEVEL ? 'Done' : money(cost ?? 0);
-    return `<button class="line${id === chosen ? ' chosen' : ''}${cost !== undefined && c.money >= cost ? ' afford' : ''}" data-do="chooseLine" data-arg="${id}"${id === chosen ? ' data-first' : ''} aria-label="${UPGRADES[id].name}, level ${level} of ${MAX_LEVEL}">
+    const level = partsOf(c, v)[id];
+    const cost = upgradeCost(c, id, v);
+    const label = cost === null ? 'Done' : money(cost);
+    return `<button class="line${id === chosen ? ' chosen' : ''}${cost !== null && c.money >= cost ? ' afford' : ''}" data-do="chooseLine" data-arg="${id}"${id === chosen ? ' data-first' : ''} aria-label="${UPGRADES[id].name}, level ${level} of ${MAX_LEVEL}">
   <span>${UPGRADES[id].name}</span>${pips(level)}<b>${label}</b></button>`;
   }).join('');
 }
 
-export function partCard(c: Company, id: UpgradeId, now: readonly Stat[], next: readonly Stat[] | null): string {
+/** The for-sale card, in place of the parts. */
+export function saleCard(c: Company, v: VehicleId): string {
+  const spec = VEHICLES[v];
+  const t = vehicleTuning(v);
+  const state = saleState(c, v);
+  const kg = t.chassis.mass + (spec.trailer?.mass ?? 0) + t.wheels.mass * spec.axles.length;
+  const rows: [string, string][] = [
+    ['Safe load', `${t.cargo.rated.toLocaleString('en-GB')} kg`],
+    ['Weight, empty', `${(kg / 1000).toFixed(1)} t`],
+    ['Bed length', `${(spec.bed.to - spec.bed.from).toFixed(1)} m`],
+    ['Power', `${t.engine.powerKw} kW`],
+  ];
+  const label = state === 'ready' ? `Buy it for ${money(spec.price)}` : state === 'short' ? `${money(spec.price - c.money)} short` : `Sold from level ${spec.level}`;
+  return `<h3>${spec.name}</h3>
+<p class="fine">${money(spec.price)}</p>
+<p class="about">${spec.blurb}</p>
+<table><tbody>${rows.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('')}</tbody></table>
+<div class="menu"><button class="buy${state === 'ready' ? '' : ' short'}" data-do="buyVehicle" ${state === 'ready' ? 'data-strong' : 'aria-disabled="true"'}>${label}</button></div>`;
+}
+
+export function partCard(c: Company, id: UpgradeId, v: VehicleId, now: readonly Stat[], next: readonly Stat[] | null): string {
   const def = UPGRADES[id];
-  const level = c.upgrades[id];
+  const level = partsOf(c, v)[id];
+  const names = v === 'pickup' ? def.parts : def.truckParts;
   const show = (s: Stat): string => `${s.value.toFixed(s.digits)}${s.unit && s.unit !== '%' && s.unit !== '°' ? ' ' : ''}${s.unit}`;
   const rows = now
     .map((s, i) => {
@@ -142,9 +190,9 @@ export function partCard(c: Company, id: UpgradeId, now: readonly Stat[], next: 
       return `<tr><th>${s.name}</th><td>${after ? s.value.toFixed(s.digits) : show(s)}</td>${after ? `<td class="to" aria-label="becomes">${line('M4 12h15M13 6l6 6-6 6')}</td><td class="after">${show(after)}</td>` : ''}</tr>`;
     })
     .join('');
-  const cost = UPGRADE_COST[level];
-  const short = cost === undefined ? 0 : cost - c.money;
-  return `<h3>${next ? def.parts[level] : def.name}</h3>
+  const cost = upgradeCost(c, id, v);
+  const short = cost === null ? 0 : cost - c.money;
+  return `<h3>${next ? names[level] : def.name}</h3>
 <p class="fine">${next ? `${def.name}, level ${level + 1} of ${MAX_LEVEL}` : 'Fully upgraded'}</p>
 <p class="about">${def.about}</p>
 <table><tbody>${rows}</tbody></table>
@@ -154,49 +202,115 @@ export function partCard(c: Company, id: UpgradeId, now: readonly Stat[], next: 
 </div>`;
 }
 
+const REGION_NAME: Record<BiomeId, string> = { valley: 'Green Valley', desert: 'Red Desert', frost: 'Frost Pass' };
+interface Region {
+  readonly roads: readonly RouteId[];
+  readonly home: readonly [number, number];
+  /** Hills, mesas or peaks. */
+  readonly land: string;
+  /** The river, the railway or the glacier. */
+  readonly line: string;
+  readonly lineClass: string;
+}
+const REGIONS: Record<BiomeId, Region> = {
+  valley: {
+    roads: ['mill-lane', 'windmill-ridge', 'quarry-road', 'timber-line'], home: [92, 300], lineClass: 'river',
+    land: 'M306 66C360 34 430 40 446 80s-24 76-84 78-110-46-56-92zM330 78c30-20 88-18 100 4s-16 48-52 48-76-34-48-52zM566 158c30-20 80-12 84 16s-30 60-70 56-54-46-14-72zM40 122c36-28 90-24 102 2s-20 54-62 52-72-32-40-54zM64 130c20-14 50-10 54 4s-12 26-32 24-36-18-22-28zM180 336c30-18 88-14 98 6s-18 36-56 34-70-24-42-40z',
+    line: 'M0 372C80 350 120 392 196 370S300 392 356 372 440 384 498 344 560 344 640 330',
+  },
+  desert: {
+    roads: ['lowbridge-canyon', 'gulch-jump', 'cactus-crossing', 'rattle-pass'], home: [84, 232], lineClass: 'rail',
+    land: 'M160 60l22-22h70l18 24-14 26h-80zM178 60l12-12h50l12 14-10 14h-54zM414 60l20-18h48l16 20-12 20h-58zM30 330l26-24h66l20 22-16 28H52zM50 330l14-12h44l12 12-10 14H60zM440 330l22-20h40l18 18-12 24h-54zM586 186l14-14h30l14 16-10 20h-36z',
+    line: 'M0 372L640 268',
+  },
+  frost: {
+    roads: ['sled-run', 'big-grade', 'crumble-causeway', 'long-white'], home: [88, 112], lineClass: 'river ice',
+    land: 'M150 66l34-40 30 40M170 44l14 8 12-8M196 62l24-28 26 32M400 84l44-54 40 54M426 54l18 10 16-10M30 262l40-48 38 48M52 236l18 10 16-10M84 256l28-32 30 38M576 330l34-42 34 42M594 308l16 8 14-8M190 372l36-44 34 44M210 350l16 8 14-8',
+    line: 'M0 330C70 300 120 330 170 306S270 360 340 344 470 380 640 366',
+  },
+};
+export const REGION_IDS = Object.keys(REGIONS) as BiomeId[];
+export const regionOf = (id: RouteId): BiomeId => REGION_IDS.find((r) => REGIONS[r].roads.includes(id)) ?? 'valley';
+export const firstRoadIn = (r: string): RouteId => REGIONS[REGION_IDS.find((id) => id === r) ?? 'valley'].roads[0] as RouteId;
+
 const PLACE: Record<RouteId, { readonly path: string; readonly x: number; readonly y: number; readonly art: string }> = {
   'mill-lane': {
-    path: 'M112 262 C176 256 200 282 262 292 S350 330 402 318', x: 402, y: 318,
-    art: '<path d="M424 300v-22l13-11 13 11v22zM450 290a11 11 0 1 0 .1 0zM439 301h22M450 290v22"/>',
+    path: 'M92 300 C150 296 170 262 226 268 S290 262 330 246', x: 330, y: 246,
+    art: '<path d="M352 232v-22l13-11 13 11v22zM378 222a11 11 0 1 0 .1 0zM367 233h22M378 222v22"/>',
   },
   'windmill-ridge': {
-    path: 'M112 262 C130 200 190 210 214 164 S300 150 330 108', x: 330, y: 108,
-    art: '<path d="M366 112l5-34h10l5 34zM376 78L356 60M376 78l20-18M376 78l-18 20M376 78l20 18"/>',
+    path: 'M92 300 C96 240 150 236 168 186 S220 160 236 128', x: 236, y: 128,
+    art: '<path d="M256 126l5-34h10l5 34zM266 92l-20-18M266 92l20-18M266 92l-18 20M266 92l20 18"/>',
   },
   'quarry-road': {
-    path: 'M112 262 C190 236 230 222 300 226 S400 170 452 196 S520 214 548 186', x: 548, y: 186,
-    art: '<path d="M560 176h52l-8-13h-9l-7-13h-9l-7 13h-6zM578 138l14-10M578 128l14 10"/>',
+    path: 'M92 300 C170 330 230 338 330 340 S450 330 470 286 520 262 540 254', x: 540, y: 254,
+    art: '<path d="M562 244h52l-8-13h-9l-7-13h-9l-7 13h-6zM580 206l14-10M580 196l14 10"/>',
+  },
+  'timber-line': {
+    path: 'M92 300 C190 292 230 210 310 196 S400 210 432 160 480 120 524 118', x: 524, y: 118,
+    art: '<path d="M548 112l12-18h-6l10-16h-5l10-16 10 16h-5l10 16h-6l12 18zM569 112v8M592 114l8-13h-5l8-12 8 12h-5l8 13zM603 114v6"/>',
+  },
+  'lowbridge-canyon': {
+    path: 'M84 232 C120 214 150 176 180 172 S226 158 240 150', x: 240, y: 150,
+    art: '<path d="M262 144v-16a16 16 0 0 1 32 0v16M254 144v-24l12-14h24l14 14v24"/>',
+  },
+  'gulch-jump': {
+    path: 'M84 232 C140 250 190 286 230 276 S250 268 262 266 M282 262 C300 260 310 262 322 260', x: 322, y: 260,
+    art: '<path d="M344 254h14v10M392 254h-14v10M352 244c8-16 24-16 32-2M384 234l1 9-9-1"/>',
+  },
+  'cactus-crossing': {
+    path: 'M84 232 C180 226 260 220 340 208 S400 140 452 136 500 122 530 116', x: 530, y: 116,
+    art: '<path d="M564 112V78a6 6 0 0 1 12 0v34M564 100h-6a6 6 0 0 1-6-6v-6M576 96h6a6 6 0 0 0 6-6v-8M604 112l14-26M618 112l-14-26"/>',
+  },
+  'rattle-pass': {
+    path: 'M84 232 C150 330 240 350 330 338 S420 300 452 290 500 262 528 250', x: 528, y: 250,
+    art: '<path d="M552 244l10-14 12 2 6 12zM582 244l6-9 10 1 6 8zM566 222l5-7 8 2 2 7zM592 226l4-5 5 1 1 5z"/>',
+  },
+  'sled-run': {
+    path: 'M88 112 C140 116 170 134 210 126 S270 118 296 122', x: 296, y: 122,
+    art: '<path d="M318 116h34c8 0 8-10 2-10M324 116v-9M344 116v-9M320 107h28M322 98l4-6M334 98l4-6"/>',
+  },
+  'big-grade': {
+    path: 'M88 112 C110 180 170 200 220 214 S250 236 262 240', x: 262, y: 240,
+    art: '<path d="M284 236l34-28v28zM296 214l12-10M308 204l-9 0M308 204l-1 9"/>',
+  },
+  'crumble-causeway': {
+    path: 'M88 112 C180 176 280 178 360 172 S440 130 470 124 510 116 526 110', x: 526, y: 110,
+    art: '<path d="M548 96h22M576 100l12 4M594 96h22M552 96v14M564 96v14M598 96v14M612 96v14M578 112l6 3"/>',
+  },
+  'long-white': {
+    path: 'M88 112 C120 230 200 292 300 296 S430 296 470 270 510 248 536 244', x: 536, y: 244,
+    art: '<path d="M576 238v-34M561 212l30 17M561 229l30-17M571 206l5 5 5-5M571 236l5-5 5 5"/>',
   },
 };
 
+export const regionTabs = (c: Company, chosen: BiomeId): string => REGION_IDS.map((r) => {
+  const open = REGIONS[r].roads.filter((id) => levelOf(c.stars) >= ROUTE_LEVEL[id]).length;
+  const first = Math.min(...REGIONS[r].roads.map((id) => ROUTE_LEVEL[id]));
+  return tab('chooseRegion', r, REGION_NAME[r], open ? `${open} of 4 roads` : `Level ${first}`, r === chosen, open === 0);
+}).join('');
+
 export function chart(c: Company, chosen: RouteId, jobs: readonly Contract[]): string {
   const level = levelOf(c.stars);
-  const ids = Object.keys(PLACE) as RouteId[];
-  const roads = ids
-    .map((id) => {
-      const open = level >= ROUTE_LEVEL[id];
-      return `<g class="${open ? 'open' : 'shut'}${id === chosen ? ' chosen' : ''}"><path class="casing" d="${PLACE[id].path}"/><path class="way" d="${PLACE[id].path}"/><g class="art">${PLACE[id].art}</g></g>`;
-    })
+  const region = REGIONS[regionOf(chosen)];
+  const [hx, hy] = region.home;
+  const usable = (id: RouteId): boolean => level >= ROUTE_LEVEL[id] && c.fleet[routeVehicle(id)] !== undefined;
+  const roads = region.roads
+    .map((id) => `<g class="${usable(id) ? 'open' : 'shut'}${id === chosen ? ' chosen' : ''}"><path class="casing" d="${PLACE[id].path}"/><path class="way" d="${PLACE[id].path}"/><g class="art">${PLACE[id].art}</g></g>`)
     .join('');
-  const pins = ids
+  const pins = region.roads
     .map((id) => {
       const n = jobs.filter((j) => j.route === id).length;
-      const open = level >= ROUTE_LEVEL[id];
-      return `<button class="pin${id === chosen ? ' chosen' : ''}${open ? '' : ' shut'}" style="left:${(PLACE[id].x / 640) * 100}%;top:${(PLACE[id].y / 400) * 100}%" data-do="chooseRoad" data-arg="${id}"${id === chosen ? ' data-first' : ''}><b>${ROAD_NAME[id]}</b><span>${open ? (n ? `${n} ${n === 1 ? 'job' : 'jobs'}` : 'No jobs today') : `Level ${ROUTE_LEVEL[id]}`}</span></button>`;
+      const note = level < ROUTE_LEVEL[id] ? `Level ${ROUTE_LEVEL[id]}` : !usable(id) ? `Needs a ${VEHICLES[routeVehicle(id)].name.toLowerCase()}` : n ? `${n} ${n === 1 ? 'job' : 'jobs'}` : 'No jobs today';
+      return `<button class="pin${id === chosen ? ' chosen' : ''}${usable(id) ? '' : ' shut'}" style="left:${(PLACE[id].x / 640) * 100}%;top:${(PLACE[id].y / 400) * 100}%" data-do="chooseRoad" data-arg="${id}"${id === chosen ? ' data-first' : ''}><b>${ROAD_NAME[id]}</b><span>${note}</span></button>`;
     })
     .join('');
   return `<svg viewBox="0 0 640 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-  <g class="contour">
-    <path d="M236 60C300 20 420 24 446 70s-24 86-104 90-152-50-106-100zM262 74c44-30 134-28 152 2s-24 54-76 56-112-28-76-58zM296 84c26-16 76-14 84 0s-16 26-42 26-64-12-42-26z"/>
-    <path d="M492 148c40-26 110-18 124 18s-30 76-84 72-88-58-40-90zM520 166c24-14 66-10 72 10s-20 40-48 38-46-34-24-48z"/>
-    <path d="M36 82c40-30 100-26 112 2s-22 60-68 58-80-36-44-60zM64 92c20-14 54-10 58 4s-12 28-34 26-38-20-24-30z"/>
-    <path d="M470 330c30-18 98-16 110 6s-20 44-62 42-78-30-48-48z"/>
-  </g>
-  <path class="river" d="M0 352C80 330 120 372 196 350S300 372 356 352 440 372 498 292 560 268 640 262"/>
+  <path class="contour" d="${region.land}"/>
+  <path class="${region.lineClass}" d="${region.line}"/>${region.lineClass === 'rail' ? `<path class="rail ties" d="${region.line}"/>` : ''}
   ${roads}
-  <g class="home"><path d="M98 262v-14l14-11 14 11v14z"/></g>
-  <text x="112" y="290">${safe(c.name)}</text>
-  <text class="legend" x="24" y="34">GREEN VALLEY</text>
+  <g class="home"><path d="M${hx - 14} ${hy}v-14l14-11 14 11v14z"/></g>
+  <text x="${hx}" y="${hy + 26}">${safe(c.name)}</text>
 </svg>${pins}`;
 }
 
@@ -216,13 +330,15 @@ export function roadCard(c: Company, id: RouteId, route: Route, record: Delivery
   const here = jobs.filter((j) => j.route === id).length;
   const best = record ? `${money(record.pay)}` : 'Not driven yet';
   return `<h3>${route.name}</h3>
-<p class="fine">${route.delivery?.surface.name}, ${route.features.map((f) => f.name.toLowerCase()).join(', ')}</p>
+<p class="fine">${route.delivery?.idea}.</p>
 <svg class="profile" viewBox="0 0 300 80" preserveAspectRatio="none" aria-hidden="true"><path class="fill" d="M0,80 L${points.join(' L')} L300,80z"/><path class="edge" d="M${points.join(' L')}"/></svg>
 <table><tbody>
+  <tr><th>Vehicle</th><td>${VEHICLES[routeVehicle(id)].name}</td></tr>
   <tr><th>Length</th><td>${route.finishX.toFixed(0)} m</td></tr>
   <tr><th>Climb</th><td>${climb.toFixed(0)} m</td></tr>
+  <tr><th>Surface</th><td>${route.delivery?.surface.name}</td></tr>
   <tr><th>Best pay</th><td>${best}</td></tr>
   ${record ? `<tr><th>Best stars</th><td class="won-stars">${STAR.repeat(record.stars) || 'None'}</td></tr>` : ''}
 </tbody></table>
-${open ? (here ? `<div class="menu"><button data-do="openBoard" data-strong>See the ${here === 1 ? 'job' : `${here} jobs`}</button></div>` : '<p class="fine">Nothing on the board here today. It changes after every delivery.</p>') : `<p class="fine">Opens at company level ${ROUTE_LEVEL[id]}. Stars from any job count.</p>`}`;
+${open && !c.fleet[routeVehicle(id)] ? `<div class="menu"><button data-do="openWorkshop" data-arg="${routeVehicle(id)}" data-strong>See the ${VEHICLES[routeVehicle(id)].name.toLowerCase()}</button></div>` : open ? (here ? `<div class="menu"><button data-do="openBoard" data-strong>See the ${here === 1 ? 'job' : `${here} jobs`}</button></div>` : '<p class="fine">Nothing on the board here today. It changes after every delivery.</p>') : `<p class="fine">Opens at company level ${ROUTE_LEVEL[id]}. Stars from any job count.</p>`}`;
 }

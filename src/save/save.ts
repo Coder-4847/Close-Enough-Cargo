@@ -1,8 +1,9 @@
 import { cleanName, newCompany, type Company } from '../company/company';
-import { MAX_LEVEL, UPGRADE_IDS } from '../company/upgrades';
+import { MAX_LEVEL, NO_UPGRADES, UPGRADE_IDS } from '../company/upgrades';
+import { VEHICLE_IDS } from '../config/vehicles';
 import { QUALITY_SETTINGS, type QualitySetting } from '../render/quality';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 const KEY = 'close-enough-cargo';
 const BACKUP_KEY = `${KEY}.corrupt`;
 
@@ -39,6 +40,12 @@ const migrations: Record<number, (old: Record<string, unknown>) => Record<string
     const records = isRecord(old.deliveries) ? Object.values(old.deliveries).filter(isRecord) : [];
     const sum = (key: string): number => records.reduce((s, r) => s + (typeof r[key] === 'number' && Number.isFinite(r[key]) ? Math.max(r[key], 0) : 0), 0);
     return { ...old, company: { money: Math.round(sum('pay')), stars: Math.min(sum('stars'), 3), trips: records.length } };
+  },
+  // Phase 5 added more vehicles, each with its own parts. Everything bought so far was for the pickup.
+  4: (old) => {
+    if (!isRecord(old.company)) return old;
+    const { upgrades, ...rest } = old.company;
+    return { ...old, company: { ...rest, fleet: { pickup: upgrades }, vehicle: 'pickup' } };
   },
 };
 
@@ -95,8 +102,15 @@ function readCompany(from: Record<string, unknown>, to: Company): void {
   to.stars = whole(from.stars, 1e6, to.stars);
   to.reputation = whole(from.reputation, 100, to.reputation);
   to.trips = whole(from.trips, 1e6, to.trips);
-  const levels = isRecord(from.upgrades) ? from.upgrades : {};
-  for (const id of UPGRADE_IDS) to.upgrades[id] = whole(levels[id], MAX_LEVEL, 0);
+  const fleet = isRecord(from.fleet) ? from.fleet : {};
+  for (const v of VEHICLE_IDS) {
+    const levels = fleet[v];
+    if (v !== 'pickup' && !isRecord(levels)) continue;
+    const parts = { ...NO_UPGRADES };
+    for (const id of UPGRADE_IDS) parts[id] = whole(isRecord(levels) ? levels[id] : 0, MAX_LEVEL, 0);
+    to.fleet[v] = parts;
+  }
+  to.vehicle = VEHICLE_IDS.find((v) => v === from.vehicle && to.fleet[v]) ?? 'pickup';
 }
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;

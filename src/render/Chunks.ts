@@ -72,7 +72,7 @@ export class Chunks {
       c.life -= dt;
       c.v.y -= 9.8 * dt;
       c.p.addScaledVector(c.v, dt);
-      const floor = route.heightAt(c.p.x) + c.size.y * 0.5 + 0.02;
+      const floor = route.floorAt(c.p.x) + c.size.y * 0.5 + 0.02;
       if (c.p.y < floor && c.p.z < 3.5) {
         c.p.y = floor;
         c.v.set(c.v.x * 0.55, Math.abs(c.v.y) * 0.32, c.v.z * 0.5);

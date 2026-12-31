@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { buy, cleanName, DEFAULT_NAME, LEVELS, levelOf, newCompany, nextLevel, reputationBonus, settle } from '../src/company/company';
-import { CONTRACTS, offers, ROUTE_LEVEL, starTargets, toJob } from '../src/company/contracts';
+import { buy, buyVehicle, cleanName, DEFAULT_NAME, LEVELS, levelOf, newCompany, nextLevel, reputationBonus, saleState, settle, upgradeCost } from '../src/company/company';
+import { CONTRACTS, offers, ROUTE_LEVEL, starTargets, toJob, vehicleFor } from '../src/company/contracts';
 import { fit, NO_UPGRADES, stats, UPGRADE_COST, UPGRADE_IDS, type UpgradeId, type Upgrades } from '../src/company/upgrades';
+import { VEHICLES, vehicleTuning } from '../src/config/vehicles';
 import { CARGO } from '../src/config/cargo';
 import { createTuning, STEP_HZ, type Tuning } from '../src/config/tuning';
-import { createDeliveryRoutes, createMillLane, createQuarryRoad } from '../src/sim/Route';
+import { createDeliveryRoutes, createRoute } from '../src/sim/routes';
 import { Simulation, type Departure } from '../src/sim/Simulation';
 import { NO_INPUT } from '../src/sim/Truck';
 import { driveTrip, loadWithCrane, type Plan } from './robot';
 
 const routes = createDeliveryRoutes();
-const mill = createMillLane();
-const quarry = createQuarryRoad();
+const CREW = [['pickup'], ['pickup', 'flatbed'], ['pickup', 'flatbed', 'artic']] as const;
+const mill = createRoute('mill-lane');
+const quarry = createRoute('quarry-road');
 const tuned = (u: Partial<Upgrades> = {}): Tuning => fit(createTuning(), { ...NO_UPGRADES, ...u }, createTuning());
 const all = (n: number): Upgrades => Object.fromEntries(UPGRADE_IDS.map((id) => [id, n])) as Upgrades;
 const trio: Plan = [[0, -1.07], [6, -1.05], [5, -1.05]];
@@ -50,6 +52,25 @@ describe('company', () => {
     expect(c.money).toBe(1e6);
   });
 
+  it('sells vehicles by level and price, with their own parts at their own prices', () => {
+    const c = newCompany();
+    c.money = 1e5;
+    expect(saleState(c, 'flatbed')).toBe('locked');
+    expect(buyVehicle(c, 'flatbed')).toBe(false);
+    c.stars = 8;
+    expect(buyVehicle(c, 'flatbed')).toBe(true);
+    expect(buyVehicle(c, 'flatbed')).toBe(false);
+    expect(c).toMatchObject({ money: 1e5 - 2500, vehicle: 'flatbed' });
+    expect(buy(c, 'engine', 'artic')).toBe(false);
+    expect(upgradeCost(c, 'engine', 'flatbed')).toBe(UPGRADE_COST[0] * 2);
+    expect(buy(c, 'engine', 'flatbed')).toBe(true);
+    expect(c.fleet.flatbed?.engine).toBe(1);
+    expect(c.fleet.pickup.engine).toBe(0);
+    c.stars = 28;
+    c.money = 8999;
+    expect(saleState(c, 'artic')).toBe('short');
+  });
+
   it('tidies names', () => {
     expect(cleanName('   ')).toBe(DEFAULT_NAME);
     expect(cleanName('  Bump   &  Sons ')).toBe('Bump & Sons');
@@ -62,8 +83,12 @@ describe('contracts', () => {
     for (let level = 1; level <= LEVELS.length; level++) {
       const seen = new Set<string>();
       for (let trips = 0; trips < 40; trips++) {
-        const board = offers(level, trips);
+        const owned = CREW[trips % 3]!;
+        const board = offers(level, trips, owned);
         expect(new Set(board.map((c) => c.id)).size, `level ${level}, trip ${trips}`).toBe(3);
+        // Nobody is offered a job they have no truck for, and no truck sits idle once its roads are open.
+        for (const c of board) expect(owned).toContain(vehicleFor(c));
+        for (const v of owned) if (level >= VEHICLES[v].level) expect(board.some((c) => vehicleFor(c) === v), `${v} at ${level}`).toBe(true);
         for (const c of board) {
           expect(c.level).toBeLessThanOrEqual(level);
           expect(ROUTE_LEVEL[c.route]).toBeLessThanOrEqual(level);
@@ -77,7 +102,7 @@ describe('contracts', () => {
   it('fits every load in the yard, at rest and unharmed', () => {
     for (const c of CONTRACTS) {
       const route = routes.find((r) => r.id === c.route)!;
-      const s = new Simulation(route, createTuning(), null, toJob(c, 40));
+      const s = new Simulation(route, vehicleTuning(vehicleFor(c)), null, toJob(c, 40));
       for (let i = 0; i < 3 * STEP_HZ; i++) s.step(NO_INPUT);
       expect(s.cargo.length, c.id).toBe(c.cargo.length);
       for (const item of s.cargo) {
@@ -100,11 +125,12 @@ describe('contracts', () => {
 });
 
 describe('upgrades', () => {
-  it('improve every number on show, at every level', () => {
+  it.each(['pickup', 'flatbed', 'artic'] as const)('improve every number on show, at every level, on the %s', (v) => {
+    const tuned = (u: Partial<Upgrades>): Tuning => fit(vehicleTuning(v), { ...NO_UPGRADES, ...u }, createTuning());
     for (const id of UPGRADE_IDS) {
       for (let n = 1; n <= 5; n++) {
-        const before = stats(id, tuned({ [id]: n - 1 }));
-        stats(id, tuned({ [id]: n })).forEach((s, i) => {
+        const before = stats(id, tuned({ [id]: n - 1 }), v);
+        stats(id, tuned({ [id]: n }), v).forEach((s, i) => {
           const change = (s.value - before[i]!.value) * (s.less ? -1 : 1);
           expect(change, `${s.name} at ${n}`).toBeGreaterThan(0);
         });
@@ -195,8 +221,9 @@ describe('upgrades', () => {
 });
 
 describe('roads', () => {
-  it('can all be finished with cargo, by the stock truck and the best one', () => {
-    for (const route of routes) {
+  it('can all be finished with cargo, by the stock pickup and the best one', () => {
+    // The other nine have their own tests.
+    for (const route of routes.slice(0, 3)) {
       for (const n of [0, 5]) {
         const t = tuned(all(n));
         const s = new Simulation(route, t, send(route, t, trio));

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { createMillLane, createProvingGround } from '../src/sim/Route';
+import { createProvingGround } from '../src/sim/Route';
+import { createHaulLoop, createRoute } from '../src/sim/routes';
 import { Simulation } from '../src/sim/Simulation';
 import { createTuning } from '../src/config/tuning';
 
 describe.each([
-  ['Mill Lane', createMillLane],
+  ['Mill Lane', () => createRoute('mill-lane')],
   ['Proving Ground', createProvingGround],
+  ['Haul Loop', createHaulLoop],
 ])('%s', (_name, make) => {
   it('has an end no truck can drive past', () => {
     const route = make();
