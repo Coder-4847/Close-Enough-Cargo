@@ -203,7 +203,7 @@ const SEAS: Record<SeaRouteId, SeaPlan> = {
     },
   },
   'tidewater-flats': {
-    name: 'Tidewater Flats', vehicle: 'coaster', biome: 'coral', cruise: 8.5, par: 66, water: 'Tide, up and down',
+    name: 'Tidewater Flats', vehicle: 'coaster', biome: 'coral', cruise: 8.5, par: 66, water: 'Big tides',
     idea: 'Cross the sandbars while the tide is up',
     trains: [{ height: 0.22, length: 19, way: -1, phase: 0 }], tide: { range: 0.75, period: 38, phase: 0.4 },
     lay: (b) => {
@@ -214,7 +214,7 @@ const SEAS: Record<SeaRouteId, SeaPlan> = {
     },
   },
   'reef-road': {
-    name: 'Reef Road', vehicle: 'barge', biome: 'coral', cruise: 7, par: 78, water: 'Swell over reefs',
+    name: 'Reef Road', vehicle: 'barge', biome: 'coral', cruise: 7, par: 78, water: 'Shallow reefs',
     idea: 'Every tonne sits you deeper. Ride over the coral on a crest',
     trains: [{ height: 0.75, length: 46, way: -1, phase: 1 }, { height: 0.12, length: 13, way: -1, phase: 0 }],
     lay: (b) => {
@@ -225,7 +225,7 @@ const SEAS: Record<SeaRouteId, SeaPlan> = {
     },
   },
   'driftwood-strait': {
-    name: 'Driftwood Strait', vehicle: 'coaster', biome: 'storm', cruise: 8, par: 72, water: 'Chop and driftwood',
+    name: 'Driftwood Strait', vehicle: 'coaster', biome: 'storm', cruise: 8, par: 72, water: 'Driftwood',
     idea: 'Nudge the driftwood aside. Ram it and it comes through the hull',
     trains: [{ height: 0.75, length: 24, way: -1, phase: 0 }, { height: 0.2, length: 11, way: -1, phase: 1.4 }],
     lay: (b) => {

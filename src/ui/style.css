@@ -203,18 +203,19 @@ h3 { font-size: 23px; }
 .goal span { display: flex; align-items: center; }
 .goal b { margin-left: 5px; }
 
-.shop { display: grid; grid-template: 'top top top' auto 'lines tabs part' 1fr / min(29vw, 350px) 1fr min(29vw, 350px); gap: 14px 0; overflow: hidden; }
+.shop { display: grid; grid-template: 'top top top' auto 'lines tabs part' 1fr / min(29vw, 350px) minmax(0, 1fr) min(29vw, 350px); gap: 14px 0; overflow: hidden; }
 .shop .bar-top { grid-area: top; }
 .shop .lines, .shop .part { align-self: center; max-height: 100%; overflow: auto; background: var(--paper); border-radius: 4px; box-shadow: 0 6px 22px rgb(42 38 34 / 0.2); touch-action: pan-y; }
-.tabs { display: flex; gap: 6px; }
-.tab { display: grid; align-content: center; gap: 3px; min-height: 48px; padding: 6px 14px; text-align: left; background: var(--paper); border-radius: 3px; box-shadow: 0 4px 14px rgb(42 38 34 / 0.16); transition: background var(--ease), color var(--ease); }
+/* Slides sideways when the tabs don't all fit. */
+.tabs { display: flex; gap: 6px; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; overscroll-behavior: contain; }
+.tab { flex: none; display: grid; align-content: center; gap: 3px; min-height: 48px; padding: 6px 14px; text-align: left; background: var(--paper); border-radius: 3px; box-shadow: 0 4px 14px rgb(42 38 34 / 0.16); transition: background var(--ease), color var(--ease); }
 .tab b { font: 700 18px/1 var(--display); white-space: nowrap; }
 .tab span { font-size: 12px; line-height: 1.1; color: var(--soft); white-space: nowrap; }
 .tab.shut b { color: var(--soft); }
 .tab.chosen { background: var(--ink); color: var(--paper); }
 .tab.chosen b { color: var(--paper); }
 .tab.chosen span { color: rgb(244 236 218 / 0.75); }
-.shop .tabs { grid-area: tabs; place-self: end center; }
+.shop .tabs { grid-area: tabs; place-self: end center; margin: 0 8px; padding: 6px; max-width: calc(100% - 16px); }
 .opens { padding: 14px 16px 12px; }
 .opens ul { margin-top: 8px; padding: 0; list-style: none; }
 .opens li { display: grid; gap: 4px; padding: 12px 0; border-top: 1px dashed var(--line); }
@@ -245,7 +246,7 @@ h3 { font-size: 23px; }
 .chart svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke-width: 2; }
 .chart > [data-id='chart'] { position: absolute; inset: 0; }
 .chart .tabs { position: absolute; z-index: 1; left: 14px; right: 14px; top: 14px; }
-.chart .tab { flex: 1; box-shadow: none; border: 1px solid var(--line); }
+.chart .tab { flex: 1 0 auto; box-shadow: none; border: 1px solid var(--line); }
 .rail { stroke: rgb(42 38 34 / 0.3); stroke-width: 2; }
 .rail.ties { stroke-width: 9; stroke-dasharray: 2 9; }
 .river.ice { stroke: #c3d3dc; }
@@ -267,6 +268,7 @@ h3 { font-size: 23px; }
 .pin.chosen span { color: rgb(244 236 218 / 0.75); }
 .road { padding: 26px 26px 18px; border-left: 2px dashed rgb(42 38 34 / 0.25); overflow: auto; touch-action: pan-y; }
 .road .fine { margin-top: 7px; }
+.road th { white-space: nowrap; }
 .profile { display: block; width: 100%; height: 84px; margin-top: 18px; }
 .profile .fill { fill: rgb(42 38 34 / 0.09); stroke: none; }
 .profile .edge { stroke: var(--accent); stroke-width: 2.4; vector-effect: non-scaling-stroke; }
@@ -395,7 +397,7 @@ body:not([data-device='touch']) .touch { display: none; }
   .goal { font-size: 12px; }
   .goal .star { width: 7px; height: 7px; }
   .goal b { margin-left: 2px; }
-  .shop { grid-template-columns: 205px 1fr 215px; }
+  .shop { grid-template-columns: 205px minmax(0, 1fr) 215px; }
   .part { padding: 10px 10px 4px; }
   .part th { font-size: 11.5px; }
   .part td { font-size: 13.5px; letter-spacing: -0.01em; }
@@ -403,7 +405,7 @@ body:not([data-device='touch']) .touch { display: none; }
   .part th { letter-spacing: -0.01em; }
   .atlas { grid-template-columns: minmax(0, 1fr) 212px; }
   .chart { height: auto; width: 100%; }
-  .shop .tabs { gap: 4px; }
+  .shop .tabs { gap: 4px; margin: 0 2px; padding: 3px; max-width: calc(100% - 4px); }
   .shop .tab { padding: 5px 8px; }
   .shop .tab b { font-size: 15px; }
   .shop .tab span { font-size: 11px; }

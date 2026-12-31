@@ -327,7 +327,7 @@ export class Ui {
     // Off the end of a list, go round to the other side.
     if (!best && !flat) best = list[(at + sign + list.length) % list.length];
     best?.focus();
-    best?.scrollIntoView({ block: 'nearest' });
+    best?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   device(d: Device): void {
@@ -525,6 +525,13 @@ export class Ui {
     if (el) el.innerHTML = html;
   }
 
+  /** Slides a strip of tabs until the chosen one is in the middle. */
+  private centre(id: string): void {
+    const strip = this.root.querySelector<HTMLElement>(`[data-id="${id}"]`);
+    const tab = strip?.querySelector<HTMLElement>('.chosen');
+    if (strip && tab) strip.scrollLeft = tab.offsetLeft - strip.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
+  }
+
   board(jobs: readonly Contract[], routes: readonly Route[]): void {
     this.fill('jobs', jobCards(jobs, routes));
   }
@@ -532,6 +539,7 @@ export class Ui {
   /** `focus` says where the highlight goes after the redraw. */
   workshop(c: Company, v: VehicleId, id: UpgradeId, now: readonly Stat[], next: readonly Stat[] | null, focus: 'line' | 'buy' | 'tab' | null): void {
     this.fill('fleet', fleetTabs(c, v));
+    this.centre('fleet');
     this.fill('lines', upgradeLines(c, id, v));
     this.fill('part', c.fleet[v] ? partCard(c, id, v, now, next) : saleCard(c, v));
     this.cash(c.money, true);
@@ -540,6 +548,7 @@ export class Ui {
 
   map(c: Company, id: RouteId, route: Route, record: DeliveryRecord | undefined, jobs: readonly Contract[], focus: 'pin' | 'tab' | null): void {
     this.fill('regions', regionTabs(c, regionOf(id)));
+    this.centre('regions');
     this.fill('chart', chart(c, id, jobs));
     this.fill('road', roadCard(c, id, route, record, jobs));
     if (focus) this.refocus(focus === 'tab' ? '.tab.chosen' : '.pin.chosen');

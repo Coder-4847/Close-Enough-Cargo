@@ -231,12 +231,12 @@ const REGIONS: Record<BiomeId, Region> = {
   },
   // Out here the outlines are islands and the line is a current.
   coral: {
-    roads: ['lagoon-run', 'tidewater-flats', 'reef-road'], home: [74, 214], lineClass: 'river',
+    roads: ['lagoon-run', 'tidewater-flats', 'reef-road'], home: [96, 214], lineClass: 'river',
     land: 'M0 90C60 96 116 130 112 190S70 300 0 320M0 116C44 122 90 146 88 192S52 274 0 292M286 60c26-18 70-12 76 8s-24 32-48 28-48-22-28-36zM300 68c14-8 40-6 44 4s-14 14-26 12-28-8-18-16zM452 214c22-16 62-12 68 6s-20 30-44 26-42-18-24-32zM560 330c24-14 60-8 62 10s-28 26-46 20-34-18-16-30zM190 336c20-12 48-8 50 6s-20 22-36 18-28-14-14-24z',
     line: 'M130 30C210 60 220 130 330 134S500 90 560 130 610 220 640 226',
   },
   storm: {
-    roads: ['driftwood-strait', 'the-corkscrews', 'cape-calamity'], home: [82, 96], lineClass: 'river',
+    roads: ['driftwood-strait', 'the-corkscrews', 'cape-calamity'], home: [100, 152], lineClass: 'river',
     land: 'M0 180C70 176 140 150 150 96S130 20 120 0M0 152C54 150 112 130 122 90S108 22 98 0M640 116C580 130 552 186 566 242S610 330 640 340M640 146C602 156 582 196 592 238S620 296 640 306M250 40l14-20 12 14 12-18 14 26zM420 96l12-18 12 12 10-14 12 22zM330 330l14-22 12 14 14-20 14 30zM470 356l12-18 12 12 12-16 12 24z',
     line: 'M170 24C230 70 330 40 400 60S500 130 490 200 540 340 520 400',
   },
@@ -295,27 +295,27 @@ const PLACE: Record<RouteId, { readonly path: string; readonly x: number; readon
     art: '<path d="M576 238v-34M561 212l30 17M561 229l30-17M571 206l5 5 5-5M571 236l5-5 5 5"/>',
   },
   'lagoon-run': {
-    path: 'M74 214 C130 208 160 176 210 166 S280 130 318 104', x: 318, y: 104,
+    path: 'M96 214 C130 208 160 176 210 166 S280 130 318 104', x: 318, y: 104,
     art: '<path d="M372 80c4-12 2-22-4-30M368 50c-10-6-18 0-20 6M368 50c10-6 18 0 20 6M368 50c-2-8 4-14 12-14M368 50c0-8-6-12-14-10"/>',
   },
   'tidewater-flats': {
-    path: 'M74 214 C150 236 200 270 260 262 S400 230 446 230', x: 446, y: 230,
+    path: 'M96 214 C150 236 200 270 260 262 S380 222 424 214', x: 424, y: 214,
     art: '<path d="M474 206c4-8 18-8 22 0zM484 200v-6M526 238h26M532 246h14M526 206v22M526 210h6M526 216h4M526 222h6"/>',
   },
   'reef-road': {
-    path: 'M74 214 C120 300 200 316 290 310 S450 300 500 322 540 338 554 340', x: 554, y: 340,
-    art: '<path d="M586 376v-14M586 368c-6 0-10-4-10-10M586 366c6 0 10-4 10-10M586 362c0-6-3-8-3-12M612 376v-10M612 370c-4 0-7-3-7-8M612 370c4 0 7-3 7-8"/>',
+    path: 'M96 214 C120 300 200 316 290 310 S430 314 480 312 530 308 552 304', x: 552, y: 304,
+    art: '<path transform="translate(-2 -36)" d="M586 376v-14M586 368c-6 0-10-4-10-10M586 366c6 0 10-4 10-10M586 362c0-6-3-8-3-12M612 376v-10M612 370c-4 0-7-3-7-8M612 370c4 0 7-3 7-8"/>',
   },
   'driftwood-strait': {
-    path: 'M82 96 C140 104 180 140 230 146 S310 144 344 138', x: 344, y: 138,
+    path: 'M100 152 C150 126 180 140 230 146 S310 144 344 138', x: 344, y: 138,
     art: '<path d="M368 134l34-8M368 142l34-8M368 134a4 4 0 0 0 0 8M402 126a4 4 0 0 1 0 8M380 152l28 5M380 160l28 5M380 152a4 4 0 0 0 0 8"/>',
   },
   'the-corkscrews': {
-    path: 'M82 96 C96 180 150 230 220 236 S330 250 372 246', x: 372, y: 246,
+    path: 'M100 152 C110 200 150 230 220 236 S310 244 346 236', x: 346, y: 236,
     art: '<path d="M424 236a5 5 0 1 1-6-5 10 10 0 1 1-6 14 15 15 0 0 0 24-2M418 222a19 19 0 0 1 20 16"/>',
   },
   'cape-calamity': {
-    path: 'M82 96 C70 220 130 310 230 316 S400 292 450 300 540 296 560 262', x: 560, y: 262,
+    path: 'M100 152 C90 240 130 310 230 316 S400 300 450 306 520 312 544 298', x: 544, y: 298,
     art: '<path d="M590 246l4-30h10l4 30zM594 216v-8h10v8M592 208l7-6 7 6M586 204l-10-4M612 204l10-4"/>',
   },
 };
@@ -346,7 +346,7 @@ export function chart(c: Company, chosen: RouteId, jobs: readonly Contract[]): s
   <path class="${region.lineClass}" d="${region.line}"/>${region.lineClass === 'rail' ? `<path class="rail ties" d="${region.line}"/>` : ''}
   ${roads}
   <g class="home"><path d="M${hx - 14} ${hy}v-14l14-11 14 11v14z"/></g>
-  <text x="${hx}" y="${hy + 26}">${safe(c.name)}</text>
+  <text x="${Math.max(hx, 46 + c.name.length * 4.3)}" y="${hy + (regionOf(chosen) === 'coral' || regionOf(chosen) === 'storm' ? -34 : 26)}">${safe(c.name)}</text>
 </svg>${pins}`;
 }
 
@@ -366,7 +366,7 @@ export function roadCard(c: Company, id: RouteId, route: Route, record: Delivery
   for (let i = 1; i < cut.length; i++) climb += Math.max((cut[i] ?? 0) - (cut[i - 1] ?? 0), 0);
   const open = levelOf(c.stars) >= ROUTE_LEVEL[id];
   const here = jobs.filter((j) => j.route === id).length;
-  const best = record ? `${money(record.pay)}` : sea ? 'Not sailed yet' : 'Not driven yet';
+  const best = record ? `${money(record.pay)}` : 'None yet';
   return `<h3>${route.name}</h3>
 <p class="fine">${route.delivery?.idea}.</p>
 <svg class="profile" viewBox="0 0 300 80" preserveAspectRatio="none" aria-hidden="true"><path class="fill" d="M0,80 L${points.join(' L')} L300,80z"/><path class="edge" d="M${points.join(' L')}"/></svg>

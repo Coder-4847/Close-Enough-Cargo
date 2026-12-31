@@ -372,7 +372,10 @@ if (wants('company')) {
       await page.waitForTimeout(450);
       const bad = await page.evaluate(() => {
         const out = [];
+        const strips = [...document.querySelectorAll('.screen.on .tabs')].map((t) => [t, t.scrollLeft]);
         for (const el of document.querySelectorAll('.screen.on :is(button, input)')) {
+          // Tabs may sit in a strip that slides sideways.
+          el.closest('.tabs')?.scrollTo({ left: el.offsetLeft - el.closest('.tabs').offsetLeft - 8 });
           const b = el.getBoundingClientRect();
           if (!b.width) continue;
           const what = el.textContent.trim().slice(0, 18);
@@ -381,7 +384,8 @@ if (wants('company')) {
           const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
           if (!el.contains(hit)) out.push(`${what} is covered`);
         }
-        for (const el of document.querySelectorAll('.screen.on *')) if (el.scrollWidth > el.clientWidth + 2 && el.clientWidth && getComputedStyle(el).display !== 'inline' && getComputedStyle(el).overflow !== 'hidden' && !el.closest('svg, input')) out.push(`${el.className || el.tagName} overflows`);
+        for (const [t, left] of strips) t.scrollLeft = left;
+        for (const el of document.querySelectorAll('.screen.on *')) if (el.scrollWidth > el.clientWidth + 2 && el.clientWidth && getComputedStyle(el).display !== 'inline' && getComputedStyle(el).overflow !== 'hidden' && !el.closest('svg, input') && !el.matches('.tabs')) out.push(`${el.className || el.tagName} overflows`);
         return [...new Set(out)];
       });
       await shot(page, `75-${name.replace(' ', '-')}-${screen}`);
@@ -402,6 +406,11 @@ if (wants('company')) {
         await press('[data-arg=artic]');
         await look('workshop');
         check('a lorry waits for its level', await page.evaluate(() => window.__game.sim.vehicle === 'artic' && !document.querySelector('.part [data-do=buyVehicle]:not([aria-disabled=true]):not([disabled])')));
+        for (const boat of ['coaster', 'barge']) {
+          await press(`[data-arg=${boat}]`);
+          await look('workshop');
+          await shot(page, `75-${name.replace(' ', '-')}-shop-${boat}`);
+        }
         await press('[data-arg=flatbed]');
         await look('workshop');
         await press('[data-do=buyVehicle]');
@@ -415,6 +424,12 @@ if (wants('company')) {
         check('the test drive comes back to the same truck', await page.evaluate(() => window.__game.sim.vehicle === 'flatbed'));
       }
       if (screen === 'map') {
+        for (const region of ['coral', 'storm']) {
+          await press(`[data-arg=${region}]`);
+          await look('map');
+          await shot(page, `75-${name.replace(' ', '-')}-map-${region}`);
+        }
+        await press('[data-arg=valley]');
         await press('[data-arg=quarry-road]');
         check('map shows the quarry', (await page.textContent('.road h3')) === 'Quarry Road');
         for (const region of ['desert', 'frost']) {

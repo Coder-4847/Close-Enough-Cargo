@@ -261,7 +261,7 @@ function boatStats(id: UpgradeId, t: Tuning, v: VehicleId): readonly Stat[] {
   switch (id) {
     case 'engine':
       return [
-        { name: 'Top speed, loaded', value: flatOut(t, v) * 1.944, unit: 'kn', digits: 1 },
+        { name: 'Top speed', value: flatOut(t, v) * 1.944, unit: 'kn', digits: 1 },
         { name: 'Power', value: t.engine.powerKw, unit: 'kW', digits: 0 },
         { name: 'Push', value: t.boat.thrust / 1000, unit: 'kN', digits: 1 },
       ];
@@ -272,7 +272,7 @@ function boatStats(id: UpgradeId, t: Tuning, v: VehicleId): readonly Stat[] {
       ];
     case 'grip':
       return [
-        { name: 'Top speed, loaded', value: flatOut(t, v) * 1.944, unit: 'kn', digits: 1 },
+        { name: 'Top speed', value: flatOut(t, v) * 1.944, unit: 'kn', digits: 1 },
         { name: 'Bites when clear by', value: t.boat.grab * 100, unit: 'cm', digits: 0 },
       ];
     case 'brakes': {
@@ -286,7 +286,7 @@ function boatStats(id: UpgradeId, t: Tuning, v: VehicleId): readonly Stat[] {
       const { hull, droopY } = VEHICLES[v];
       return [
         { name: 'Safe load', value: t.cargo.rated, unit: 'kg', digits: 0 },
-        { name: 'Dry side when loaded', value: (-droopY - draught(t, v, ratedNew(v)) + (hull?.side ?? 0) + t.chassis.tailgate) * 100, unit: 'cm', digits: 0 },
+        { name: 'Freeboard', value: (-droopY - draught(t, v, ratedNew(v)) + (hull?.side ?? 0) + t.chassis.tailgate) * 100, unit: 'cm', digits: 0 },
         { name: 'Pump', value: t.boat.pump, unit: 'kg/s', digits: 0 },
       ];
     }
