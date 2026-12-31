@@ -28,6 +28,18 @@ describe('save', () => {
     expect(parseSave(JSON.stringify({ version: SAVE_VERSION + 1 }))).toBeNull();
   });
 
+  it('upgrades a Phase 1 save without losing anything', () => {
+    const old = '{"version":1,"settings":{"sound":false},"bestTimes":{"proving-ground":44.5}}';
+    expect(parseSave(old)).toEqual({
+      version: 2, settings: { sound: false }, bestTimes: { 'proving-ground': 44.5 }, deliveries: {},
+    });
+  });
+
+  it('keeps good delivery records and drops broken ones', () => {
+    const text = '{"version":2,"deliveries":{"a":{"pay":500,"stars":2},"b":{"pay":"x","stars":1},"c":{"pay":5,"stars":9}}}';
+    expect(parseSave(text)?.deliveries).toEqual({ a: { pay: 500, stars: 2 } });
+  });
+
   it('works when storage is blocked', () => {
     const blocked = (): never => {
       throw new Error('denied');

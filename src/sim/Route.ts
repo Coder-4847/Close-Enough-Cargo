@@ -69,6 +69,15 @@ export class RouteBuilder {
   }
 }
 
+export interface DeliveryInfo {
+  readonly yard: { readonly from: number; readonly to: number };
+  readonly bay: { readonly from: number; readonly to: number };
+  /** Seconds. Arriving sooner earns a time bonus. */
+  readonly par: number;
+  /** Total pay needed for one, two and three stars. */
+  readonly stars: readonly [number, number, number];
+}
+
 export class Route {
   readonly spacing = SAMPLE;
   readonly startX: number;
@@ -82,6 +91,8 @@ export class Route {
     readonly name: string,
     builder: RouteBuilder,
     readonly finishX: number,
+    /** Delivery routes start in a loading yard and end in a bay where the truck must stop. */
+    readonly delivery: DeliveryInfo | null = null,
   ) {
     this.startX = builder.startX;
     this.endX = builder.x;
@@ -123,4 +134,22 @@ export function createProvingGround(): Route {
   const finishX = b.x;
   b.to(0, 70);
   return new Route('proving-ground', 'Proving Ground', b, finishX);
+}
+
+/** The first real delivery: gentle enough to finish first time, lumpy enough to punish a bad load. */
+export function createMillLane(): Route {
+  const b = new RouteBuilder(-44).to(0, 74);
+  b.mark('Rollers').to(4, 11).to(-5, 15).to(6, 15).to(-5, 14).to(0, 10);
+  b.mark('Mill Hill').to(14, 20).hold(24).to(0, 15).to(0, 8).to(-12, 18).hold(20).to(0, 18).to(0, 12);
+  b.mark('Washboard').washboard(36, 3.7, 0.15).to(0, 14);
+  b.mark('Hopper').to(13, 13).to(-9, 9).to(0, 14).to(0, 14);
+  b.mark('The ford').to(-13, 11).to(13, 16).to(0, 11).to(5, 12).to(-5, 13).to(0, 10).to(0, 18);
+  const bay = { from: b.x, to: b.x + 17 };
+  b.to(0, 52);
+  return new Route('mill-lane', 'Mill Lane', b, bay.from + 5, {
+    yard: { from: -17, to: -3.6 },
+    bay,
+    par: 48,
+    stars: [250, 600, 1000],
+  });
 }

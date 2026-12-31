@@ -1,8 +1,10 @@
+import type { CraneInput } from '../sim/Crane';
 import type { DriveInput } from '../sim/Truck';
 
 export type Device = 'keyboard' | 'gamepad' | 'touch';
-export type Action = 'gas' | 'brake' | 'noseUp' | 'noseDown' | 'restart';
-export type MenuCommand = 'up' | 'down' | 'left' | 'right' | 'accept' | 'back' | 'pause';
+export type Action = 'gas' | 'brake' | 'noseUp' | 'noseDown' | 'restart' | 'grab' | 'turnLeft' | 'turnRight';
+export type Mode = 'menu' | 'load' | 'drive';
+export type MenuCommand = 'up' | 'down' | 'left' | 'right' | 'accept' | 'back' | 'pause' | 'depart';
 
 /** Kept as data so keys can be remapped later. */
 export const KEY_BINDINGS: Record<Action, readonly string[]> = {
@@ -11,6 +13,9 @@ export const KEY_BINDINGS: Record<Action, readonly string[]> = {
   noseUp: ['KeyW', 'ArrowUp'],
   noseDown: ['KeyS', 'ArrowDown'],
   restart: ['KeyR'],
+  grab: ['Space'],
+  turnLeft: ['KeyQ'],
+  turnRight: ['KeyE'],
 };
 
 const MENU_KEYS: Record<string, MenuCommand> = {
@@ -28,8 +33,11 @@ const MENU_KEYS: Record<string, MenuCommand> = {
 };
 
 /** Standard-mapping gamepad button numbers. */
-const PAD = { a: 0, b: 1, lt: 6, rt: 7, view: 8, menu: 9, up: 12, down: 13, left: 14, right: 15 } as const;
+const PAD = { a: 0, b: 1, x: 2, lb: 4, rb: 5, lt: 6, rt: 7, view: 8, menu: 9, up: 12, down: 13, left: 14, right: 15 } as const;
 const DEAD_ZONE = 0.18;
+/** Physics steps before a held turn button repeats, and between repeats. */
+const TURN_DELAY = 42;
+const TURN_REPEAT = 20;
 
 const deadZone = (v: number): number =>
   Math.abs(v) < DEAD_ZONE ? 0 : (v - Math.sign(v) * DEAD_ZONE) / (1 - DEAD_ZONE);
@@ -39,8 +47,17 @@ export class InputManager {
   device: Device;
   onDevice: ((d: Device) => void) | null = null;
   onMenu: ((c: MenuCommand) => void) | null = null;
-  /** The game says when arrows should drive instead of moving through a menu. */
-  driving = false;
+  /** What the same keys and buttons mean right now. */
+  mode: Mode = 'menu';
+  /** Turns a screen position into game metres. Set by the game. */
+  toWorld: (x: number, y: number) => { x: number; y: number } = () => ({ x: 0, y: 0 });
+
+  private mouse: { x: number; y: number } | null = null;
+  private drag: { id: number; x: number; y: number } | null = null;
+  private nudge = { x: 0, y: 0 };
+  private grabPending = false;
+  private turnPending = 0;
+  private turnHeld = 0;
 
   private readonly keys = new Set<string>();
   private readonly touch = new Map<number, Action>();
@@ -57,6 +74,96 @@ export class InputManager {
       (e) => this.setDevice(e.pointerType === 'touch' ? 'touch' : 'keyboard'),
       true,
     );
+    this.bindCrane();
+  }
+
+  private bindCrane(): void {
+    window.addEventListener('pointermove', (e) => {
+      if (this.mode !== 'load') return;
+      if (e.pointerType !== 'touch') {
+        this.setDevice('keyboard');
+        this.mouse = { x: e.clientX, y: e.clientY };
+      } else if (this.drag?.id === e.pointerId) {
+        const a = this.toWorld(this.drag.x, this.drag.y);
+        const b = this.toWorld(e.clientX, e.clientY);
+        // A little faster than the finger, so the whole yard is one swipe wide.
+        this.nudge.x += (b.x - a.x) * 1.35;
+        this.nudge.y += (b.y - a.y) * 1.35;
+        this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      }
+    });
+    window.addEventListener('pointerdown', (e) => {
+      // Buttons handle themselves. Only the scene itself works the crane.
+      if (this.mode !== 'load' || !(e.target instanceof HTMLCanvasElement)) return;
+      if (e.pointerType === 'touch') this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      else if (e.button === 0) {
+        this.mouse = { x: e.clientX, y: e.clientY };
+        this.press('grab');
+      }
+    });
+    const end = (e: PointerEvent): void => {
+      if (this.drag?.id === e.pointerId) this.drag = null;
+    };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    window.addEventListener(
+      'wheel',
+      (e) => {
+        if (this.mode !== 'load' || !(e.target instanceof HTMLCanvasElement)) return;
+        e.preventDefault();
+        const now = performance.now();
+        // Trackpads send dozens of tiny wheel events for one swipe.
+        if (Math.abs(e.deltaY) < 4 || now - this.wheelAt < 130) return;
+        this.wheelAt = now;
+        this.turnPending += e.deltaY > 0 ? -1 : 1;
+      },
+      { passive: false },
+    );
+  }
+
+  private wheelAt = 0;
+
+  /** One-shot actions, remembered until the next physics step picks them up. */
+  private press(action: Action): void {
+    if (this.mode !== 'load') return;
+    if (action === 'grab') this.grabPending = true;
+    else if (action === 'turnLeft') this.turnPending++;
+    else if (action === 'turnRight') this.turnPending--;
+  }
+
+  setMode(mode: Mode): void {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    this.release();
+  }
+
+  /** Call once per physics step while loading. */
+  crane(): CraneInput {
+    const pad = this.pad();
+    const axis = (plus: Action, minus: Action): number => (this.held(plus) ? 1 : 0) - (this.held(minus) ? 1 : 0);
+    const moveX = axis('gas', 'brake') || deadZone(pad?.axes[0] ?? 0);
+    const moveY = axis('noseUp', 'noseDown') || -deadZone(pad?.axes[1] ?? 0);
+    // Keys and sticks take over from the mouse until it moves again.
+    if (moveX !== 0 || moveY !== 0 || this.device !== 'keyboard') this.mouse = null;
+
+    const turn =
+      axis('turnLeft', 'turnRight') || (pad?.buttons[PAD.lb]?.pressed ? 1 : 0) - (pad?.buttons[PAD.rb]?.pressed ? 1 : 0);
+    this.turnHeld = turn === 0 ? 0 : this.turnHeld + 1;
+    const repeats = this.turnHeld > TURN_DELAY && (this.turnHeld - TURN_DELAY) % TURN_REPEAT === 0;
+
+    const input: CraneInput = {
+      aim: this.mouse ? this.toWorld(this.mouse.x, this.mouse.y) : null,
+      moveX,
+      moveY,
+      nudgeX: this.nudge.x,
+      nudgeY: this.nudge.y,
+      grab: this.grabPending,
+      rotate: this.turnPending + (repeats ? turn : 0),
+    };
+    this.grabPending = false;
+    this.turnPending = 0;
+    this.nudge = { x: 0, y: 0 };
+    return input;
   }
 
   private keyDown(e: KeyboardEvent): void {
@@ -66,7 +173,15 @@ export class InputManager {
     const command = MENU_KEYS[e.code];
     if (command) {
       e.preventDefault();
-      if (!e.repeat && (!this.driving || command === 'pause')) this.onMenu?.(command);
+      if (!e.repeat) {
+        if (this.mode === 'menu' || command === 'pause') this.onMenu?.(command);
+        else if (this.mode === 'load' && e.code === 'Enter') this.onMenu?.('depart');
+      }
+    }
+    if (!e.repeat) {
+      for (const a of ['grab', 'turnLeft', 'turnRight'] as const) {
+        if (KEY_BINDINGS[a].includes(e.code)) this.press(a);
+      }
     }
     this.keys.add(e.code);
   }
@@ -80,9 +195,12 @@ export class InputManager {
   /** Turns an element into a held control. Sliding between pedals works too. */
   bindTouch(root: HTMLElement): void {
     const track = (e: PointerEvent): void => {
+      const before = this.touch.get(e.pointerId);
       const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-action]');
       if (hit && root.contains(hit)) this.touch.set(e.pointerId, hit.dataset.action as Action);
       else this.touch.delete(e.pointerId);
+      const now = this.touch.get(e.pointerId);
+      if (now && now !== before) this.press(now);
       this.paintTouch(root);
     };
     const end = (e: PointerEvent): void => {
@@ -114,6 +232,11 @@ export class InputManager {
   release(): void {
     this.keys.clear();
     this.touch.clear();
+    this.mouse = null;
+    this.drag = null;
+    this.nudge = { x: 0, y: 0 };
+    this.grabPending = false;
+    this.turnPending = 0;
     document.querySelectorAll('[data-action].held').forEach((el) => el.classList.remove('held'));
   }
 
@@ -140,7 +263,12 @@ export class InputManager {
       const [x = 0, y = 0] = pad.axes;
       const down = (i: number): boolean => pad.buttons[i]?.pressed ?? false;
       if (down(PAD.menu)) held.add('pause');
-      if (!this.driving) {
+      if (this.mode === 'load') {
+        if (down(PAD.x)) held.add('depart');
+        for (const [i, a] of [[PAD.a, 'grab'], [PAD.lb, 'turnLeft'], [PAD.rb, 'turnRight']] as const) {
+          if (down(i)) held.add(`do:${a}`);
+        }
+      } else if (this.mode === 'menu') {
         if (down(PAD.a)) held.add('accept');
         if (down(PAD.b)) held.add('back');
         if (down(PAD.up) || y < -0.6) held.add('up');
@@ -151,7 +279,13 @@ export class InputManager {
     }
     const previous = this.padHeld;
     this.padHeld = held;
-    for (const c of held) if (!previous.has(c)) this.onMenu?.(c as MenuCommand);
+    // Remember A across a screen change, so starting a job doesn't also fire the crane.
+    if (pad?.buttons[PAD.a]?.pressed) held.add('do:grab').add('accept');
+    for (const c of held) {
+      if (previous.has(c)) continue;
+      if (c.startsWith('do:')) this.press(c.slice(3) as Action);
+      else if (c !== 'accept' || this.mode === 'menu') this.onMenu?.(c as MenuCommand);
+    }
   }
 
   private held(action: Action): boolean {

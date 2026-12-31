@@ -1,0 +1,161 @@
+export type CargoKind = 'crate' | 'barrel' | 'sofa' | 'watermelon' | 'tyres' | 'fridge' | 'vase' | 'piano';
+
+type Point = readonly [number, number];
+export type CargoShape =
+  | { readonly type: 'circle'; readonly radius: number }
+  | { readonly type: 'polygons'; readonly parts: readonly (readonly Point[])[] };
+
+export interface CargoDef {
+  readonly name: string;
+  readonly shape: CargoShape;
+  /** Overall width and height in metres. */
+  readonly size: Point;
+  readonly mass: number;
+  readonly friction: number;
+  readonly bounce: number;
+  /** Speed change in m/s that the item shrugs off. */
+  readonly toughness: number;
+  /** Percent of condition lost per m/s beyond that. */
+  readonly fragility: number;
+  readonly pay: number;
+}
+
+const box = (w: number, h: number, x = 0, y = 0): Point[] => [
+  [x - w / 2, y - h / 2],
+  [x + w / 2, y - h / 2],
+  [x + w / 2, y + h / 2],
+  [x - w / 2, y + h / 2],
+];
+
+const ellipse = (a: number, b: number, n = 12): Point[] =>
+  Array.from({ length: n }, (_, i): Point => {
+    const t = ((i + 0.5) / n) * Math.PI * 2;
+    return [Math.cos(t) * a, Math.sin(t) * b];
+  });
+
+/**
+ * Masses are compressed on purpose: real vases weigh far less, but very light
+ * items under very heavy ones make stacks jitter.
+ */
+export const CARGO: Record<CargoKind, CargoDef> = {
+  crate: {
+    name: 'Crate',
+    shape: { type: 'polygons', parts: [box(0.9, 0.9)] },
+    size: [0.9, 0.9],
+    mass: 80,
+    friction: 0.75,
+    bounce: 0.05,
+    toughness: 3.4,
+    fragility: 6,
+    pay: 60,
+  },
+  barrel: {
+    name: 'Barrel',
+    shape: { type: 'circle', radius: 0.36 },
+    size: [0.72, 0.72],
+    mass: 110,
+    friction: 0.5,
+    bounce: 0.12,
+    toughness: 4.2,
+    fragility: 4,
+    pay: 75,
+  },
+  sofa: {
+    name: 'Sofa',
+    // Arms stick up at both ends, so small things can ride on the seat.
+    shape: { type: 'polygons', parts: [box(1.9, 0.46, 0, -0.16), box(0.26, 0.32, -0.82, 0.23), box(0.26, 0.32, 0.82, 0.23)] },
+    size: [1.9, 0.78],
+    mass: 60,
+    friction: 0.9,
+    bounce: 0.18,
+    toughness: 5,
+    fragility: 3,
+    pay: 90,
+  },
+  watermelon: {
+    name: 'Watermelon',
+    shape: { type: 'polygons', parts: [ellipse(0.27, 0.21)] },
+    size: [0.54, 0.42],
+    mass: 20,
+    friction: 0.4,
+    bounce: 0.3,
+    toughness: 2.6,
+    fragility: 16,
+    pay: 40,
+  },
+  tyres: {
+    name: 'Tyres',
+    shape: { type: 'polygons', parts: [box(0.84, 0.75)] },
+    size: [0.84, 0.75],
+    mass: 45,
+    friction: 1.1,
+    bounce: 0.45,
+    toughness: 9,
+    fragility: 1.5,
+    pay: 45,
+  },
+  fridge: {
+    name: 'Fridge',
+    shape: { type: 'polygons', parts: [box(0.78, 1.6)] },
+    size: [0.78, 1.6],
+    mass: 95,
+    friction: 0.42,
+    bounce: 0.04,
+    toughness: 3,
+    fragility: 8,
+    pay: 130,
+  },
+  vase: {
+    name: 'Vase',
+    shape: {
+      type: 'polygons',
+      parts: [
+        [[-0.12, -0.36], [0.12, -0.36], [0.22, -0.05], [0.2, 0.1], [0.1, 0.24], [-0.1, 0.24], [-0.2, 0.1], [-0.22, -0.05]],
+        [[-0.1, 0.22], [0.1, 0.22], [0.14, 0.36], [-0.14, 0.36]],
+      ],
+    },
+    size: [0.44, 0.72],
+    mass: 15,
+    friction: 0.55,
+    bounce: 0.06,
+    toughness: 2,
+    fragility: 20,
+    pay: 160,
+  },
+  piano: {
+    name: 'Piano',
+    shape: { type: 'polygons', parts: [box(1.5, 1.24)] },
+    size: [1.5, 1.24],
+    mass: 260,
+    friction: 0.6,
+    bounce: 0.03,
+    toughness: 2.8,
+    fragility: 9,
+    pay: 320,
+  },
+};
+
+/** What the pickup is rated for, in kg. */
+export const LOAD_LIMITS = { safe: 350, serious: 600, max: 900 } as const;
+
+/** One item waiting in the yard. `on` stacks it on the item at that index. */
+export interface YardItem {
+  readonly kind: CargoKind;
+  /** Metres from the left end of the yard to the item's centre. */
+  readonly x: number;
+  readonly on?: number;
+}
+
+export const YARD: readonly YardItem[] = [
+  { kind: 'piano', x: 0.9 },
+  { kind: 'fridge', x: 2.35 },
+  { kind: 'tyres', x: 3.45 },
+  { kind: 'barrel', x: 4.55 },
+  { kind: 'barrel', x: 5.45 },
+  { kind: 'vase', x: 6.3 },
+  { kind: 'sofa', x: 7.75 },
+  { kind: 'crate', x: 9.5 },
+  { kind: 'crate', x: 9.5, on: 7 },
+  { kind: 'watermelon', x: 10.55 },
+  { kind: 'watermelon', x: 11.3 },
+];

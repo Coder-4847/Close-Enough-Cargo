@@ -9,6 +9,9 @@ interface CameraState {
   look: number;
 }
 
+/** How far above the truck the camera looks. */
+export const LOOK_LIFT = 2.3;
+
 const approach = (from: number, to: number, rate: number): number =>
   from + (to - from) * (1 - Math.exp(-rate * STEP_DT));
 
@@ -20,14 +23,24 @@ export class CameraRig {
   private now: CameraState = { x: 0, y: 0, distance: 25, dip: 0, look: 0 };
   private before: CameraState = { ...this.now };
   private dipVelocity = 0;
+  /** 0 just after leaving the yard, 1 once the camera has caught up. */
+  private settled = 0;
+  aspect = 16 / 9;
+  /** Window height in CSS pixels, to keep the yard clear of the HUD. */
+  screenHeight = 720;
 
-  constructor(private readonly tuning: Tuning) {}
+  constructor(
+    private readonly tuning: Tuning,
+    private readonly halfFov: number,
+  ) {}
 
   /** Jump straight to the truck, for starts and restarts. */
   snap(sim: Simulation): void {
     const p = sim.truck.chassis.body.getPosition();
     this.dipVelocity = 0;
+    this.settled = 1;
     this.now = { x: p.x, y: p.y, distance: this.tuning.camera.distance, dip: 0, look: 0 };
+    if (sim.phase === 'loading') this.now = this.yardFrame(sim);
     this.before = { ...this.now };
   }
 
@@ -35,9 +48,41 @@ export class CameraRig {
     this.dipVelocity -= Math.min(impact, 16) * this.tuning.camera.landingDip * 2.2;
   }
 
+  /** The whole yard and the crane rail, whatever the screen shape. */
+  private yardFrame(sim: Simulation): CameraState {
+    const yard = sim.route.delivery?.yard ?? { from: -17, to: -3 };
+    const tan = Math.tan(this.halfFov);
+    const right = 4;
+    const width = right - yard.from + 1.6;
+    // Fit the ground above the weight panel and the crane rail below the top row.
+    const below = Math.min(126 / this.screenHeight, 0.36);
+    const above = Math.min(66 / this.screenHeight, 0.2);
+    const tall = 7.9 / (1 - below - above);
+    const distance = Math.max(width / (2 * tan * this.aspect), tall / (2 * tan));
+    const visible = distance * 2 * tan;
+    return {
+      x: (yard.from + right) / 2 - 0.1,
+      y: sim.route.heightAt(0) + visible * (0.5 - below) - LOOK_LIFT,
+      distance,
+      dip: 0,
+      look: 0,
+    };
+  }
+
   step(sim: Simulation): void {
     const t = this.tuning.camera;
     this.before = { ...this.now };
+    if (sim.phase === 'loading') {
+      this.settled = 0;
+      const f = this.yardFrame(sim);
+      const s = this.now;
+      s.x = approach(s.x, f.x, 4);
+      s.y = approach(s.y, f.y, 4);
+      s.distance = approach(s.distance, f.distance, 4);
+      s.look = approach(s.look, 0, 4);
+      s.dip = approach(s.dip, 0, 4);
+      return;
+    }
     const body = sim.truck.chassis.body;
     const p = body.getPosition();
     const v = body.getLinearVelocity();
@@ -50,7 +95,9 @@ export class CameraRig {
     const s = this.now;
     s.look = approach(s.look, lead, 1.8);
     // Feeding velocity forward keeps the truck from drifting off-centre at speed.
-    s.x = approach(s.x + v.x * STEP_DT, p.x, t.followX);
+    // Ease out of the yard framing instead of whipping across to the truck.
+    this.settled = Math.min(this.settled + STEP_DT / 1.6, 1);
+    s.x = approach(s.x + v.x * STEP_DT, p.x, 1.5 + (t.followX - 1.5) * this.settled);
     // In the air, watch the space between the truck and the ground below it.
     s.y = approach(s.y, p.y - Math.min(clearance * 0.35, 3), t.followY);
     s.distance = approach(s.distance, distance, distance > s.distance ? 2.2 : 1.3);

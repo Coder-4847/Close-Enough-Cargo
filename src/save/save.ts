@@ -1,4 +1,4 @@
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 const KEY = 'close-enough-cargo';
 const BACKUP_KEY = `${KEY}.corrupt`;
 
@@ -7,12 +7,22 @@ export interface SaveData {
   settings: { sound: boolean };
   /** Best time in seconds, by route id. */
   bestTimes: Record<string, number>;
+  /** Best result by delivery route id. */
+  deliveries: Record<string, DeliveryRecord>;
 }
 
-export const newSave = (): SaveData => ({ version: SAVE_VERSION, settings: { sound: true }, bestTimes: {} });
+export interface DeliveryRecord {
+  pay: number;
+  stars: number;
+}
+
+export const newSave = (): SaveData => ({ version: SAVE_VERSION, settings: { sound: true }, bestTimes: {}, deliveries: {} });
 
 /** `migrations[n]` upgrades a version n save to n + 1. */
-const migrations: Record<number, (old: Record<string, unknown>) => Record<string, unknown>> = {};
+const migrations: Record<number, (old: Record<string, unknown>) => Record<string, unknown>> = {
+  // Phase 2 added deliveries.
+  1: (old) => ({ ...old, deliveries: {} }),
+};
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -41,6 +51,13 @@ export function parseSave(text: string): SaveData | null {
   if (isRecord(data.bestTimes)) {
     for (const [id, time] of Object.entries(data.bestTimes)) {
       if (typeof time === 'number' && Number.isFinite(time) && time > 0) save.bestTimes[id] = time;
+    }
+  }
+  if (isRecord(data.deliveries)) {
+    for (const [id, r] of Object.entries(data.deliveries)) {
+      if (!isRecord(r) || typeof r.pay !== 'number' || typeof r.stars !== 'number') continue;
+      if (!Number.isFinite(r.pay) || r.pay < 0 || !Number.isInteger(r.stars) || r.stars < 0 || r.stars > 3) continue;
+      save.deliveries[id] = { pay: r.pay, stars: r.stars };
     }
   }
   return save;

@@ -1,0 +1,138 @@
+import { Circle, Polygon, Vec2 } from 'planck';
+import { CARGO, type CargoDef, type CargoKind } from '../config/cargo';
+import { PICKUP, STEP_DT, type Tuning } from '../config/tuning';
+import { LAYER, type PhysicsWorld, type Pose, type TrackedBody } from '../physics/PhysicsWorld';
+import type { Truck } from './Truck';
+
+export interface CargoSpawn {
+  readonly kind: CargoKind;
+  readonly pose: Pose;
+  readonly condition: number;
+  readonly aboard: boolean;
+}
+
+/** How long a hit is treated as one hit, so a skidding impact isn't counted every step. */
+const HIT_MEMORY = 0.25;
+
+export class CargoItem {
+  readonly def: CargoDef;
+  readonly tracked: TrackedBody;
+  /** 0 to 100. */
+  condition: number;
+  /** Part of this trip's load. */
+  aboard = false;
+  lost = false;
+  /** Height above the bed when the trip began. */
+  restY = 0;
+  hopped = false;
+  private peak = 0;
+  private hit = 0;
+  private groundTime = 0;
+
+  constructor(
+    physics: PhysicsWorld,
+    tuning: Tuning,
+    readonly kind: CargoKind,
+    pose: Pose,
+    condition = 100,
+  ) {
+    this.def = CARGO[kind];
+    this.condition = condition;
+    this.tracked = physics.addBody({
+      type: 'dynamic',
+      position: new Vec2(pose.x, pose.y),
+      angle: pose.angle,
+      bullet: true,
+      angularDamping: this.def.shape.type === 'circle' ? 0.6 : 0.1,
+    });
+    const { shape } = this.def;
+    const shapes =
+      shape.type === 'circle'
+        ? [new Circle(shape.radius)]
+        : shape.parts.map((part) => new Polygon(part.map(([x, y]) => new Vec2(x, y))));
+    for (const s of shapes) {
+      this.body.createFixture({
+        shape: s,
+        density: 1,
+        friction: this.def.friction * tuning.cargo.gripScale,
+        restitution: this.def.bounce,
+        filterCategoryBits: LAYER.cargo,
+        filterMaskBits: 0xffff & ~LAYER.wheel,
+      });
+    }
+    // Scale the shape's natural mass so inertia stays right for its outline.
+    const data = { mass: 0, center: new Vec2(0, 0), I: 0 };
+    this.body.getMassData(data);
+    const k = this.def.mass / data.mass;
+    this.body.setMassData({ mass: this.def.mass, center: data.center, I: data.I * k });
+    this.body.setUserData(this);
+  }
+
+  get body() {
+    return this.tracked.body;
+  }
+
+  /** Distance from the middle to the furthest corner. */
+  get reach(): number {
+    return Math.hypot(this.def.size[0], this.def.size[1]) / 2;
+  }
+
+  /** Records the hardest hit of this step. `impulse` is in N·s. */
+  feel(impulse: number): void {
+    this.hit = Math.max(this.hit, impulse / this.def.mass);
+  }
+
+  /** Turns hits into damage and returns the percent lost this step. */
+  settle(scale: number): number {
+    const over = (dv: number): number => Math.max(dv - this.def.toughness, 0);
+    let lost = 0;
+    if (this.hit > this.peak) {
+      lost = (over(this.hit) - over(this.peak)) * this.def.fragility * scale;
+      this.peak = this.hit;
+    } else {
+      this.peak = Math.max(this.peak - (STEP_DT / HIT_MEMORY) * Math.max(this.peak, 1), 0);
+    }
+    this.hit = 0;
+    lost = Math.min(lost, this.condition);
+    this.condition -= lost;
+    return lost;
+  }
+
+  /** Middle of the item in truck space. */
+  localTo(truck: Truck): { x: number; y: number } {
+    return truck.chassis.body.getLocalPoint(this.body.getWorldCenter());
+  }
+
+  /** True when the item is somewhere on top of the truck, bonnet and roof included. */
+  isOn(truck: Truck): boolean {
+    const p = this.localTo(truck);
+    return p.x > PICKUP.rear - 0.35 && p.x < PICKUP.nose + 0.2 && p.y > 0 && p.y < 6;
+  }
+
+  touching(category: number): boolean {
+    for (let e = this.body.getContactList(); e; e = e.next) {
+      if (!e.contact.isTouching()) continue;
+      const other = e.contact.getFixtureA().getBody() === this.body ? e.contact.getFixtureB() : e.contact.getFixtureA();
+      if (other.getFilterCategoryBits() & category) return true;
+    }
+    return false;
+  }
+
+  /** Off the truck for good. It tumbles to the roadside, so it can never wedge under the wheels. */
+  spill(): void {
+    for (let f = this.body.getFixtureList(); f; f = f.getNext()) {
+      f.setFilterData({ groupIndex: 0, categoryBits: LAYER.spilled, maskBits: LAYER.ground | LAYER.spilled });
+    }
+  }
+
+  /** Returns true on the step the item is lost. */
+  checkLost(truck: Truck): boolean {
+    if (!this.aboard || this.lost) return false;
+    this.groundTime = this.touching(LAYER.ground) ? this.groundTime + STEP_DT : 0;
+    const p = this.localTo(truck);
+    if (this.groundTime < 0.12 && Math.hypot(p.x, p.y) < 9) return false;
+    this.lost = true;
+    this.spill();
+    return true;
+  }
+}

@@ -1,7 +1,11 @@
-import { STEP_DT, type Tuning } from '../config/tuning';
-import { PhysicsWorld } from '../physics/PhysicsWorld';
+import { CARGO, YARD } from '../config/cargo';
+import { PICKUP, STEP_DT, type Tuning } from '../config/tuning';
+import { LAYER, PhysicsWorld } from '../physics/PhysicsWorld';
+import { CargoItem, type CargoSpawn } from './Cargo';
+import { Crane, NO_CRANE, type CraneInput } from './Crane';
 import type { Route } from './Route';
-import { NO_INPUT, Truck, type DriveInput } from './Truck';
+import { cargoPay, payslip, type Payslip, type StyleId } from './scoring';
+import { NO_INPUT, Truck, type DriveInput, type TruckPose } from './Truck';
 
 export interface LandingEvent {
   /** Speed into the ground, m/s. */
@@ -17,6 +21,14 @@ export interface TripStats {
   longestAir: number;
 }
 
+/** Everything needed to start the same trip again with the same load. */
+export interface Departure {
+  readonly truck: TruckPose;
+  readonly cargo: readonly CargoSpawn[];
+}
+
+export type Phase = 'loading' | 'driving';
+
 /** One attempt at a route. Restarting means making a new one, so nothing can leak between runs. */
 export class Simulation {
   readonly physics: PhysicsWorld;
@@ -27,17 +39,118 @@ export class Simulation {
   /** Seconds spent upside down and stuck. */
   flippedFor = 0;
   onLanding: ((e: LandingEvent) => void) | null = null;
+  onLost: ((item: CargoItem) => void) | null = null;
+  /** Called with the percent of condition lost in one hit. */
+  onDamage: ((item: CargoItem, percent: number) => void) | null = null;
+  onStyle: ((id: StyleId) => void) | null = null;
+  phase: Phase = 'driving';
+  readonly cargo: CargoItem[] = [];
+  readonly crane: Crane | null = null;
+  readonly styles: Partial<Record<StyleId, number>> = {};
+  /** Set once the truck has stopped in the bay. */
+  result: Payslip | null = null;
   private started = false;
+  private braked = false;
+  private stoppedInBay = 0;
+  private damageTaken = 0;
+  private landingCheck: { wait: number; damage: number } | null = null;
 
   constructor(
     readonly route: Route,
     readonly tuning: Tuning,
+    departure: Departure | null = null,
   ) {
     this.physics = new PhysicsWorld(tuning.world.gravity);
     this.physics.addGround(route.points(), tuning.world.groundFriction);
     this.physics.addWall(route.startX + 8, route.heightAt(route.startX + 8), 40);
     this.physics.addWall(route.endX - 8, route.heightAt(route.endX - 8), 40);
     this.truck = new Truck(this.physics, tuning, route.spawnX, route.heightAt(route.spawnX));
+    if (!route.delivery) return;
+
+    const floor = route.heightAt(route.spawnX);
+    if (departure) {
+      this.truck.place(departure.truck);
+      for (const c of departure.cargo) {
+        const item = new CargoItem(this.physics, tuning, c.kind, c.pose, c.condition);
+        item.aboard = c.aboard;
+        this.cargo.push(item);
+      }
+      this.beginTrip();
+    } else {
+      this.phase = 'loading';
+      const tops: number[] = [];
+      YARD.forEach((y, i) => {
+        const h = CARGO[y.kind].size[1];
+        const base = y.on === undefined ? floor : (tops[y.on] ?? floor);
+        tops[i] = base + h;
+        const pose = { x: (route.delivery?.yard.from ?? 0) + y.x, y: base + h / 2 + 0.005, angle: 0 };
+        this.cargo.push(new CargoItem(this.physics, tuning, y.kind, pose));
+      });
+      this.crane = new Crane(
+        this.physics,
+        tuning,
+        this.cargo,
+        { from: route.delivery.yard.from, to: 3, y: floor + 6.6, floor },
+        -4.2,
+      );
+    }
+    this.physics.world.on('post-solve', (contact, impulse) => {
+      const total = impulse.normalImpulses.reduce((a, b) => a + b, 0);
+      for (const f of [contact.getFixtureA(), contact.getFixtureB()]) {
+        const item = f.getBody().getUserData();
+        if (item instanceof CargoItem) item.feel(total);
+      }
+    });
+  }
+
+  /** Items on the truck right now, not counting one still on the hook. */
+  get load(): CargoItem[] {
+    return this.phase === 'loading'
+      ? this.cargo.filter((c) => c !== this.crane?.held && c.isOn(this.truck) && !c.touching(LAYER.ground))
+      : this.cargo.filter((c) => c.aboard && !c.lost);
+  }
+
+  /** Share of the total weight on the front wheels. Around half when empty, wheelies near zero. */
+  get frontShare(): number {
+    const { mass, comX } = this.tuning.chassis;
+    let total = mass;
+    let moment = mass * comX;
+    for (const item of this.load) {
+      total += item.def.mass;
+      moment += item.def.mass * item.localTo(this.truck).x;
+    }
+    return (moment / total - PICKUP.rearAxleX) / (PICKUP.frontAxleX - PICKUP.rearAxleX);
+  }
+
+  payNow(): number {
+    const { base, multiplier } = cargoPay(this.load.map((c) => ({ ...c.def, condition: c.condition })));
+    return Math.round(base * multiplier);
+  }
+
+  /** Leaves the yard with whatever is on the truck. Returns null if that isn't allowed yet. */
+  depart(): Departure | null {
+    if (this.phase !== 'loading' || this.crane?.held) return null;
+    const load = new Set(this.load);
+    if (load.size === 0) return null;
+    for (const item of this.cargo) item.aboard = load.has(item);
+    this.beginTrip();
+    return {
+      truck: this.truck.savePose(),
+      cargo: this.cargo.map((c) => ({ kind: c.kind, pose: c.tracked.pose(1), condition: c.condition, aboard: c.aboard })),
+    };
+  }
+
+  private beginTrip(): void {
+    this.phase = 'driving';
+    for (const item of this.cargo) {
+      if (item.aboard) item.restY = item.localTo(this.truck).y;
+      else item.spill();
+    }
+  }
+
+  private style(id: StyleId): void {
+    this.styles[id] = (this.styles[id] ?? 0) + 1;
+    this.onStyle?.(id);
   }
 
   applyTuning(): void {
@@ -45,13 +158,22 @@ export class Simulation {
     this.truck.applyTuning();
   }
 
-  step(input: DriveInput): void {
+  step(input: DriveInput, craneInput: CraneInput = NO_CRANE): void {
     const { truck, stats } = this;
+    if (this.phase === 'loading') {
+      truck.drive(NO_INPUT);
+      this.crane?.step(craneInput);
+      this.physics.step();
+      truck.sense();
+      this.settleCargo();
+      return;
+    }
     // Past the line the truck parks itself.
-    truck.drive(this.finished ? { ...NO_INPUT, brake: truck.forwardSpeed > 0.6 ? 0.7 : 0 } : input);
+    truck.drive(this.finished ? { ...NO_INPUT, brake: truck.forwardSpeed > 0.6 ? 0.7 : 0 } : input, this.cargo.length ? this.frontShare : 1, this.route.angleAt(truck.chassis.body.getPosition().x, 3));
     const before = truck.chassis.body.getLinearVelocity().clone();
     this.physics.step();
     truck.sense();
+    this.settleCargo();
 
     const pos = truck.chassis.body.getPosition();
     const speed = truck.chassis.body.getLinearVelocity().length();
@@ -62,6 +184,7 @@ export class Simulation {
       if (this.airTime > 0.18) {
         const slope = this.route.angleAt(pos.x, 2);
         const impact = before.x * Math.sin(slope) - before.y * Math.cos(slope);
+        if (this.route.delivery && !this.finished) this.scoreLanding(slope);
         this.onLanding?.({ impact: Math.max(impact, 0), airTime: this.airTime, x: pos.x, y: pos.y });
       }
       this.airTime = 0;
@@ -77,7 +200,73 @@ export class Simulation {
     stats.topSpeed = Math.max(stats.topSpeed, speed);
     // Lying on the roof isn't flying.
     if (!upsideDown) stats.longestAir = Math.max(stats.longestAir, this.airTime);
-    if (pos.x >= this.route.finishX) this.finished = true;
+    if (!this.route.delivery) {
+      if (pos.x >= this.route.finishX) this.finished = true;
+      return;
+    }
+    this.stepDelivery(input, pos.x, speed);
+  }
+
+  private settleCargo(): void {
+    for (const item of this.cargo) {
+      const lost = this.finished ? 0 : item.settle(this.tuning.cargo.damageScale);
+      if (lost > 0) {
+        if (item.aboard) this.damageTaken += lost;
+        this.onDamage?.(item, lost);
+      }
+      if (this.phase === 'driving' && !this.finished && item.checkLost(this.truck)) this.onLost?.(item);
+    }
+  }
+
+  private scoreLanding(slope: number): void {
+    if (this.airTime >= 0.9) this.style('air');
+    const error = Math.abs(Math.sin(this.truck.chassis.body.getAngle() - slope));
+    if (this.airTime >= 0.45 && error < 0.2) this.landingCheck = { wait: 0.6, damage: this.damageTaken };
+  }
+
+  private stepDelivery(input: DriveInput, x: number, speed: number): void {
+    const { delivery } = this.route;
+    if (!delivery) return;
+    const inBay = this.inBay;
+    if (input.brake > 0 && x < delivery.bay.from) this.braked = true;
+
+    // A landing is clean if nothing gets hurt straight afterwards.
+    if (this.landingCheck) {
+      this.landingCheck.wait -= STEP_DT;
+      if (this.landingCheck.wait <= 0) {
+        if (this.damageTaken - this.landingCheck.damage < 0.5) this.style('clean');
+        this.landingCheck = null;
+      }
+    }
+    for (const item of this.cargo) {
+      if (!item.aboard || item.lost) continue;
+      const hop = item.localTo(this.truck).y - item.restY;
+      if (hop > 0.55) item.hopped = true;
+      else if (item.hopped && hop < 0.2 && item.touching(LAYER.vehicle | LAYER.cargo) && item.isOn(this.truck)) {
+        item.hopped = false;
+        this.style('near');
+      }
+    }
+
+    this.stoppedInBay = inBay && speed < 0.4 ? this.stoppedInBay + STEP_DT : 0;
+    if (this.stoppedInBay < 0.5) return;
+    this.finished = true;
+    const load = this.load.filter((c) => c.isOn(this.truck));
+    if (!this.braked) this.styles.brakes = 1;
+    if (load.length >= 2 && load.length === this.cargo.filter((c) => c.aboard).length) this.styles.intact = 1;
+    this.result = payslip(
+      load.map((c) => ({ ...c.def, condition: c.condition })),
+      this.stats.time,
+      delivery.par,
+      delivery.stars,
+      this.styles,
+    );
+  }
+
+  get inBay(): boolean {
+    const bay = this.route.delivery?.bay;
+    const x = this.truck.chassis.body.getPosition().x;
+    return bay !== undefined && x + PICKUP.rear > bay.from - 0.5 && x + PICKUP.nose < bay.to + 0.5;
   }
 
   get progress(): number {

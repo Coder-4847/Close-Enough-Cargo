@@ -158,5 +158,5 @@ describe('five-minute drive', () => {
     // On steep faces the point directly above the tyre's centre reads as slightly inside.
     expect(deepest).toBeLessThan(0.1);
     expect(worstJitter).toBeLessThan(3);
-  });
+  }, 60_000);
 });

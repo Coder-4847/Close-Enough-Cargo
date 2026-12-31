@@ -1,6 +1,6 @@
 import { Box, Circle, Polygon, Vec2, WheelJoint } from 'planck';
 import { PICKUP, STEP_DT, type Tuning } from '../config/tuning';
-import { LAYER, type PhysicsWorld, type TrackedBody } from '../physics/PhysicsWorld';
+import { LAYER, type PhysicsWorld, type Pose, type TrackedBody } from '../physics/PhysicsWorld';
 
 export interface DriveInput {
   /** 0 to 1. */
@@ -12,6 +12,9 @@ export interface DriveInput {
 }
 
 export const NO_INPUT: Readonly<DriveInput> = { gas: 0, brake: 0, tilt: 0 };
+
+/** Chassis, rear wheel, front wheel. */
+export type TruckPose = readonly Pose[];
 
 export interface Axle {
   readonly tracked: TrackedBody;
@@ -25,6 +28,7 @@ export interface Axle {
 }
 
 const vehicleFilter = { filterCategoryBits: LAYER.vehicle, filterMaskBits: 0xffff };
+const wheelFilter = { filterCategoryBits: LAYER.wheel, filterMaskBits: 0xffff & ~LAYER.cargo };
 
 export class Truck {
   readonly chassis: TrackedBody;
@@ -106,7 +110,7 @@ export class Truck {
       shape: new Circle(PICKUP.wheelRadius),
       density: 1,
       restitution: 0,
-      ...vehicleFilter,
+      ...wheelFilter,
     });
     const joint = this.physics.world.createJoint(
       new WheelJoint({
@@ -169,8 +173,25 @@ export class Truck {
     return (this.rear.grounded ? 1 : 0) + (this.front.grounded ? 1 : 0);
   }
 
-  /** Call once before each physics step. */
-  drive(input: DriveInput): void {
+  /** Restores a saved resting pose, so a loaded truck starts on compressed springs. */
+  place(pose: TruckPose): void {
+    [this.chassis, this.rear.tracked, this.front.tracked].forEach((t, i) => {
+      const p = pose[i];
+      if (!p) return;
+      t.body.setTransform(new Vec2(p.x, p.y), p.angle);
+      t.capture();
+    });
+  }
+
+  savePose(): TruckPose {
+    return [this.chassis, this.rear.tracked, this.front.tracked].map((t) => t.pose(1));
+  }
+
+  /**
+   * Call once before each physics step.
+   * `frontShare` is the share of weight on the front wheels, `slope` the ground angle.
+   */
+  drive(input: DriveInput, frontShare = 1, slope = 0): void {
     const { engine, brakes, suspension, chassis } = this.tuning;
     const body = this.chassis.body;
     const speed = this.forwardSpeed;
@@ -225,6 +246,13 @@ export class Truck {
         body.applyForce(Vec2.mul(axis, force), at, false);
         wheel.applyForce(Vec2.mul(axis, -force), at, false);
       }
+    }
+
+    if (push > 0 && !this.reversing && this.rear.grounded) {
+      const light = Math.max(chassis.wheelieBelow - frontShare, 0);
+      // Fades out by about 20 degrees, so it lifts the nose but never flips the truck by itself.
+      const room = Math.min(Math.max(1 - (body.getAngle() - slope) / 0.36, 0), 1);
+      if (light > 0) body.applyTorque(light * chassis.wheelie * this.throttle * room, false);
     }
 
     this.applyAirControl(input.tilt, gas - brake);

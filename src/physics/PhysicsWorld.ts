@@ -34,8 +34,8 @@ export class TrackedBody {
   }
 }
 
-/** Collision groups. Later cargo and scenery get their own bits. */
-export const LAYER = { ground: 0x1, vehicle: 0x2 } as const;
+/** Collision groups. Cargo in the bed ignores wheels, which poke through the floor on hard bumps. */
+export const LAYER = { ground: 0x1, vehicle: 0x2, wheel: 0x4, cargo: 0x8, spilled: 0x10 } as const;
 
 /** Thin wrapper over Planck. Knows nothing about rendering. */
 export class PhysicsWorld {

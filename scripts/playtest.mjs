@@ -1,5 +1,5 @@
 // Plays the built game in a real browser: node scripts/playtest.mjs [url] [outDir] [scenario,...]
-// Scenarios: keyboard, route, phone, controller, debug. Run them as separate processes to save time.
+// Scenarios: keyboard, route, phone, controller, debug, delivery, phoneload, padload. Run them as separate processes to save time.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -41,8 +41,9 @@ if (wants('keyboard')) {
   await page.addStyleTag({ content: '.debug{display:none}' });
   await page.waitForTimeout(600);
   await shot(page, '01-menu');
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
-  check('Enter starts the drive', (await state(page)).screen === 'drive');
+  check('Arrow and Enter start the test drive', (await state(page)).screen === 'drive');
   await page.keyboard.down('d');
   await page.waitForTimeout(1500);
   await shot(page, '02-accelerate');
@@ -74,6 +75,7 @@ if (wants('keyboard')) {
 // Full route with screenshots along the way, then the results screen.
 if (wants('route')) {
   const page = await open('?autopilot', desktop);
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   const marks = [[70, 'rollers'], [135, 'hill'], [243, 'dip'], [305, 'washboard'], [385, 'climb'], [522, 'jump-air'], [640, 'big-rollers']];
   const start = Date.now();
@@ -100,7 +102,7 @@ if (wants('phone')) {
   await page.addStyleTag({ content: '.debug{display:none}' });
   await page.waitForTimeout(400);
   await shot(page, '30-phone-menu');
-  await page.tap('[data-do=start]');
+  await page.tap('[data-do=testDrive]');
   await page.waitForTimeout(400);
   const cdp = await page.context().newCDPSession(page);
   const gas = await page.locator('[data-action=gas]').boundingBox();
@@ -111,7 +113,7 @@ if (wants('phone')) {
   const v = (await state(page)).v;
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   check('gas pedal drives', v > 3, `${v.toFixed(1)} m/s`);
-  const small = await page.$$eval('.pad,.icon', (els) => els.filter((e) => e.offsetWidth < 48 || e.offsetHeight < 48).length);
+  const small = await page.$$eval('.pad,.icon,.depart', (els) => els.filter((e) => e.offsetParent && (e.offsetWidth < 48 || e.offsetHeight < 48)).length);
   check('touch targets are at least 48 px', small === 0);
   await page.tap('.pause');
   await page.waitForTimeout(300);
@@ -139,8 +141,9 @@ if (wants('controller')) {
     await page.evaluate((b) => window.__pad(b, 0), i);
     await page.waitForTimeout(200);
   };
+  await press(13);
   await press(0);
-  check('A starts the drive', (await state(page)).screen === 'drive');
+  check('D-pad and A start the test drive', (await state(page)).screen === 'drive');
   await page.evaluate(() => window.__pad(7, 1));
   await page.waitForTimeout(1200);
   check('RT accelerates', (await state(page)).v > 3);
@@ -158,6 +161,7 @@ if (wants('controller')) {
 // Debug panel.
 if (wants('debug')) {
   const page = await open('?debug', desktop);
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await page.click('.debug summary >> nth=3');
   await page.locator('.debug label:has-text("stiffness") input').first().fill('15000');
@@ -167,6 +171,240 @@ if (wants('debug')) {
   const sag = await page.evaluate(() => window.__game.sim.truck.rear.compression);
   check('debug slider changes the suspension live', sag > 0.3, `sag ${sag.toFixed(2)} m`);
   await shot(page, '50-debug');
+  await page.context().close();
+}
+
+// Shared by the loading scenarios.
+const yard = (page) =>
+  page.evaluate(() => {
+    const { sim, screen, toScreen } = window.__game;
+    const at = (x, y) => toScreen(x, y);
+    const c = sim.crane;
+    return {
+      screen,
+      held: c?.held?.kind ?? null,
+      candidate: c?.candidate?.kind ?? null,
+      hook: c ? c.hookPose(1) : null,
+      swing: c ? Math.abs((c.held ?? c.hook).body?.getLinearVelocity().x ?? 0) : 0,
+      landing: c?.landing,
+      load: sim.load.map((i) => `${i.kind} ${i.condition.toFixed(0)}`),
+      items: sim.cargo.map((i) => {
+        const p = i.body.getPosition();
+        return { kind: i.kind, x: p.x, y: p.y, h: i.def.size[1], reach: i.reach, top: at(p.x, p.y + i.def.size[1] / 2) };
+      }),
+      result: sim.result,
+    };
+  });
+const until = async (page, test, ms = 20000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const s = await yard(page);
+    if (test(s)) return s;
+    await page.waitForTimeout(60);
+  }
+  await shot(page, 'stuck');
+  const s = await yard(page);
+  throw new Error(`Timed out waiting for the crane: ${test} ${JSON.stringify({ ...s, items: undefined })}`);
+};
+const hideDebug = (page) => page.addStyleTag({ content: '.debug{display:none}' });
+/** Drive the loaded truck with real keys, gently, and stop in the bay. */
+const driveKeys = async (page, down, up, shots) => {
+  let gas = false;
+  let brake = false;
+  const set = async (g, b) => {
+    if (g !== gas) await (g ? down : up)('gas');
+    if (b !== brake) await (b ? down : up)('brake');
+    gas = g;
+    brake = b;
+  };
+  const end = Date.now() + 200000;
+  while (Date.now() < end) {
+    const s = await page.evaluate(() => {
+      const { sim, screen } = window.__game;
+      const bay = sim.route.delivery.bay;
+      const x = sim.truck.chassis.body.getPosition().x;
+      return { screen, x, v: sim.truck.forwardSpeed, left: (bay.from + bay.to) / 2 + 1 - x, flipped: sim.flippedFor };
+    });
+    if (s.screen === 'delivered') break;
+    if (s.flipped > 2) throw new Error('Flipped');
+    const want = s.left < 0 ? 0 : Math.min(11.5, Math.sqrt(3 * s.left));
+    await set(s.v < want - 0.7 && s.left > 1, s.v > want + 1 || (s.left < 2 && s.v > 0.3));
+    if (shots.length && s.x > shots[0][0]) await shot(page, shots.shift()[1]);
+    await page.waitForTimeout(25);
+  }
+  await set(false, false);
+};
+
+// A whole delivery with a real mouse and keyboard.
+if (wants('delivery')) {
+  const page = await open('?debug', desktop);
+  await hideDebug(page);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(700);
+  await shot(page, '60-yard');
+  check('Enter opens the yard', (await yard(page)).screen === 'load');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
+  check('an empty truck cannot leave', (await yard(page)).screen === 'load');
+  const point = async (x, y, steps) => {
+    const p = await page.evaluate(([a, b]) => window.__game.toScreen(a, b), [x, y]);
+    await page.mouse.move(p.x, p.y, { steps });
+  };
+  const click = async () => {
+    await page.mouse.down();
+    await page.mouse.up();
+  };
+  const put = async (index, x, name) => {
+    const item = (await yard(page)).items[index];
+    const top = item.y + item.h / 2;
+    await point(item.x, top + 1.6, 4);
+    await until(page, (q) => Math.abs(q.hook.x - item.x) < 0.12 && q.swing < 0.3);
+    await point(item.x, top, 3);
+    await until(page, (q) => q.candidate === item.kind && q.hook.y < top + 0.35);
+    if (name) await shot(page, `${name}-reach`);
+    await click();
+    await until(page, (q) => q.held === item.kind);
+    // From here the pointer moves the item relative to where it was grabbed.
+    let y = top + 3;
+    await point(item.x, y, 4);
+    await until(page, (q) => q.items[index].y > item.y + 2.4);
+    await point(x, y, 10);
+    await until(page, (q) => Math.abs(q.items[index].x - x) < 0.1 && q.swing < 0.15);
+    if (name) await shot(page, `${name}-hang`);
+    const s = await yard(page);
+    await point(x, y - (s.items[index].y - s.landing.y + 0.05), 6);
+    await until(page, (q) => q.items[index].y - (q.landing?.y ?? q.items[index].y) < 0.12);
+    await page.waitForTimeout(250);
+    await click();
+    await until(page, (q) => q.held === null);
+    await page.waitForTimeout(400);
+  };
+  await put(0, -1.05, '61');
+  await put(6, -1.1);
+  await put(5, -1.1, '62');
+  await shot(page, '63-loaded');
+  const s = await yard(page);
+  check('mouse loads three items without breaking them', s.load.length === 3, s.load.join(', '));
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  check('Enter drives off', (await yard(page)).screen === 'drive');
+  const key = { gas: 'd', brake: 'a' };
+  const down = (k) => page.keyboard.down(key[k]);
+  const up = (k) => page.keyboard.up(key[k]);
+  await driveKeys(page, down, up, [[40, '64-rollers'], [118, '65-hill'], [300, '66-hop'], [425, '67-bay']]);
+  await page.waitForTimeout(1900);
+  await shot(page, '68-payslip');
+  const done = await yard(page);
+  check('delivery is paid', done.screen === 'delivered' && done.result?.total > 250, JSON.stringify(done.result));
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  const again = await yard(page);
+  check('same load again', again.screen === 'drive' && again.load.length === 3, again.load.join(', '));
+  await page.reload();
+  await page.waitForFunction(() => window.__game);
+  check('best pay survives a refresh', (await page.textContent('[data-id=record]')).includes('Best pay'));
+  await page.context().close();
+}
+
+// Crane by touch on a phone.
+if (wants('phoneload')) {
+  const page = await open('?debug', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  await hideDebug(page);
+  await page.tap('[data-do=deliver]');
+  await page.waitForTimeout(700);
+  await shot(page, '70-phone-yard');
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  /** Drags the crane until `value` is where we want it, one swipe at a time. */
+  const dragTo = async (value, target) => {
+    for (let i = 0; i < 30; i++) {
+      const s = await yard(page);
+      const d = target(s);
+      if (Math.hypot(d.x, d.y) < 0.12 && s.swing < 0.25) return;
+      const k = 27;
+      const dx = Math.max(Math.min(d.x * k, 150), -150);
+      const dy = Math.max(Math.min(-d.y * k, 90), -90);
+      await touch('touchStart', 420, 190);
+      for (let j = 1; j <= 4; j++) await touch('touchMove', 420 + (dx * j) / 4, 190 + (dy * j) / 4);
+      await touch('touchEnd');
+      await page.waitForTimeout(650);
+    }
+    throw new Error(`Could not drag to ${value}`);
+  };
+  const crate = (await yard(page)).items[8];
+  await dragTo('crate', (s) => ({ x: crate.x - s.hook.x, y: crate.y + 0.6 - s.hook.y }));
+  await shot(page, '71-phone-reach');
+  await page.tap('[data-action=grab]');
+  await until(page, (s) => s.held === 'crate');
+  await dragTo('up', (s) => ({ x: 0, y: 4.2 - s.items[8].y }));
+  await dragTo('truck', (s) => ({ x: -1.2 - s.items[8].x, y: 0 }));
+  await page.tap('[data-action=turnLeft]');
+  await page.waitForTimeout(700);
+  await shot(page, '72-phone-hang');
+  const turned = await page.evaluate(() => window.__game.sim.crane.held.body.getAngle());
+  check('turn button turns the item', Math.abs(turned - Math.PI / 4) < 0.15, `${turned.toFixed(2)} rad`);
+  await page.tap('[data-action=turnRight]');
+  await dragTo('bed', (s) => ({ x: 0, y: s.landing ? s.landing.y + 0.04 - s.items[8].y : 0 }));
+  await page.tap('[data-action=grab]');
+  await until(page, (s) => s.held === null);
+  await page.waitForTimeout(500);
+  check('touch loads a crate', (await yard(page)).load.length === 1, (await yard(page)).load.join());
+  await page.tap('.depart');
+  await page.waitForTimeout(400);
+  await shot(page, '73-phone-off');
+  check('Drive off works by touch', (await yard(page)).screen === 'drive');
+  await page.context().close();
+}
+
+// Crane by controller.
+if (wants('padload')) {
+  const page = await open('?debug', desktop);
+  await hideDebug(page);
+  await page.evaluate(() => {
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
+    const pad = { index: 0, id: 'test', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons };
+    window.__pad = (i, value) => Object.assign(buttons[i], { pressed: value > 0.1, value });
+    window.__stick = (x, y) => { pad.axes[0] = x; pad.axes[1] = y; };
+    navigator.getGamepads = () => [pad];
+  });
+  const press = async (i) => {
+    await page.evaluate((b) => window.__pad(b, 1), i);
+    await page.waitForTimeout(150);
+    await page.evaluate((b) => window.__pad(b, 0), i);
+    await page.waitForTimeout(150);
+  };
+  const steer = async (target) => {
+    const end = Date.now() + 25000;
+    while (Date.now() < end) {
+      const s = await yard(page);
+      const d = target(s);
+      if (Math.hypot(d.x, d.y) < 0.15 && s.swing < 0.25) break;
+      const c = (v) => (Math.abs(v) < 0.07 ? 0 : Math.sign(v) * Math.min(0.28 + Math.abs(v) * 0.3, 1));
+      await page.evaluate(([x, y]) => window.__stick(x, y), [c(d.x), -c(d.y)]);
+      await page.waitForTimeout(40);
+    }
+    await page.evaluate(() => window.__stick(0, 0));
+  };
+  await press(0);
+  const start = await yard(page);
+  check('A opens the yard without firing the crane', start.screen === 'load' && start.held === null);
+  const tyres = start.items[2];
+  await steer((s) => ({ x: tyres.x - s.hook.x, y: 4 - s.hook.y }));
+  await steer((s) => ({ x: tyres.x - s.hook.x, y: tyres.y + 0.5 - s.hook.y }));
+  await press(0);
+  check('A grabs', (await yard(page)).held === 'tyres');
+  await steer((s) => ({ x: 0, y: 4 - s.items[2].y }));
+  await steer((s) => ({ x: -1.2 - s.items[2].x, y: 0 }));
+  await shot(page, '80-pad-hang');
+  await steer((s) => ({ x: 0, y: s.landing ? s.landing.y + 0.04 - s.items[2].y : 0 }));
+  await press(0);
+  await page.waitForTimeout(600);
+  check('controller loads the tyres', (await yard(page)).load.length === 1);
+  await press(2);
+  check('X drives off', (await yard(page)).screen === 'drive');
+  await press(9);
+  await shot(page, '81-pad-pause');
   await page.context().close();
 }
 

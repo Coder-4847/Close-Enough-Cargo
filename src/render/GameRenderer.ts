@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { PICKUP, type Tuning } from '../config/tuning';
 import type { Route } from '../sim/Route';
 import type { LandingEvent, Simulation } from '../sim/Simulation';
-import { CameraRig } from './CameraRig';
+import { CameraRig, LOOK_LIFT } from './CameraRig';
+import { CargoView } from './CargoView';
 import { Dust } from './Dust';
 import { PALETTE } from './palette';
 import { TruckView } from './TruckView';
@@ -19,6 +20,9 @@ export class GameRenderer {
   private readonly sun = new THREE.DirectionalLight('#fff0d2', 3);
   private readonly truck = new TruckView();
   private readonly dust = new Dust();
+  private readonly cargo = new CargoView();
+  private world: WorldView | null = null;
+  private route: Route | null = null;
   /** Share of the view width to slide the truck right, clear of the menu card. */
   menuShift = 0;
   private shift = 0;
@@ -26,7 +30,6 @@ export class GameRenderer {
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    route: Route,
     private readonly tuning: Tuning,
   ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -35,8 +38,7 @@ export class GameRenderer {
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.scene.background = WorldView.sky();
     this.scene.fog = new THREE.Fog(PALETTE.haze, 45, 190);
-    const world = new WorldView(route, Math.min(this.renderer.capabilities.getMaxAnisotropy(), 16));
-    this.scene.add(world.group, this.truck.group, this.dust.points);
+    this.scene.add(this.truck.group, this.dust.points, this.cargo.group);
     this.scene.add(new THREE.HemisphereLight('#dfeaf0', '#a39473', 1.5));
 
     const small = Math.min(window.screen.width, window.screen.height) < 600;
@@ -46,7 +48,7 @@ export class GameRenderer {
     this.sun.shadow.normalBias = 0.03;
     Object.assign(this.sun.shadow.camera, { left: -30, right: 30, top: 26, bottom: -26, near: 1, far: 140 });
     this.scene.add(this.sun, this.sun.target);
-    this.rig = new CameraRig(tuning);
+    this.rig = new CameraRig(tuning, (FOV * Math.PI) / 360);
     this.resize();
   }
 
@@ -61,10 +63,45 @@ export class GameRenderer {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
+    this.rig.aspect = w / h;
+    this.rig.screenHeight = h;
     this.camera.updateProjectionMatrix();
   }
 
+  /** Swaps the scenery if the route changed. */
+  private showRoute(route: Route): void {
+    if (this.route === route) return;
+    if (this.world) {
+      this.scene.remove(this.world.group);
+      this.world.dispose();
+    }
+    this.route = route;
+    this.world = new WorldView(route, Math.min(this.renderer.capabilities.getMaxAnisotropy(), 16));
+    this.scene.add(this.world.group);
+  }
+
+  /** Screen pixels to the flat plane the game is played on. */
+  toWorld(clientX: number, clientY: number): { x: number; y: number } {
+    const ray = new THREE.Vector3((clientX / window.innerWidth) * 2 - 1, 1 - (clientY / window.innerHeight) * 2, 0.5)
+      .unproject(this.camera)
+      .sub(this.camera.position);
+    const k = -this.camera.position.z / ray.z;
+    return { x: this.camera.position.x + ray.x * k, y: this.camera.position.y + ray.y * k };
+  }
+
+  toScreen(x: number, y: number): { x: number; y: number } {
+    const p = new THREE.Vector3(x, y, 0).project(this.camera);
+    return { x: ((p.x + 1) / 2) * window.innerWidth, y: ((1 - p.y) / 2) * window.innerHeight };
+  }
+
+  /** A puff where cargo was hurt or hit the road. */
+  bump(x: number, y: number, power: number): void {
+    this.dust.burst(x, y, Math.min(power, 1) * 0.5);
+  }
+
   restart(sim: Simulation): void {
+    this.showRoute(sim.route);
+    this.cargo.reset(sim.cargo);
     this.rig.snap(sim);
     this.dust.clear();
   }
@@ -82,6 +119,7 @@ export class GameRenderer {
   /** Per physics step, so the amount of dust doesn't depend on frame rate. */
   step(sim: Simulation): void {
     this.rig.step(sim);
+    if (sim.phase === 'loading') return;
     for (const axle of sim.truck.axles) {
       const slip = Math.abs(axle.slip);
       if (!axle.grounded || slip < 1.5 || Math.random() > Math.min(slip / 25, 0.35)) continue;
@@ -93,14 +131,18 @@ export class GameRenderer {
 
   render(sim: Simulation, alpha: number, dt: number): void {
     this.truck.update(sim.truck, alpha);
+    const crane = sim.phase === 'loading' ? sim.crane : null;
+    this.world?.yard?.update(crane, alpha);
+    this.cargo.update(dt, alpha, crane?.candidate ?? null);
+    this.cargo.showLanding(crane?.held ?? null, crane?.landing ?? null, alpha);
     const view = this.rig.view(alpha);
     // Narrow screens pull back so the same stretch of road stays visible.
-    const fit = Math.max(1, 1.55 / this.camera.aspect);
+    const fit = sim.phase === 'loading' ? 1 : Math.max(1, 1.55 / this.camera.aspect);
     const distance = view.distance * fit;
     const width = 2 * distance * Math.tan((FOV * Math.PI) / 360) * this.camera.aspect;
     this.shift += (this.menuShift - this.shift) * (1 - Math.exp(-6 * dt));
     const lookX = view.x - this.shift * width;
-    const lookY = view.y + 2.3 + view.dip;
+    const lookY = view.y + LOOK_LIFT + view.dip;
     this.camera.position.set(lookX, lookY + this.tuning.camera.height, distance);
     this.camera.lookAt(lookX, lookY, 0);
     this.placeSun(view.x, view.y);

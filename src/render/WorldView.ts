@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { Route } from '../sim/Route';
 import { PALETTE } from './palette';
+import { canvasTexture } from './textures';
+import { YardView } from './YardView';
 
 const ROAD_NEAR = 1.9;
 const ROAD_FAR = -2.3;
@@ -12,20 +14,10 @@ function hash(n: number): number {
   return s - Math.floor(s);
 }
 
-function canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (ctx) draw(ctx);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
 /** Everything that doesn't move: ground, road, signs, trees and distant hills. */
 export class WorldView {
   readonly group = new THREE.Group();
+  readonly yard: YardView | null;
   private readonly far: number[];
 
   constructor(
@@ -37,6 +29,20 @@ export class WorldView {
     this.buildSigns();
     this.buildTrees();
     this.buildHills();
+    this.yard = route.delivery ? new YardView(route, route.delivery) : null;
+    if (this.yard) this.group.add(this.yard.group);
+  }
+
+  dispose(): void {
+    this.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.dispose();
+      for (const m of [o.material].flat() as THREE.MeshStandardMaterial[]) {
+        m.map?.dispose();
+        m.dispose();
+      }
+      if (o instanceof THREE.InstancedMesh) o.dispose();
+    });
   }
 
   static sky(): THREE.Texture {
@@ -199,9 +205,15 @@ export class WorldView {
 
   private buildSigns(): void {
     const { route } = this;
-    for (let m = 50; m < route.finishX - 10; m += 50) this.sign(`${m} m`, m, 1.3, 0.6, 0.9, false);
+    for (let m = 50; m < route.finishX - 14; m += 50) this.sign(`${m} m`, m, 1.3, 0.6, 0.9, false);
     for (const f of route.features) this.sign(f.name, f.x + 3, 3.6, 0.95, 1.7, true);
 
+    if (!route.delivery) this.buildFinish();
+    this.buildBarriers();
+  }
+
+  private buildFinish(): void {
+    const { route } = this;
     // Finish gate, with one leg on each side of the road.
     const y = route.heightAt(route.finishX);
     const postMaterial = new THREE.MeshStandardMaterial({ color: PALETTE.cream, roughness: 0.7 });
@@ -228,6 +240,10 @@ export class WorldView {
     this.group.add(beam);
     this.sign('Finish', route.finishX - 4, 3.6, 0.95, 1.7, true);
 
+  }
+
+  private buildBarriers(): void {
+    const { route } = this;
     // Striped barriers where the invisible walls stand.
     for (const x of [route.startX + 7.7, route.endX - 7.7]) {
       const stripes = canvasTexture(256, 64, (g) => {
@@ -260,6 +276,10 @@ export class WorldView {
       const x = route.startX + hash(n) * (route.endX - route.startX);
       const depth = hash(n + 500);
       const z = -8 - depth * 46;
+      // Keep the buildings clear.
+      const { delivery } = route;
+      const near = (a: number, b: number): boolean => x > a - 3 && x < b + 3 && z > -14;
+      if (delivery && (near(delivery.yard.from, delivery.yard.to) || near(delivery.bay.from, delivery.bay.to))) continue;
       const i = Math.min(Math.round((x - route.startX) / route.spacing), route.heights.length - 1);
       // Sink the base a little, so slopes never leave a trunk floating.
       const y = this.landHeight(i, z < -26 ? 0.95 : 0.35 + ((-10 - z) / 16) * 0.45) + (z < -26 ? 0.2 : 0);

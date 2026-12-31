@@ -49,9 +49,13 @@ export const TUNING_DEFS = {
   chassis: {
     mass: d(1150, 500, 3000, 10),
     inertia: d(2300, 800, 8000, 50),
-    comX: d(0.08, -1, 1, 0.01),
+    comX: d(-0.06, -1, 1, 0.01),
     comY: d(0.02, -0.4, 0.8, 0.01),
     drag: d(1.5, 0, 6, 0.05),
+    /** Exaggerates how a tail-heavy load lifts the nose under power, in N·m per unit of front share. */
+    wheelie: d(60000, 0, 200000, 1000),
+    /** Front weight share below which that starts. */
+    wheelieBelow: d(0.31, 0, 0.5, 0.01),
   },
   wheels: {
     mass: d(42, 15, 120, 1),
@@ -60,12 +64,27 @@ export const TUNING_DEFS = {
   air: {
     tiltAccel: d(6.5, 0, 20, 0.1),
     /** Spin from the wheels in the air: gas lifts the nose, brake drops it. */
-    pedalPitch: d(0.9, 0, 5, 0.05),
+    pedalPitch: d(1.3, 0, 5, 0.05),
     maxSpin: d(3.4, 0.5, 8, 0.1),
     /** Gentle spin damping when nobody is steering in the air. */
     settle: d(0.15, 0, 5, 0.05),
     /** Tilt authority while exactly one axle touches the ground. */
     oneWheelFactor: d(0.35, 0, 1, 0.05),
+  },
+  crane: {
+    trolleySpeed: d(7.5, 1, 15, 0.25),
+    trolleyAccel: d(14, 2, 60, 1),
+    hoistSpeed: d(5.5, 1, 12, 0.25),
+    /** Lowering speed for the last half metre above the landing spot. */
+    softLanding: d(1.1, 0.2, 5, 0.1),
+    /** How strongly a held item is slowed when it swings. 0 swings forever. */
+    swingDamping: d(2.7, 0, 8, 0.1),
+    grabRange: d(0.6, 0.1, 2, 0.05),
+  },
+  cargo: {
+    /** Multiplies damage from every hit. */
+    damageScale: d(1, 0, 4, 0.05),
+    gripScale: d(1, 0.2, 2, 0.05),
   },
   camera: {
     distance: d(25, 12, 60, 0.5),
@@ -94,7 +113,7 @@ export function createTuning(): Tuning {
 /** Fixed shape of the pickup, in chassis space. Shared by the colliders and the 3D model. */
 export const PICKUP = {
   wheelRadius: 0.42,
-  rearAxleX: -1.5,
+  rearAxleX: -1.2,
   frontAxleX: 1.5,
   /** Wheel height with the spring fully extended. */
   droopY: -0.64,
