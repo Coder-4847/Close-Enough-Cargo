@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 7 (Planes). Waiting for the owner to say "next" before starting Phase 8.
+**Current phase:** 8 (Strange cargo and a living company). Waiting for the owner to say "next" before starting Phase 9.
 
 ## Decisions
 - Layers: `sim` and `physics` never import rendering, UI or the DOM. `render` reads the simulation and never writes to it.
@@ -22,6 +22,15 @@
 - `chassis.wheelie` is a deliberate cheat: true physics alone never lifted the nose with a tail-heavy load.
 - Stars are pay targets, worked out per contract from what a sensible load is worth.
 - Save version 2 adds `deliveries`. Version 1 saves migrate.
+
+## How odd cargo and the company office work (Phase 8)
+- `sim/Oddities.ts` runs every reaction. An item has a `mood` (the label above it, with a meter) before anything happens, and each event also writes a `story` line for the payslip. Nothing may cost money without both.
+- It only starts at departure. Listen with `sim.onOdd`, which can be set at any time.
+- Uses on purpose: an awake bear holds its neighbour down, popped popcorn is worth more, balloons take weight off an overload, a sofa sends the cat to sleep, a magnet keeps metal on board and collects scrap when passing slowly.
+- Twists (`modifier` on a contract) come from the board from level 2. `render/Murk.ts` draws fog and night as a veil, so no lights are added and no shaders recompile.
+- The daily job depends on the local date, level and fleet. It is named after its odd guest and pays its bonus once a day.
+- `company/crew.ts` pays drivers by wall clock, 8 hours at most, and ignores a clock that goes backwards. `company/style.ts` holds paint and roof ornaments, `company/awards.ts` the 22 awards.
+- Save version 8 adds `crew`, `paidAt`, `awards`, `paint`, `trinket`, `wardrobe`, `daily` and `dailies`. Older saves get empty values.
 
 ## How flying works (Phase 7)
 - `sim/Plane.ts` holds lift, drag, stall, balance, wheels, damage and ice. `sim/lift.ts` is the lift curve, shared with the workshop's numbers. `tailHeavy` comes from where the cargo really is at that moment.
@@ -84,6 +93,11 @@
 - `?quality=ultra` forces a preset for one visit. `?fast` draws small and only every tenth frame, for the automated playtest.
 - Run playtest scenarios at most two at a time here. More, and they starve each other and fail.
 
+## Tuning notes (Phase 8)
+- All reaction numbers are in `ODD` in `src/config/cargo.ts`. Every reaction gives at least about 1.5 s of notice.
+- Drivers: $12 to $450 an hour each, $898 for all six. One good late delivery pays more than a full 8 hours of most of them. Judge again in Phase 10.
+- The cat will not walk while the truck shakes, so driving fast over rough ground keeps it still, at the usual cost.
+
 ## Tuning notes (Phase 7)
 - Planes cost $22,000 (prop, level 7 at 60 stars) and $48,000 (heavy, level 8 at 80 stars). Flights pay about $2,000 to $7,500. Judge pacing in Phase 10.
 - Take-off needs 45 to 90 m with a sensible load. Six simulated beginner styles all got airborne first try.
@@ -118,7 +132,7 @@
 - Proving Ground times: about 55 s careful, 44 s normal, 36 s fast with air control. Holding the gas flips the truck.
 
 ## Known issues
-- Tags can't be pushed from the cloud session (HTTP 403). `phase-1` belongs on `187eeed`. `phase-2` belongs on the deployed Phase 2 commit, `8335dc1`. `phase-3` belongs on `f697398`. `phase-4` belongs on `d9bc37f`. `phase-5` belongs on `beed0e4`. `phase-6` belongs on `cfb6d87`.
+- Tags can't be pushed from the cloud session (HTTP 403). `phase-1` belongs on `187eeed`. `phase-2` belongs on the deployed Phase 2 commit, `8335dc1`. `phase-3` belongs on `f697398`. `phase-4` belongs on `d9bc37f`. `phase-5` belongs on `beed0e4`. `phase-6` belongs on `cfb6d87`. `phase-7` belongs on `9350cba`.
 - The horn from the controls table isn't built yet. It needs a phase: suggest Phase 9 with the other sounds.
 - Real frame rates are unmeasured: the cloud machine has no graphics card.
 - No gameplay bugs confirmed. Real phones, real controllers, rumble, Firefox and Safari are untested.

@@ -98,11 +98,13 @@ describe('the daily job', () => {
     const a = dailyJob('2026-03-04', 5, ['pickup', 'flatbed'])!;
     expect(a).toEqual(dailyJob('2026-03-04', 5, ['pickup', 'flatbed']));
     const days = Array.from({ length: 28 }, (_, i) => dailyJob(`2026-02-${String(i + 1).padStart(2, '0')}`, 5, ['pickup', 'flatbed'])!);
-    expect(new Set(days.map((d) => `${d.title}${d.modifier}`)).size).toBeGreaterThan(14);
+    expect(new Set(days.map((d) => `${d.title}${d.route}${d.modifier}`)).size).toBeGreaterThan(14);
     for (const d of days) {
       expect(d.modifier).toBeDefined();
       expect(['pickup', 'flatbed']).toContain(vehicleFor(d));
-      const base = CONTRACTS.find((c) => c.title === d.title)!;
+      const base = CONTRACTS.find((c) => c.route === d.route && c.clause === d.clause)!;
+      // Named after its guest, so it never looks like a ticket already on the board.
+      expect(CONTRACTS.map((c) => c.title)).not.toContain(d.title);
       expect(d.rate).toBeCloseTo(base.rate * DAILY_RATE);
     }
   });
