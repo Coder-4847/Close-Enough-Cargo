@@ -718,7 +718,7 @@ const haul = [
   { name: 'flatbed', stars: 9, money: 2600, owned: ['pickup'], kind: 'log', at: [2.4, 2.4], road: 'timber-line', top: 11, shots: [[120, 'mud'], [320, 'bog'], [500, 'nearly']] },
   { name: 'lorry', id: 'artic', stars: 30, money: 9100, owned: ['pickup', 'flatbed'], kind: 'container', at: [2, 5.4], road: 'rattle-pass', top: 9, shots: [[170, 'rocks'], [300, 'middle'], [440, 'nearly']] },
   { name: 'coaster', price: 5000, stars: 18, money: 5400, owned: ['pickup', 'flatbed'], kind: 'barrel', at: [2.6, 4], job: 'beach-bar', road: 'lagoon-run', top: 8, shots: [[60, 'swell'], [185, 'big'], [330, 'nearly']] },
-  { name: 'barge', price: 14000, stars: 60, money: 14100, owned: ['pickup', 'flatbed', 'artic', 'coaster'], kind: 'container', at: [0.9, 4.3], job: 'boxes-again', road: null, top: 7, shots: [[90, 'early'], [220, 'middle'], [380, 'nearly']] },
+  { name: 'barge', price: 14000, stars: 60, money: 14100, owned: ['pickup', 'flatbed', 'artic', 'coaster'], kind: 'container', at: [5.2, 8.6], job: 'boxes-again', road: null, top: 7, shots: [[90, 'early'], [220, 'middle'], [380, 'nearly']] },
   { name: 'prop', price: 22000, stars: 200, money: 22100, owned: ['pickup', 'flatbed', 'artic', 'coaster', 'barge'], kind: 'piano', spots: [-2.4, 0.4], job: 'hilltop', road: 'cumulus-hop', shots: [[150, 'off'], [500, 'cruise'], [1100, 'approach'], [1265, 'down']] },
   { name: 'heavy', price: 48000, stars: 400, money: 48100, owned: ['pickup', 'flatbed', 'artic', 'coaster', 'barge', 'prop'], kind: 'car', spots: [-4.6, -0.3], job: 'motors', road: 'jetstream', shots: [[200, 'off'], [900, 'traffic'], [2000, 'approach'], [2150, 'down']] },
 ];
