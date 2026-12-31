@@ -13,6 +13,9 @@ export const ENGINE_OUT = 22;
 export const DOOR_OFF = 48;
 
 /** A truck with wings. The wheels, springs and cargo work exactly as they do on the road. */
+/** The hold's floor is all rollers. */
+const FLOOR = 0.12;
+
 export class Plane extends Truck {
   readonly wing: WingSpec;
   /** The throttle lever: it stays where you leave it. */
@@ -53,9 +56,9 @@ export class Plane extends Truck {
     this.chassis.body.setSleepingAllowed(false);
   }
 
-  /** The hold's floor is polished by years of cargo, and the nets are old. Gentle flying keeps a load where it was put. */
+  /** The nets stretch, so a load sways when the plane tilts, and comes back when it levels out. */
   protected override solid(on: TrackedBody, shape: Polygon | Box): void {
-    on.body.createFixture({ shape, friction: 0.3, restitution: 0.05, density: 1, filterCategoryBits: LAYER.vehicle, filterMaskBits: 0xffff });
+    on.body.createFixture({ shape, friction: FLOOR, restitution: 0.05, density: 1, filterCategoryBits: LAYER.vehicle, filterMaskBits: 0xffff });
   }
 
   private panel(shape: Polygon | Box): Fixture {

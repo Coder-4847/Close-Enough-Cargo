@@ -151,6 +151,8 @@ export const TUNING_DEFS = {
     strapPull: d(0, 0, 60, 1),
     /** Metres an item can shift before its strap snaps. */
     strapGive: d(0.45, 0.1, 2, 0.05),
+    /** Metres of stretch before a strap pulls its hardest. Webbing is stiff, cargo nets are not. */
+    strapSlack: d(0.11, 0.05, 1.5, 0.01),
   },
   camera: {
     distance: d(25, 12, 60, 0.5),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newCompany } from '../src/company/company';
+import { NO_UPGRADES } from '../src/company/upgrades';
 import { loadSave, newSave, parseSave, SAVE_VERSION, writeSave } from '../src/save/save';
 import { formatTime } from '../src/ui/Ui';
 
@@ -81,6 +82,17 @@ describe('save', () => {
     const bad = parseSave('{"version":4,"company":{"name":"   ","money":-5,"stars":"x","reputation":900,"upgrades":{"engine":99,"brakes":2}}}')!.company;
     expect(bad).toMatchObject({ name: 'Close Enough Cargo', money: 0, stars: 0, reputation: 100 });
     expect(bad.fleet.pickup).toMatchObject({ engine: 5, brakes: 2, straps: 0 });
+  });
+
+  it('brings a save from before the planes along', () => {
+    const old = { ...newSave(), version: 6 };
+    Object.assign(old.company, { name: 'Bump & Sons', named: true, money: 900, stars: 61, trips: 40, vehicle: 'coaster' });
+    old.company.fleet = { pickup: { ...NO_UPGRADES, engine: 3 }, coaster: { ...NO_UPGRADES } };
+    const save = parseSave(JSON.stringify(old))!;
+    expect(save.version).toBe(SAVE_VERSION);
+    expect(save.company).toMatchObject({ name: 'Bump & Sons', money: 900, stars: 61, vehicle: 'coaster' });
+    expect(save.company.fleet.pickup?.engine).toBe(3);
+    expect(save.company.fleet.prop).toBeUndefined();
   });
 
   it('works when storage is blocked', () => {

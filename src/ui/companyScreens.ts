@@ -344,12 +344,12 @@ const PLACE: Record<RouteId, { readonly path: string; readonly x: number; readon
     art: '<path d="M562 240h36a8 8 0 1 0-8-8M562 250h50a8 8 0 1 1-8 8M562 260h24"/>',
   },
   'saddle-pass': {
-    path: 'M84 318 C120 200 200 170 290 214', x: 290, y: 214,
-    art: '<path d="M316 210l20-30 12 16c5 4 9 4 13 0l10-14 18 28M330 190l6 4 6-4"/>',
+    path: 'M84 318 C110 200 180 156 262 196', x: 262, y: 196,
+    art: '<path transform="translate(-28 -18)" d="M316 210l20-30 12 16c5 4 9 4 13 0l10-14 18 28M330 190l6 4 6-4"/>',
   },
   'icebox-col': {
-    path: 'M84 318 C190 400 330 340 402 258', x: 402, y: 258,
-    art: '<path d="M428 226h30v32h-30zM428 238h30M434 230v5M434 243v8M446 243v9M452 243v5"/>',
+    path: 'M84 318 C190 400 360 350 440 262', x: 440, y: 262,
+    art: '<path transform="translate(38 4)" d="M428 226h30v32h-30zM428 238h30M434 230v5M434 243v8M446 243v9M452 243v5"/>',
   },
   thunderhead: {
     path: 'M84 318 C130 60 400 40 540 122', x: 540, y: 122,

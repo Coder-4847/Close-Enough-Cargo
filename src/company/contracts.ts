@@ -313,8 +313,8 @@ export function offers(level: number, trips: number, owned: readonly VehicleId[]
     return [...board, ...pick(spare, 3 - board.length, trips * 2)];
   }
   if (rest.length === 0) return pick(fresh, 3, trips);
-  // Two at your level and one easy earner.
-  return [...pick(rest, 1, trips), ...pick(fresh, 2, trips * 2)];
+  // Two at your level and one easy earner. A pickup among airliners has only old roads left.
+  return [...pick(rest, Math.max(3 - fresh.length, 1), trips), ...pick(fresh, 2, trips * 2)];
 }
 
 /** What the next level brings, for the base screen. */

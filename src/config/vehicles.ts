@@ -249,7 +249,7 @@ export const VEHICLES: Record<VehicleId, VehicleSpec> = {
       Object.assign(t.suspension, { stiffness: 92000, damping: 9500, travel: 0.42, bumpStiffness: 420000, bumpDamping: 12000 });
       Object.assign(t.chassis, { mass: 2300, inertia: 25000, comX: -0.75, comY: 0.45, drag: 0 });
       Object.assign(t.wheels, { mass: 60, grip: 1.1 });
-      Object.assign(t.cargo, { rated: 1400, strapPull: 5 });
+      Object.assign(t.cargo, { rated: 1400, strapPull: 8, strapGive: 1.6, strapSlack: 1.3 });
       Object.assign(t.crane, { trolleySpeed: 9 });
       Object.assign(t.camera, { distance: 48, speedZoom: 0.12, airZoom: 16, lookAhead: 0.62, lookAheadMax: 13, followY: 3.2, height: 4.2 });
     },
@@ -283,7 +283,7 @@ export const VEHICLES: Record<VehicleId, VehicleSpec> = {
       Object.assign(t.chassis, { mass: 9000, inertia: 330000, comX: -2.1, comY: 0.8, drag: 0 });
       Object.assign(t.wheels, { mass: 180, grip: 1.1 });
       Object.assign(t.plane, { lift: 440, thrust: 68000, steady: 5.5, damping: 4.2, climb: 0.32, dive: 0.26, cushion: 8, balance: 0.75 });
-      Object.assign(t.cargo, { rated: 5600, strapPull: 5 });
+      Object.assign(t.cargo, { rated: 5600, strapPull: 8, strapGive: 1.6, strapSlack: 1.3 });
       Object.assign(t.crane, { trolleySpeed: 11 });
       Object.assign(t.camera, { distance: 68, speedZoom: 0.1, airZoom: 12, lookAhead: 0.62, lookAheadMax: 14, followY: 2.8, height: 4.6 });
     },

@@ -497,9 +497,11 @@ function start(): void {
   });
   input.onDevice = (d) => {
     renderer.followHook = d !== 'keyboard';
+    renderer.thumbs = d === 'touch' ? 0.4 : 0;
     ui.device(d);
   };
   renderer.followHook = input.device !== 'keyboard';
+  renderer.thumbs = input.device === 'touch' ? 0.4 : 0;
   input.onMenu = (c) => {
     const playing = screen === 'drive' || screen === 'load';
     if (c === 'depart') depart();

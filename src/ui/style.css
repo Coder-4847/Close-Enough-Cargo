@@ -414,7 +414,7 @@ body[data-device='touch'] .gauge { display: none; }
 
 /* The smallest phones */
 @media (max-height: 460px) and (max-width: 760px) {
-  body[data-craft='plane'] .cargo span:has([data-id='items']) { display: none; }
+  body[data-craft='plane'] .cargo span:is(:has(> [data-id='items']), :has(> [data-id='pay'])) { display: none; }
   .ledger .label, body:not([data-screen='base']) .ledger > :first-child { display: none; }
   .ledger > span { padding: 0 12px; }
   .ledger .value, .ledger .cash .value { font-size: 18px; min-width: 0; }
@@ -447,7 +447,8 @@ body[data-device='touch'] .gauge { display: none; }
   .cargo > span:not(:first-child, .water) .label, .route .label { display: none; }
   .route { width: auto; }
   .route .track { flex: none; width: 56px; }
-  .ticket { padding: 0 10px; }
+  .ticket:not(.speed) { padding: 0 10px; }
+  .speed { padding: 11px 10px 0; }
   .scale.level { width: 46vw; }
   .scale.level .balance [data-id='balance'] { min-width: 100px; }
 }

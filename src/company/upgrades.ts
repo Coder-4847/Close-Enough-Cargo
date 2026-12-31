@@ -190,7 +190,11 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
     plane: {
       name: 'Cargo nets', about: 'Holds the load where you left it, even nose down. Pull hard enough and they snap.',
       parts: ['Newer nets', 'Webbing', 'Ratchet straps', 'Double ratchets', 'Freight chains'],
-      apply: (t, n) => UPGRADES.straps.apply(t, n),
+      apply: (t, n) => {
+        t.cargo.strapPull += [0, 1.5, 3.5, 6, 9, 13][n] ?? 0;
+        // Newer ones stretch less, so the load moves about less.
+        t.cargo.strapSlack *= 0.76 ** n;
+      },
     },
   },
 };
@@ -358,13 +362,14 @@ function planeStats(id: UpgradeId, t: Tuning, v: VehicleId): readonly Stat[] {
   switch (id) {
     case 'engine': {
       const off = slowest(t, m) * 1.15;
+      // Nobody shoves the lever open in no time, or leaves the ground at the first possible moment.
       let run = 0;
       for (let s = 0; s < off; s += 0.1) run += (s * 0.1 * m) / Math.max(Math.min(t.plane.thrust, (t.engine.powerKw * 1000) / Math.max(s, 1)) - t.plane.lift * t.plane.drag * s * s, 1);
       const cruise = off * 1.5;
       const need = (m * gravity) / (t.plane.lift * cruise * cruise);
       const spare = Math.min(t.plane.thrust * cruise, t.engine.powerKw * 1000) - t.plane.lift * cruise ** 3 * (t.plane.drag + 0.05 * need * need);
       return [
-        { name: 'Take-off run, loaded', value: run, unit: 'm', digits: 0, less: true },
+        { name: 'Take-off run', value: run * 2.1, unit: 'm', digits: 0, less: true },
         { name: 'Climb', value: spare / (m * gravity), unit: 'm/s', digits: 1 },
         { name: 'Power', value: t.engine.powerKw, unit: 'kW', digits: 0 },
       ];

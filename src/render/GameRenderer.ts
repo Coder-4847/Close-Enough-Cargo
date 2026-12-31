@@ -209,6 +209,11 @@ export class GameRenderer {
     this.rig.followHook = on;
   }
 
+  /** Share of each half of the screen that thumbs cover. */
+  set thumbs(share: number) {
+    this.rig.thumbs = share;
+  }
+
   /** Screen pixels to the flat plane the game is played on. */
   toWorld(clientX: number, clientY: number): { x: number; y: number } {
     const ray = new THREE.Vector3((clientX / window.innerWidth) * 2 - 1, 1 - (clientY / window.innerHeight) * 2, 0.5)

@@ -333,8 +333,8 @@ export class Simulation {
     }
     // Past the line the truck parks itself.
     truck.drive(this.finished ? { ...NO_INPUT, brake: truck.forwardSpeed > 0.6 && !this.boat ? 0.7 : 0 } : input, this.cargo.length ? this.frontShare : 1, this.slopeAt(truck.chassis.body.getPosition().x, 3));
-    const { strapPull, strapGive } = this.tuning.cargo;
-    for (const item of this.cargo) if (item.holdDown(truck, strapPull, strapGive)) this.onSnap?.(item);
+    const { strapPull, strapGive, strapSlack } = this.tuning.cargo;
+    for (const item of this.cargo) if (item.holdDown(truck, strapPull, strapGive, strapSlack)) this.onSnap?.(item);
     this.hazards.drag();
     const before = truck.chassis.body.getLinearVelocity().clone();
     this.physics.step();

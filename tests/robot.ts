@@ -46,6 +46,10 @@ export function driveTrip(sim: Simulation, cruise: number, foot = 1, limit = 150
   let maxPitch = 0;
   const bay = sim.route.delivery!.bay;
   let n = 0;
+  if (sim.plane) {
+    for (; n < limit * STEP_HZ && !sim.finished && !sim.plane.wrecked; n++) sim.step(autopilot(sim));
+    return { maxPitch: 0, seconds: n / STEP_HZ };
+  }
   for (; n < limit * STEP_HZ && !sim.finished && sim.flippedFor < 1.5; n++) {
     const x = sim.truck.chassis.body.getPosition().x;
     const left = (bay.from + bay.to) / 2 - (sim.truck.reach.back + sim.truck.reach.front) / 2 - x;

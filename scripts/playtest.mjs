@@ -1,5 +1,5 @@
 // Plays the built game in a real browser: node scripts/playtest.mjs [url] [outDir] [scenario,...]
-// Scenarios: keyboard, route, phone, controller, debug, delivery, company, phoneload, padload, graphics, flatbed, lorry, phonelorry, coaster, barge, phoneboat, padboat. Run them as separate processes to save time.
+// Scenarios: keyboard, route, phone, controller, debug, delivery, company, phoneload, padload, graphics, flatbed, lorry, phonelorry, coaster, barge, phoneboat, padboat, prop, heavy, phoneplane, padplane. Run them as separate processes to save time.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -281,15 +281,28 @@ const mouseCrane = (page) => {
     await click();
     await until(page, (q) => q.held === item.kind);
     // From here the pointer moves the item relative to where it was grabbed.
-    let y = top + 3;
+    // Over a plane's tail, not through it.
+    const high = await page.evaluate(() => (window.__game.sim.plane ? window.__game.sim.crane.rail.y - 1.6 : 0));
+    const y = Math.max(top + 3, high);
     await point(item.x, y, 4);
-    await until(page, (q) => q.items[index].y > item.y + 2.4);
+    await until(page, (q) => q.items[index].y > item.y + Math.min(2.4, y - top - 0.6));
     await point(x, y, 10);
     await until(page, (q) => Math.abs(q.items[index].x - x) < 0.1 && q.swing < 0.15);
     if (name) await shot(page, `${name}-hang`);
     const s = await yard(page);
     await point(x, y - (s.items[index].y - s.landing.y + 0.05), 6);
-    await until(page, (q) => q.items[index].y - (q.landing?.y ?? q.items[index].y) < 0.12);
+    const low = (q) => q.items[index].y - (q.landing?.y ?? q.items[index].y) < 0.12;
+    // The view may still have been catching up: if it stopped short, aim again.
+    for (let n = 0; n < 4; n++) {
+      await settled(page);
+      const q = await yard(page);
+      if (low(q)) break;
+      const at = await page.evaluate(() => window.__game.sim.crane.target.y - window.__game.sim.crane.aimOffset.y);
+      const aim = at - (q.items[index].y - q.landing.y + 0.05);
+      await point(x, aim, 3);
+      await page.waitForTimeout(400);
+    }
+    await until(page, low);
     await page.waitForTimeout(250);
     await click();
     await until(page, (q) => q.held === null);
@@ -406,7 +419,7 @@ if (wants('company')) {
         await press('[data-arg=artic]');
         await look('workshop');
         check('a lorry waits for its level', await page.evaluate(() => window.__game.sim.vehicle === 'artic' && !document.querySelector('.part [data-do=buyVehicle]:not([aria-disabled=true]):not([disabled])')));
-        for (const boat of ['coaster', 'barge']) {
+        for (const boat of ['coaster', 'barge', 'prop', 'heavy']) {
           await press(`[data-arg=${boat}]`);
           await look('workshop');
           await shot(page, `75-${name.replace(' ', '-')}-shop-${boat}`);
@@ -615,7 +628,7 @@ if (wants('padload')) {
 
 // The two trucks, from a save that can afford them: buy one, take its job, load it, drive it there.
 const fleetSave = (stars, money, owned) => ({
-  version: 6, settings: { sound: false, quality: 'low' }, bestTimes: {}, deliveries: {},
+  version: 7, settings: { sound: false, quality: 'low' }, bestTimes: {}, deliveries: {},
   company: { name: 'Bump & Sons', named: true, money, stars, reputation: 60, trips: 0, vehicle: 'pickup', fleet: Object.fromEntries(owned.map((v) => [v, { engine: 0, suspension: 0, grip: 0, brakes: 0, capacity: 0, straps: 0 }])) },
 });
 const openWith = async (save, options) => {
@@ -626,11 +639,58 @@ const openWith = async (save, options) => {
   await hideDebug(page);
   return page;
 };
+/**
+ * Flies with real input. A pilot in the page says what it would like; `act` turns that into keys,
+ * fingers or a stick, about thirty times a second, as a person would.
+ */
+const flyBy = async (page, act, shots, ends = ['delivered']) => {
+  const seen = { warned: Infinity, spread: 0 };
+  const end = Date.now() + 230000;
+  while (Date.now() < end) {
+    const s = await page.evaluate(() => {
+      const { sim, screen, autopilot } = window.__game;
+      const p = sim.plane;
+      const { x } = p.chassis.body.getPosition();
+      const want = autopilot(sim);
+      const coming = (sim.skies?.traffic ?? []).filter((t) => t.state === 'coming').length;
+      return { screen, x, want, lever: p.lever, v: p.forwardSpeed, coming, marker: document.body.innerText.length > 0, wrecked: p.wrecked, alt: p.altitude };
+    });
+    if (ends.includes(s.screen) || s.wrecked) break;
+    await act(s);
+    if (shots.length && s.x > shots[0][0]) await shot(page, shots.shift()[1]);
+    await page.waitForTimeout(20);
+  }
+  await act({ want: { tilt: 0, lever: 0, gas: 0, brake: 0 }, lever: 0, v: 0, done: true });
+  return seen;
+};
+/** Keys are all or nothing, so tap them for as much of the time as the pilot wants. */
+const flyKeys = (page) => {
+  const held = {};
+  let owed = 0;
+  const set = async (key, on) => {
+    if (!!held[key] === on) return;
+    held[key] = on;
+    await (on ? page.keyboard.down(key) : page.keyboard.up(key));
+  };
+  return async (s) => {
+    const { tilt, gas, brake } = s.want;
+    owed = Math.max(-1.2, Math.min(1.2, owed + tilt));
+    const push = s.done ? 0 : owed > 0.5 ? 1 : owed < -0.5 ? -1 : 0;
+    owed -= push;
+    const lever = gas > 0 ? 1 : brake > 0 ? -1 : (s.want.lever ?? 0);
+    await set('w', push > 0);
+    await set('s', push < 0);
+    await set('d', !s.done && lever > s.lever + 0.08);
+    await set('a', !s.done && lever < s.lever - 0.08);
+  };
+};
 const haul = [
   { name: 'flatbed', stars: 9, money: 2600, owned: ['pickup'], kind: 'log', at: [2.4, 2.4], road: 'timber-line', top: 11, shots: [[120, 'mud'], [320, 'bog'], [500, 'nearly']] },
   { name: 'lorry', id: 'artic', stars: 30, money: 9100, owned: ['pickup', 'flatbed'], kind: 'container', at: [2, 5.4], road: 'rattle-pass', top: 9, shots: [[170, 'rocks'], [300, 'middle'], [440, 'nearly']] },
   { name: 'coaster', price: 5000, stars: 18, money: 5400, owned: ['pickup', 'flatbed'], kind: 'barrel', at: [2.6, 4], job: 'beach-bar', road: 'lagoon-run', top: 8, shots: [[60, 'swell'], [185, 'big'], [330, 'nearly']] },
   { name: 'barge', price: 14000, stars: 60, money: 14100, owned: ['pickup', 'flatbed', 'artic', 'coaster'], kind: 'container', at: [2.6, 6], job: 'boxes-again', road: null, top: 7, shots: [[90, 'early'], [220, 'middle'], [380, 'nearly']] },
+  { name: 'prop', price: 22000, stars: 200, money: 22100, owned: ['pickup', 'flatbed', 'artic', 'coaster', 'barge'], kind: 'piano', spots: [-2.4, 0.4], job: 'hilltop', road: 'cumulus-hop', shots: [[150, 'off'], [500, 'cruise'], [1100, 'approach'], [1265, 'down']] },
+  { name: 'heavy', price: 48000, stars: 400, money: 48100, owned: ['pickup', 'flatbed', 'artic', 'coaster', 'barge', 'prop'], kind: 'car', spots: [-4.6, -0.3], job: 'motors', road: 'jetstream', shots: [[200, 'off'], [900, 'traffic'], [2000, 'approach'], [2150, 'down']] },
 ];
 for (const h of haul) {
   if (!wants(h.name)) continue;
@@ -659,18 +719,21 @@ for (const h of haul) {
   await shot(page, `101-${h.name}-yard`);
   const put = mouseCrane(page);
   const { from, to: front } = await page.evaluate(() => window.__game.sim.truck.spec.bed);
-  for (const [n, x] of h.at.entries()) {
+  const spots = h.spots ?? h.at.map((x) => front - x);
+  for (const [n, x] of spots.entries()) {
     // Whatever lies on top, nearest the truck.
     const { items } = await yard(page);
     const next = items.map((it, i) => ({ ...it, i })).filter((it) => it.kind === h.kind && it.x < Math.min(-4.5, from)).sort((a, b) => b.y - a.y || b.x - a.x)[0];
-    await put(next.i, front - x, n ? undefined : `102-${h.name}`);
+    await put(next.i, x, n ? undefined : `102-${h.name}`);
   }
   const s = await yard(page);
   check(`mouse loads the ${h.name}`, s.load.length === 2, s.load.join(', '));
   await shot(page, `103-${h.name}-loaded`);
   await page.keyboard.press('Enter');
   await page.waitForTimeout(300);
-  await driveKeys(page, ...keys(page), h.shots.map(([x, n]) => [x, `104-${h.name}-${n}`]), h.top);
+  const shots = h.shots.map(([x, n]) => [x, `104-${h.name}-${n}`]);
+  if (h.spots) await flyBy(page, flyKeys(page), shots);
+  else await driveKeys(page, ...keys(page), shots, h.top);
   await page.waitForTimeout(1900);
   await shot(page, `105-${h.name}-paid`);
   const done = await yard(page);
@@ -796,6 +859,142 @@ if (wants('padboat')) {
   await press(8, 1500);
   await page.waitForTimeout(500);
   check('holding View starts again, afloat', await page.evaluate(() => window.__game.sim.boat.bilge === 0 && !window.__game.sim.boat.sunk));
+  await page.context().close();
+}
+
+// A plane by touch, on the smallest phone: load it, take off with the lever and the stick, land it.
+if (wants('phoneplane')) {
+  const page = await openWith(fleetSave(62, 0, ['pickup', 'flatbed', 'artic', 'coaster', 'barge', 'prop']), { viewport: { width: 667, height: 375 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  for (const [button, screen] of [['[data-do=work]', 'base'], ['[data-do=openBoard]', 'board'], ['.job[data-arg=hilltop]', 'load']]) {
+    await page.locator(`.screen.on ${button}`).first().scrollIntoViewIfNeeded();
+    await page.tap(`.screen.on ${button} >> nth=0`);
+    await arrive(page, screen);
+  }
+  await settled(page);
+  await shot(page, '140-phone-plane-yard');
+  const dragTo = await touchCrane(page);
+  const { items } = await yard(page);
+  const i = items.map((it, n) => ({ ...it, n })).filter((it) => it.kind === 'piano').sort((a, b) => b.x - a.x)[0].n;
+  const high = await page.evaluate(() => window.__game.sim.crane.rail.y - 2.5);
+  await dragTo('over the piano', (s) => ({ x: items[i].x - s.hook.x, y: items[i].y + items[i].h / 2 + 1.5 - s.hook.y }));
+  await dragTo('piano', (s) => ({ x: items[i].x - s.hook.x, y: items[i].y + items[i].h / 2 + 0.1 - s.hook.y }));
+  await page.tap('[data-action=grab]');
+  await until(page, (s) => s.held === 'piano');
+  await dragTo('up', (s) => ({ x: 0, y: high - s.items[i].y }));
+  await dragTo('hold', (s) => ({ x: -0.9 - s.items[i].x, y: 0 }));
+  await shot(page, '141-phone-plane-hang');
+  await dragTo('deck', (s) => ({ x: 0, y: s.landing ? s.landing.y + 0.04 - s.items[i].y : 0 }));
+  await page.tap('[data-action=grab]');
+  await until(page, (s) => s.held === null);
+  await page.waitForTimeout(500);
+  check('touch loads the plane', (await yard(page)).load.length === 1, (await yard(page)).load.join());
+  await page.tap('.depart');
+  await page.waitForTimeout(900);
+  check('the hatch shuts by touch', (await yard(page)).screen === 'drive');
+  const box = {};
+  for (const name of ['pitch', 'throttle']) {
+    box[name] = await page.locator(`[data-slide=${name}]`).boundingBox();
+    check(`${name} is big enough to hold`, Math.min(box[name].width, box[name].height) >= 48, JSON.stringify(box[name]));
+  }
+  const pause = await page.locator('.pause').boundingBox();
+  check('the pause button is on the screen', pause.x + pause.width <= 667 && pause.y >= 0, JSON.stringify(pause));
+  const cdp = await page.context().newCDPSession(page);
+  const at = (name, share) => ({ x: box[name].x + box[name].width / 2, y: box[name].y + box[name].height * (1 - share), id: name === 'pitch' ? 1 : 2 });
+  const send = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  let down = false;
+  await flyBy(page, async (s) => {
+    if (s.done) return down ? send('touchEnd', []) : undefined;
+    const lever = s.want.gas > 0 ? 1 : s.want.brake > 0 ? -1 : (s.want.lever ?? 0);
+    const points = [at('pitch', 0.5 + s.want.tilt * 0.45), at('throttle', lever < 0 ? 0.06 : 0.2 + lever * 0.74)];
+    await send(down ? 'touchMove' : 'touchStart', points);
+    down = true;
+  }, [[150, '142-phone-plane-off'], [600, '143-phone-plane-cruise'], [1230, '144-phone-plane-nearly']]);
+  await page.waitForTimeout(1900);
+  await shot(page, '145-phone-plane-paid');
+  const done = await yard(page);
+  check('the flight is paid', done.screen === 'delivered' && done.result?.total > 0, JSON.stringify(done.result));
+  await page.context().close();
+}
+
+// A plane by controller: the test flight, then a real job with the engine shot, down on a spare strip for part pay.
+if (wants('padplane')) {
+  const page = await openWith(fleetSave(90, 0, ['pickup', 'flatbed', 'artic', 'coaster', 'barge', 'heavy', 'prop']), desktop);
+  await page.evaluate(() => {
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
+    const pad = { index: 0, id: 'test', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons };
+    window.__pad = (i, value) => Object.assign(buttons[i], { pressed: value > 0.1, value });
+    window.__stick = (v) => { pad.axes[1] = v; };
+    navigator.getGamepads = () => [pad];
+    window.dispatchEvent(new Event('gamepadconnected'));
+  });
+  const press = async (i, ms = 120) => {
+    await page.evaluate((b) => window.__pad(b, 1), i);
+    await page.waitForTimeout(ms);
+    await page.evaluate((b) => window.__pad(b, 0), i);
+    await page.waitForTimeout(250);
+  };
+  await press(0);
+  await arrive(page, 'base');
+  await page.click('.screen.on [data-do=openWorkshop]');
+  await arrive(page, 'workshop');
+  await page.click('.screen.on [data-arg=heavy]');
+  await arrive(page, 'workshop');
+  await page.waitForTimeout(500);
+  await shot(page, '150-pad-plane-shop');
+  await page.click('.screen.on [data-do=testDrive]');
+  await arrive(page, 'drive');
+  check('the test flight has a plane', await page.evaluate(() => window.__game.sim.plane?.spec.id === 'heavy'));
+  const flyPad = async (s) => {
+    const lever = s.want.gas > 0 ? 1 : s.want.brake > 0 ? -1 : (s.want.lever ?? 0);
+    const rt = !s.done && lever > s.lever + 0.03 ? Math.min((lever - s.lever) * 4, 1) : 0;
+    const lt = !s.done && lever < s.lever - 0.03 ? Math.min((s.lever - lever) * 4, 1) : 0;
+    await page.evaluate(([y, r, l]) => { window.__stick(y); window.__pad(7, r); window.__pad(6, l); }, [-s.want.tilt, rt, lt]);
+  };
+  await page.evaluate(() => window.__pad(7, 1));
+  await page.waitForFunction(() => window.__game.sim.plane.lever > 0.95, null, { timeout: 8000 }).catch(() => {});
+  check('the trigger opens the throttle', await page.evaluate(() => window.__game.sim.plane.lever > 0.95));
+  await page.evaluate(() => { window.__pad(7, 0); window.__stick(-0.8); });
+  await page.waitForFunction(() => window.__game.sim.plane.altitude > 6, null, { timeout: 40000 }).catch(() => {});
+  check('stick back takes off', await page.evaluate(() => window.__game.sim.plane.altitude > 6));
+  await shot(page, '151-pad-plane-trial');
+  await press(8, 1500);
+  await page.waitForTimeout(500);
+  check('holding View puts it back on the runway', await page.evaluate(() => window.__game.sim.plane.altitude < 1));
+  // Hit something hard, and see that it says so.
+  await page.evaluate(() => { window.__stick(0); window.__game.sim.plane.harm(100); });
+  await page.waitForTimeout(1200);
+  check('a wreck says how to start again', /restart/i.test(await page.textContent('.hint')), await page.textContent('.hint'));
+  await shot(page, '152-pad-plane-wreck');
+  await press(8, 1500);
+  await press(9);
+  await page.click('.screen.on [data-do=quit]');
+  await arrive(page, 'workshop');
+  await page.keyboard.press('Escape');
+  await arrive(page, 'base');
+  await page.click('.screen.on [data-do=openBoard]');
+  await arrive(page, 'board');
+  await page.click('.screen.on .job[data-arg=hilltop]');
+  await arrive(page, 'load');
+  await settled(page);
+  const put = mouseCrane(page);
+  const { items } = await yard(page);
+  const crate = items.map((it, i) => ({ ...it, i })).filter((it) => it.kind === 'crate' && it.x < -5).sort((a, b) => b.y - a.y || b.x - a.x)[0];
+  await put(crate.i, -0.9);
+  await press(2);
+  await page.waitForFunction(() => window.__game.screen === 'drive', null, { timeout: 5000 }).catch(() => {});
+  check('X shuts the hatch', (await yard(page)).screen === 'drive');
+  let shotDown = false;
+  await flyBy(page, async (s) => {
+    if (!shotDown && s.x > 180) {
+      shotDown = true;
+      await page.evaluate(() => window.__game.sim.plane.harm(80));
+    }
+    await flyPad(s);
+  }, [[250, '153-pad-plane-smoke'], [440, '154-pad-plane-strip']]);
+  await page.waitForTimeout(1900);
+  await shot(page, '155-pad-plane-emergency');
+  const done = await yard(page);
+  check('an emergency landing is part paid', done.screen === 'delivered' && done.result?.total > 0, JSON.stringify(done.result));
   await page.context().close();
 }
 

@@ -10,10 +10,43 @@ import { driveTrip, loadWithCrane, type Plan } from './robot';
 export const first = (id: RouteId): Contract => CONTRACTS.find((c) => c.route === id)!;
 export const all = (n: number): Upgrades => Object.fromEntries(UPGRADE_IDS.map((id) => [id, n])) as Upgrades;
 
+/** Planes: one row from the tail forward, so nothing round can roll, in whichever order balances best. */
+function balance(s: Simulation, t: Tuning, share: number): Plan {
+  const { bed, wing } = s.truck.spec;
+  type Entry = readonly [number, number, number, number];
+  const chosen: Entry[] = [];
+  let room = bed.to - bed.from - 0.35;
+  let kg = 0;
+  for (const [n, { def }] of [...s.cargo.entries()].sort((a, b) => b[1].def.mass - a[1].def.mass || b[0] - a[0])) {
+    const lay = def.size[1] > wing!.roof - 0.05;
+    const w = def.size[lay ? 1 : 0] + 0.08;
+    if (w > room || kg + def.mass > t.cargo.rated * share || chosen.length === 6) continue;
+    chosen.push([n, w, def.mass, lay ? 2 : 0]);
+    room -= w;
+    kg += def.mass;
+  }
+  let best: { off: number; plan: Plan } = { off: Infinity, plan: [] };
+  const search = (left: readonly Entry[], x: number, moment: number, plan: Plan): void => {
+    if (!left.length) {
+      const off = Math.abs(moment / kg - wing!.at[0] + 0.05);
+      if (off < best.off) best = { off, plan };
+    }
+    for (const e of left) search(left.filter((o) => o !== e), x + e[1], moment + e[2] * (x + e[1] / 2), [...plan, [e[0], x + e[1] / 2, e[3]]]);
+  };
+  search(chosen, bed.from + 0.12, 0, []);
+  return best.plan;
+}
+
 /** Heaviest first, from the headboard back, in one layer. */
 export function pack(c: Contract, t: Tuning, share = 1.1): Departure {
   const { bed } = VEHICLES[vehicleFor(c)];
   const s = new Simulation(createRoute(c.route), t, null, toJob(c, 40));
+  if (s.plane) {
+    loadWithCrane(s, balance(s, t, share));
+    const d = s.depart();
+    if (!d) throw new Error(`Nothing was loaded: ${s.blocked} ${s.cargo.map((c) => `${c.kind}@${c.localTo(s.truck).x.toFixed(1)}^${c.topOn(s.truck).toFixed(1)}`).join(' ')}`);
+    return d;
+  }
   const plan: [number, number, number][] = [];
   // On the steep one the weight belongs over the driven wheels.
   let x = bed.to - (c.route === 'big-grade' ? 1.9 : 0.1);

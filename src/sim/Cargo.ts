@@ -189,7 +189,7 @@ export class CargoItem {
    * Straps pull an item back to where it was loaded, but only so hard. Shift too far and
    * they snap, which returns true. The truck feels the same pull in return.
    */
-  holdDown(truck: Craft, pull: number, give: number): boolean {
+  holdDown(truck: Craft, pull: number, give: number, slack: number): boolean {
     if (!this.strap || pull <= 0) return false;
     const chassis = truck.deck.body;
     const p = this.localTo(truck);
@@ -202,9 +202,8 @@ export class CargoItem {
     }
     const at = this.body.getWorldCenter();
     const slide = chassis.getLocalVector(Vec2.sub(this.body.getLinearVelocity(), chassis.getLinearVelocityFromWorldPoint(at)));
-    // Webbing is stiff: full pull within a few centimetres.
-    let ax = dx * pull * 9 - slide.x * 5;
-    let ay = dy * pull * 9 - slide.y * 5;
+    let ax = (dx * pull) / slack - slide.x * 5;
+    let ay = (dy * pull) / slack - slide.y * 5;
     const size = Math.hypot(ax, ay);
     if (size > pull) {
       ax *= pull / size;

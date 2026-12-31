@@ -522,7 +522,7 @@ export class Ui {
             ? 'All there, and barely a scratch.'
             : 'All there. Mostly the right shape.'
           : `${arrived} of ${sent} items. Close enough.`;
-    this.text('slipNote', record && p.total > 0 ? `${note} Your best yet.` : note);
+    this.text('slipNote', record && p.total > 0 && !p.emergency ? `${note} Your best yet.` : note);
     const stars = this.root.querySelector('.stars') as HTMLElement;
     stars.setAttribute('aria-label', `${p.stars} of 3 stars`);
     stars.querySelectorAll('.star').forEach((el, i) => el.classList.toggle('won', i < p.stars));

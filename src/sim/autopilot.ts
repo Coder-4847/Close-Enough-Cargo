@@ -114,7 +114,7 @@ export function pilot(sim: Simulation, plane: Plane): DriveInput {
     return { gas: 0, brake: 0, tilt: 0, lever: v.x > safe ? -1 : v.x < Math.min(safe - 2, 9) ? 0.45 : 0 };
   }
   if (down && !sim.flown) return { gas: 1, brake: 0, tilt: v.x > slowest * 1.12 ? 0.75 : 0 };
-  if (plane.engineOut) return { gas: 0, brake: 0, tilt: clamp((height < 4 ? 0.12 : -0.06) - angle, -0.3, 0.3) * 3 };
+  if (plane.engineOut) return { gas: 0, brake: plane.groundedCount > 1 ? 1 : 0, tilt: clamp((height < 4 ? 0.12 : -0.06) - angle, -0.3, 0.3) * 3 };
 
   // The approach: a line down to just past the edge of the strip.
   const touch = strip.from + 18;

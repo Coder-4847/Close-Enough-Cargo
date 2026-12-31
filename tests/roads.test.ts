@@ -26,7 +26,7 @@ describe('the twelve roads', () => {
   }, 60000);
 
   it('splits evenly between pickup and trucks, and each has its own lesson and shape', () => {
-    const roads = createDeliveryRoutes().filter((r) => !r.sea);
+    const roads = createDeliveryRoutes().filter((r) => !r.sea && !r.air);
     expect(roads.filter((r) => r.delivery!.vehicle === 'pickup')).toHaveLength(6);
     expect(new Set(roads.map((r) => r.delivery!.idea)).size).toBe(12);
     expect(new Set(roads.flatMap((r) => r.features.map((f) => f.name))).size).toBe(roads.flatMap((r) => r.features).length);

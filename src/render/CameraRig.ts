@@ -32,6 +32,9 @@ export class CameraRig {
   /** Window height in CSS pixels, to keep the yard clear of the HUD. */
   screenHeight = 720;
 
+  /** Share of the half screen under a thumb at each side, so a plane isn't framed behind its own stick. */
+  thumbs = 0;
+
   constructor(
     private readonly halfFov: number,
   ) {}
@@ -97,12 +100,16 @@ export class CameraRig {
     const v = body.getLinearVelocity();
     const clearance = Math.max(p.y - sim.surfaceAt(p.x) - 1, 0);
 
-    const lead = Math.min(Math.max(v.x * t.lookAhead, -t.lookAheadMax * 0.6), t.lookAheadMax);
+    let lead = Math.min(Math.max(v.x * t.lookAhead, -t.lookAheadMax * 0.6), t.lookAheadMax);
     const { plane } = sim;
     const airborne = plane ? Math.min(clearance / 24, 1) : sim.airTime > 0.15 ? Math.min(clearance / 4, 1) : 0;
     const distance = t.distance + Math.abs(v.x) * t.speedZoom + airborne * t.airZoom;
 
     const s = this.now;
+    if (plane && this.thumbs > 0) {
+      const half = s.distance * Math.tan(this.halfFov) * this.aspect * Math.max(1, 1.55 / this.aspect);
+      lead = Math.min(lead, Math.max(half * (1 - this.thumbs) + plane.spec.rear, -4));
+    }
     s.look = approach(s.look, lead, 1.8);
     // Feeding velocity forward keeps the truck from drifting off-centre at speed.
     // Ease out of the yard framing instead of whipping across to the truck.
