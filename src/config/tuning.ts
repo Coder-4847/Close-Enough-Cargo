@@ -83,6 +83,25 @@ export const TUNING_DEFS = {
     /** Tilt authority while exactly one axle touches the ground. */
     oneWheelFactor: d(0.35, 0, 1, 0.05),
   },
+  boat: {
+    /** Weight of water a square metre of hull pushes aside, in kg. Seen from the side, so it includes the beam. */
+    lift: d(420, 100, 1500, 10),
+    /** Most push from the propeller, in newtons. */
+    thrust: d(12500, 1000, 120000, 500),
+    /** Share of that going backwards. */
+    astern: d(0.6, 0.1, 1.2, 0.05),
+    drag: d(0.026, 0.005, 0.1, 0.001),
+    /** Resistance to bobbing and pitching. */
+    heave: d(2.2, 0, 8, 0.1),
+    /** How much a boat slides downhill on a wave. */
+    surf: d(0.55, 0, 1, 0.05),
+    /** Turning acceleration from leaning, rad/s². */
+    trim: d(2.6, 0, 8, 0.1),
+    /** Water the pump throws out, kg/s. */
+    pump: d(60, 0, 600, 5),
+    /** Metres out of the water at which the propeller still bites. */
+    grab: d(0.15, 0, 1, 0.05),
+  },
   crane: {
     trolleySpeed: d(7.5, 1, 15, 0.25),
     trolleyAccel: d(14, 2, 60, 1),

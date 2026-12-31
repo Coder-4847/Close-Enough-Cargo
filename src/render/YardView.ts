@@ -45,6 +45,8 @@ export class YardView {
   private readonly slings: [THREE.Mesh, THREE.Mesh];
   private readonly railY: number;
   private readonly parkedX: number;
+  /** The boat sits in water, so the crane stands on piles. */
+  private readonly afloat: boolean;
   private readonly b = new Baker();
   private readonly cream = paint(PALETTE.cream, { wear: 0.25, dirt: 0.2, dirtTop: -9, scale: 1.4 });
   private readonly red = paint(PALETTE.paint, { wear: 0.45, dirt: 0.25, clearcoat: 0.4, scale: 1.4, dirtTop: -9 });
@@ -55,12 +57,13 @@ export class YardView {
   private readonly concrete = concrete();
 
   constructor(route: Route, info: DeliveryInfo, private readonly look: BaseLook) {
-    const floor = route.heightAt(route.spawnX);
+    const floor = route.yardY;
+    this.afloat = route.sea !== null;
     this.railY = floor + VEHICLES[info.vehicle].crane.height;
     this.parkedX = info.yard.from + 3;
-    const bayY = route.heightAt(info.bay.from + 2);
-    this.slab(info.yard.from - 1.8, info.pad, floor);
-    this.slab(info.bay.from, info.bay.to, bayY);
+    const bayY = route.sea ? 0 : route.heightAt(info.bay.from + 2);
+    this.slab(info.yard.from - 1.8, route.sea?.quay[0] ?? info.pad, floor);
+    if (!route.sea) this.slab(info.bay.from, info.bay.to, bayY);
     // The same spot whatever is being loaded: the rest of the base is built around it.
     this.garage(-10.4, floor);
     this.rail(info.yard.from - 1.2, info.pad - 0.4, floor);
@@ -242,16 +245,19 @@ export class YardView {
       if (Math.abs(x - mid) < 1.6) continue;
       b.add(rbox(0.05, 0.3, 0.32, 0.01), yellow, [x, y + 0.24, 0]);
     }
-    const legs = (y + 0.6 - floor) * 1;
+    const ground = floor;
     const rivet = new THREE.SphereGeometry(0.03, 10, 8);
     for (const x of [from + 0.3, to - 0.3]) {
       b.add(rbox(0.34, 0.36, 6.1, 0.03), yellow, [x, y + 0.6, 0]);
       const inward = x < mid ? 1 : -1;
+      // Out over the water the legs run down to the bottom.
+      const foot = this.afloat && x > mid ? ground - 9 : ground;
+      const legs = y + 0.6 - foot;
       for (const z of [-2.75, 2.75]) {
         const front = z > 0;
-        b.add(rbox(0.3, legs, 0.08, 0.015), yellow, [x, floor + legs / 2, z + 0.11]);
-        b.add(rbox(0.3, legs, 0.08, 0.015), yellow, [x, floor + legs / 2, z - 0.11]);
-        b.add(rbox(0.08, legs, 0.2, 0.01), yellow, [x, floor + legs / 2, z]);
+        b.add(rbox(0.3, legs, 0.08, 0.015), yellow, [x, foot + legs / 2, z + 0.11]);
+        b.add(rbox(0.3, legs, 0.08, 0.015), yellow, [x, foot + legs / 2, z - 0.11]);
+        b.add(rbox(0.08, legs, 0.2, 0.01), yellow, [x, foot + legs / 2, z]);
         b.add(rbox(0.62, 0.08, 0.62, 0.02), this.dark, [x, floor + 0.07, z]);
         for (const bx of [-0.22, 0.22]) b.add(tube(0.035, 0.1, 'y', 6), this.dark, [x + bx, floor + 0.13, z + 0.22]);
         for (const h of [0.12, 0.36]) for (const s of [-0.09, 0.09]) b.add(rivet, yellow, [x + s, y + h - 0.15, z + 0.155]);
@@ -293,6 +299,17 @@ export class YardView {
   }
 
   private bay(from: number, to: number, y: number): void {
+    if (!this.afloat) this.marking(from, to, y);
+    else {
+      const x = (from + to) / 2;
+      for (const s of [-1.5, 1.5]) this.b.add(tube(0.06, 1.9, 'y', 10), this.dark, [x + s, y + 0.95, -3.62]);
+      this.b.add(rbox(4.2, 0.86, 0.1, 0.03), this.cream, [x, y + 1.62, -3.58]);
+      this.face(lettering('STOP HERE', 4.1, 0.78, PALETTE.mustard, PALETTE.ink, { wear: 0.35, border: true }), 4.1, 0.78, x, y + 1.62, -3.52);
+    }
+    this.shop(from, to, y);
+  }
+
+  private marking(from: number, to: number, y: number): void {
     const w = to - from;
     const map = canvasTexture(2048, 512, (c) => {
       c.strokeStyle = '#fff1d0';
@@ -330,10 +347,12 @@ export class YardView {
     marking.rotation.x = -Math.PI / 2;
     marking.receiveShadow = true;
     this.group.add(marking);
+  }
 
-    // Country shop behind the bay
+  /** Country shop behind the bay. */
+  private shop(from: number, to: number, y: number): void {
     const { b } = this;
-    const x = from + w / 2;
+    const x = (from + to) / 2;
     const z = -6.8;
     const front = z + 2;
     const wall = paint('#c4d0b6', { wear: 0, dirt: 0.5, dirtTop: y + 0.9, roughness: 0.85, scale: 0.7 });
@@ -369,10 +388,11 @@ export class YardView {
     for (const s of [-1.6, 1.6]) this.swanNeck(x + s, y + 4.72, front + 0.1);
     // Lamp post
     const lx = from + 0.9;
-    b.add(tube(0.07, 4.6, 'y', 14, 0.05), this.dark, [lx, y + 2.3, -3.4]);
-    b.add(tube(0.14, 0.4, 'y', 16, 0.08), this.dark, [lx, y + 0.2, -3.4]);
-    b.add(new THREE.SphereGeometry(0.2, 24, 18), this.bulb, [lx, y + 4.7, -3.4]);
-    b.add(new THREE.ConeGeometry(0.36, 0.18, 24), green, [lx, y + 4.92, -3.4]);
+    const lz = this.afloat ? -3.8 : -3.4;
+    b.add(tube(0.07, 4.6, 'y', 14, 0.05), this.dark, [lx, y + 2.3, lz]);
+    b.add(tube(0.14, 0.4, 'y', 16, 0.08), this.dark, [lx, y + 0.2, lz]);
+    b.add(new THREE.SphereGeometry(0.2, 24, 18), this.bulb, [lx, y + 4.7, lz]);
+    b.add(new THREE.ConeGeometry(0.36, 0.18, 24), green, [lx, y + 4.92, lz]);
   }
 
   private stretch(mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3): void {

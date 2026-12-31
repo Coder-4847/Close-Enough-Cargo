@@ -1,6 +1,6 @@
 import { createTuning, PICKUP, type Tuning } from './tuning';
 
-export type VehicleId = 'pickup' | 'flatbed' | 'artic';
+export type VehicleId = 'pickup' | 'flatbed' | 'artic' | 'coaster' | 'barge';
 type Point = readonly [number, number];
 
 export interface AxleSpec {
@@ -23,6 +23,25 @@ export interface TrailerSpec {
   readonly brakes: number;
 }
 
+export interface HullSpec {
+  /** The bottom and the top edge from stern to bow. The top is measured from `side`. */
+  readonly keel: readonly Point[];
+  readonly sheer: readonly Point[];
+  /** Height of the sides above the deck. */
+  readonly side: number;
+  /** How many of the `cab` outlines are hull. The rest is wheelhouse. */
+  readonly parts: number;
+  readonly screw: Point;
+  /** Half the width amidships. Drawn, not simulated. */
+  readonly beam: number;
+  /** Water that sinks it, in kg. */
+  readonly holds: number;
+  /** Scales how fast water comes over the sides: the beam, in metres. */
+  readonly gulp: number;
+  /** Where the wind pushes. */
+  readonly windage: number;
+}
+
 /** Outlines are in metres with the bed floor at y = 0, in the space of the body that carries the bed. */
 export interface VehicleSpec {
   readonly id: VehicleId;
@@ -43,6 +62,8 @@ export interface VehicleSpec {
   readonly cab: readonly (readonly Point[])[];
   readonly bed: { readonly from: number; readonly to: number; readonly wall: number; readonly deck: readonly (readonly Point[])[] };
   readonly trailer: TrailerSpec | null;
+  /** Boats only. */
+  readonly hull?: HullSpec;
   readonly crane: { readonly height: number; /** Load that halves the crane's speed, in kg. */ readonly strength: number };
   /** Changes the pickup's tuning into this vehicle's. */
   readonly tune: (t: Tuning) => void;
@@ -133,7 +154,57 @@ export const VEHICLES: Record<VehicleId, VehicleSpec> = {
       Object.assign(t.camera, { distance: 42, lookAheadMax: 11 });
     },
   },
+  coaster: {
+    id: 'coaster', name: 'Coaster', blurb: 'A small cargo boat. Put the heavy things in the middle, or go home by swimming.', price: 5000, level: 4, partsCost: 2.5,
+    wheelRadius: 0.4, droopY: -1.15, axles: [],
+    rear: -4.7, nose: 5,
+    cab: [
+      [[-4.7, -0.9], [-4.2, -1.15], [2.4, -1.15], [4.1, -0.55], [4.9, 0], [-4.7, 0]],
+      [[1.55, 0], [3.6, 0], [3.5, 1], [3.2, 1.95], [1.55, 1.95]],
+      [[3.6, 0], [4.9, 0], [5.15, 0.98], [3.6, 0.62]],
+    ],
+    bed: { from: -4.6, to: 1.4, wall: 0.36, deck: [] },
+    trailer: null,
+    hull: {
+      keel: [[-4.7, -0.9], [-4.2, -1.15], [2.4, -1.15], [4.1, -0.55], [5, 0.05]], sheer: [[-4.7, 0.04], [0, 0], [2.2, 0.12], [5, 0.75]],
+      side: 0.3, parts: 1, screw: [-4.1, -1.05], beam: 1.5, holds: 4300, gulp: 0.5, windage: 2,
+    },
+    crane: { height: 8.4, strength: 1600 },
+    tune: (t) => {
+      Object.assign(t.engine, { powerKw: 95, throttleRise: 0.5 });
+      Object.assign(t.chassis, { mass: 2200, inertia: 15000, comX: 0.05, comY: -0.55 });
+      Object.assign(t.cargo, { rated: 1200, strapPull: 6 });
+      Object.assign(t.crane, { trolleySpeed: 8 });
+      Object.assign(t.camera, { distance: 31, lookAheadMax: 10, followY: 2.2 });
+    },
+  },
+  barge: {
+    id: 'barge', name: 'Container barge', blurb: 'Carries anything. Turns up eventually. Do not ask it to hurry over a reef.', price: 14000, level: 6, partsCost: 4,
+    wheelRadius: 0.4, droopY: -1.5, axles: [],
+    rear: -10.5, nose: 8.6,
+    cab: [
+      [[-10.5, -0.9], [-9.3, -1.5], [6.2, -1.5], [7.8, -0.75], [8.5, 0], [-10.5, 0]],
+      [[4.65, 0], [7.1, 0], [7, 2], [6.7, 3.1], [4.65, 3.1]],
+      [[7.1, 0], [8.5, 0], [8.8, 1.45], [7.1, 0.95]],
+    ],
+    bed: { from: -10.3, to: 4.45, wall: 0.5, deck: [] },
+    trailer: null,
+    hull: {
+      keel: [[-10.5, -0.9], [-9.3, -1.5], [6.2, -1.5], [7.8, -0.75], [8.6, 0.05]], sheer: [[-10.5, 0.05], [0, 0], [4.5, 0.15], [8.6, 1]],
+      side: 0.45, parts: 1, screw: [-9.7, -1.35], beam: 1.95, holds: 19500, gulp: 0.8, windage: 6,
+    },
+    crane: { height: 10, strength: 5500 },
+    tune: (t) => {
+      Object.assign(t.engine, { powerKw: 420, throttleRise: 1.1 });
+      Object.assign(t.chassis, { mass: 9000, inertia: 270000, comX: -0.45, comY: -0.6 });
+      Object.assign(t.boat, { lift: 780, thrust: 42000, drag: 0.03, heave: 2, trim: 1.1, pump: 260, astern: 0.7 });
+      Object.assign(t.cargo, { rated: 5600, strapPull: 6 });
+      Object.assign(t.crane, { trolleySpeed: 10 });
+      Object.assign(t.camera, { distance: 44, lookAheadMax: 11, followY: 2 });
+    },
+  },
 };
+export const isBoat = (id: VehicleId): boolean => VEHICLES[id].hull !== undefined;
 export const VEHICLE_IDS = Object.keys(VEHICLES) as VehicleId[];
 
 /** Base tuning for a vehicle. `base` is the pickup's, as changed by the debug sliders. */

@@ -1,7 +1,10 @@
-import type { VehicleId } from '../config/vehicles';
-import { Route, RouteBuilder, type BiomeId } from './Route';
+import { VEHICLES, type VehicleId } from '../config/vehicles';
+import { Route, RouteBuilder, SeaBuilder, type BiomeId } from './Route';
+import type { Tide, WaveTrain } from './Sea';
 
-export type RouteId =
+export type SeaRouteId = 'lagoon-run' | 'tidewater-flats' | 'reef-road' | 'driftwood-strait' | 'the-corkscrews' | 'cape-calamity';
+export type RouteId = SeaRouteId | RoadId;
+type RoadId =
   | 'mill-lane' | 'windmill-ridge' | 'quarry-road' | 'lowbridge-canyon' | 'gulch-jump' | 'sled-run'
   | 'timber-line' | 'cactus-crossing' | 'big-grade' | 'rattle-pass' | 'crumble-causeway' | 'long-white';
 
@@ -10,6 +13,8 @@ const ROOM: Record<VehicleId, { lead: number; yard: { from: number; to: number }
   pickup: { lead: 44, yard: { from: -17, to: -3.6 }, bay: 17, stop: 5, pad: 4.6 },
   flatbed: { lead: 60, yard: { from: -30, to: -7 }, bay: 21, stop: 8.5, pad: 6 },
   artic: { lead: 74, yard: { from: -41, to: -13.6 }, bay: 29, stop: 15, pad: 6 },
+  coaster: { lead: 52, yard: { from: -25, to: -5.8 }, bay: 21, stop: 9, pad: 5.2 },
+  barge: { lead: 66, yard: { from: -38, to: -11.6 }, bay: 33, stop: 16, pad: 8.2 },
 };
 
 interface Plan {
@@ -27,7 +32,7 @@ interface Plan {
 const DRY = { name: 'Dry tarmac', friction: 1 };
 
 /** Every delivery road. Each one is about a single thing, and nothing else gets in its way. */
-const PLANS: Record<RouteId, Plan> = {
+const PLANS: Record<RoadId, Plan> = {
   // Pickup
   'mill-lane': {
     name: 'Mill Lane', vehicle: 'pickup', biome: 'valley', cruise: 14, par: 48, surface: DRY,
@@ -172,11 +177,112 @@ const PLANS: Record<RouteId, Plan> = {
     },
   },
 };
-export const routeVehicle = (id: RouteId): VehicleId => PLANS[id].vehicle;
-export const routeYard = (id: RouteId): { from: number; to: number } => ROOM[PLANS[id].vehicle].yard;
-export const ROUTE_IDS = Object.keys(PLANS) as RouteId[];
+
+interface SeaPlan extends Omit<Plan, 'lay' | 'surface'> {
+  /** What the map card calls the water. */
+  readonly water: string;
+  readonly trains: readonly WaveTrain[];
+  readonly tide?: Tide;
+  readonly wind?: number;
+  readonly calm?: number;
+  readonly lay: (b: SeaBuilder) => unknown;
+}
+const SEA_LEVEL = -1.15;
+
+/** Every crossing. The numbers are what the sea does there every single time. */
+const SEAS: Record<SeaRouteId, SeaPlan> = {
+  'lagoon-run': {
+    name: 'Lagoon Run', vehicle: 'coaster', biome: 'coral', cruise: 8.5, par: 52, water: 'Easy rollers',
+    idea: 'Load the middle. Heavy ends go under first',
+    trains: [{ height: 0.85, length: 27, way: -1, phase: 0.6 }, { height: 0.1, length: 9, way: -1, phase: 2 }],
+    lay: (b) => {
+      b.sail(34, 0.12, 5.5);
+      b.mark('Out of the lagoon').sail(40, 0.5, 6.5).sail(50);
+      b.mark('Long rollers').sail(40, 0.85, 7).sail(56).sail(26, 0.4, 5.5);
+      b.mark('The big three').sail(30, 1, 8).sail(44).sail(34, 0.3, 5.5).sail(26, 0.1);
+    },
+  },
+  'tidewater-flats': {
+    name: 'Tidewater Flats', vehicle: 'coaster', biome: 'coral', cruise: 8.5, par: 66, water: 'Tide, up and down',
+    idea: 'Cross the sandbars while the tide is up',
+    trains: [{ height: 0.22, length: 19, way: -1, phase: 0 }], tide: { range: 0.75, period: 38, phase: 0.4 },
+    lay: (b) => {
+      b.sail(36, 0.3, 4.5);
+      b.mark('First bar').hump(1.15, 14, 9).sail(48, 0.8);
+      b.mark('Turtle bank').hump(0.95, 20, 10).sail(56);
+      b.mark('The doorstep').hump(0.85, 12, 8).sail(40, 0.5, 4.5).sail(28, 0.12);
+    },
+  },
+  'reef-road': {
+    name: 'Reef Road', vehicle: 'barge', biome: 'coral', cruise: 7, par: 78, water: 'Swell over reefs',
+    idea: 'Every tonne sits you deeper. Ride over the coral on a crest',
+    trains: [{ height: 0.75, length: 46, way: -1, phase: 1 }, { height: 0.12, length: 13, way: -1, phase: 0 }],
+    lay: (b) => {
+      b.sail(44, 0.2, 6);
+      b.mark('Outer reef').sail(40, 0.8, 6).hump(1.95, 2, 5).sail(34, 1).hump(1.8, 2, 5);
+      b.mark('Coral garden').sail(56, 1, 7).hump(1.75, 4, 6).sail(16).hump(1.85, 2, 5).sail(54);
+      b.mark('Shipwreck shoal').hump(1.65, 3, 6).sail(50, 0.5, 6).sail(34, 0.1);
+    },
+  },
+  'driftwood-strait': {
+    name: 'Driftwood Strait', vehicle: 'coaster', biome: 'storm', cruise: 8, par: 58, water: 'Chop and driftwood',
+    idea: 'Nudge the driftwood aside. Ram it and it comes through the hull',
+    trains: [{ height: 0.75, length: 24, way: -1, phase: 0 }, { height: 0.2, length: 11, way: -1, phase: 1.4 }],
+    lay: (b) => {
+      b.sail(36, 0.3, 6);
+      b.mark('Sawmill slip').flotsam(['timber', 'box', 'timber', 'keg'], (s) => s.sail(76, 0.6, 7));
+      b.mark('Open water').sail(56, 1);
+      b.mark('The logjam').flotsam(['timber', 'timber', 'keg', 'timber', 'box', 'timber'], (s) => s.sail(74, 0.9)).sail(34, 1);
+      b.mark('Harbour sweep').flotsam(['keg', 'timber', 'box'], (s) => s.sail(46, 0.4, 6)).sail(28, 0.12);
+    },
+  },
+  'the-corkscrews': {
+    name: 'The Corkscrews', vehicle: 'coaster', biome: 'storm', cruise: 9.5, par: 62, water: 'Whirlpools',
+    idea: 'Whirlpools pull, then rest. Cross while they rest',
+    trains: [{ height: 0.6, length: 23, way: -1, phase: 0.5 }, { height: 0.12, length: 9, way: -1, phase: 0 }],
+    lay: (b) => {
+      b.sail(38, 0.3, 7);
+      b.mark('Little Sister').sail(30, 0.5, 9).whirl({ radius: 7, depth: 1, pull: 6, period: 12, phase: 0.1 }, 28).sail(34);
+      b.mark('The twins').whirl({ radius: 7, depth: 1.25, pull: 7.5, period: 12, phase: 0.45 }, 26).sail(22).whirl({ radius: 7, depth: 1.25, pull: 7.5, period: 12, phase: 0.95 }, 26).sail(50, 0.9);
+      b.mark('Big Sister').whirl({ radius: 10, depth: 1.8, pull: 9, period: 14, phase: 0.3 }, 38).sail(46, 0.4, 7).sail(30, 0.12);
+    },
+  },
+  'cape-calamity': {
+    name: 'Cape Calamity', vehicle: 'barge', biome: 'storm', cruise: 6.5, par: 92, water: 'Storm swell',
+    idea: 'Slow down for the crests. Every fourth one is the big one',
+    trains: [{ height: 1.5, length: 48, way: -1, phase: 0 }, { height: 0.6, length: 34, way: -1, phase: 0.8 }, { height: 0.16, length: 13, way: -1, phase: 0 }], wind: 0.8,
+    lay: (b) => {
+      b.sail(46, 0.1, 7);
+      b.mark('Last lighthouse').sail(50, 0.45, 9).sail(30);
+      b.mark('Round the cape').squall((s) => s.sail(46, 1, 12).sail(130).sail(46, 0.6));
+      b.mark('Second wind').squall((s) => s.sail(30, 0.95).sail(56).sail(40, 0.35, 8)).sail(40, 0.06, 7);
+    },
+  },
+};
+export const SEA_IDS = Object.keys(SEAS) as SeaRouteId[];
+const isSea = (id: RouteId): id is SeaRouteId => id in SEAS;
+const planOf = (id: RouteId): Plan | SeaPlan => (isSea(id) ? SEAS[id] : PLANS[id]);
+
+function createCrossing(id: SeaRouteId): Route {
+  const plan = SEAS[id];
+  const room = ROOM[plan.vehicle];
+  const b = new SeaBuilder(-room.lead, VEHICLES[plan.vehicle].rear - 0.6, SEA_LEVEL, plan.calm ?? 0.05).drop(4.5);
+  plan.lay(b);
+  const bay = { from: b.x, to: b.x + room.bay };
+  b.sail(room.bay, 0.05, 5).sail(6);
+  const landAt = b.x;
+  b.land(46);
+  return new Route(id, plan.name, b, bay.from + room.stop, {
+    pad: room.pad, cruise: plan.cruise, vehicle: plan.vehicle, biome: plan.biome, idea: plan.idea, yard: room.yard, bay, par: plan.par, surface: { name: plan.water, friction: 1 }, stars: [250, 550, 875],
+  }, b.info(plan.trains, plan.tide ?? null, plan.wind ?? 0, landAt));
+}
+
+export const routeVehicle = (id: RouteId): VehicleId => planOf(id).vehicle;
+export const routeYard = (id: RouteId): { from: number; to: number } => ROOM[planOf(id).vehicle].yard;
+export const ROUTE_IDS: readonly RouteId[] = [...(Object.keys(PLANS) as RoadId[]), ...SEA_IDS];
 
 export function createRoute(id: RouteId): Route {
+  if (isSea(id)) return createCrossing(id);
   const plan = PLANS[id];
   const room = ROOM[plan.vehicle];
   const b = new RouteBuilder(-room.lead).to(0, room.lead);
@@ -200,4 +306,18 @@ export function createHaulLoop(): Route {
   const finishX = b.x;
   b.to(0, 80);
   return new Route('haul-loop', 'Haul Loop', b, finishX);
+}
+
+/** Where boats go for a test drive: a bay with every size of wave in it, smallest first. */
+export function createSeaTrial(): Route {
+  const b = new SeaBuilder(-66, -11.1, SEA_LEVEL, 0.03).drop(5);
+  b.sail(40, 0.15, 6);
+  b.mark('Ripples').sail(60, 0.35, 7);
+  b.mark('Rollers').sail(90, 0.7, 8);
+  b.mark('The big ones').sail(60, 1.1, 10).sail(80).sail(60, 0.15, 6);
+  const finishX = b.x;
+  b.sail(60, 0.04, 5);
+  const landAt = b.x;
+  b.land(46);
+  return new Route('sea-trial', 'Sea Trial', b, finishX, null, b.info([{ height: 1.2, length: 34, way: -1, phase: 0 }, { height: 0.12, length: 11, way: -1, phase: 0 }], null, 0, landAt));
 }

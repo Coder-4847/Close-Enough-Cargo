@@ -24,11 +24,11 @@ export class Sky {
         side: THREE.BackSide, depthWrite: false, depthTest: false,
         uniforms: {
           top: { value: new THREE.Color() }, mid: { value: new THREE.Color() }, low: { value: new THREE.Color() },
-          sunColour: { value: new THREE.Color() }, disc: { value: new THREE.Vector3() }, glow: { value: 1 },
+          sunColour: { value: new THREE.Color() }, disc: { value: new THREE.Vector3() }, glow: { value: 1 }, veil: { value: this.biome === 'storm' ? 1 : 0 },
         },
         vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: /* glsl */ `
-          uniform vec3 top, mid, low, sunColour, disc; uniform float glow; varying vec3 vDir;
+          uniform vec3 top, mid, low, sunColour, disc; uniform float glow, veil; varying vec3 vDir;
           void main() {
             vec3 d = normalize(vDir);
             float h = clamp(d.y * 5.2 + 0.1, 0.0, 1.0);
@@ -37,7 +37,11 @@ export class Sky {
             float s = max(dot(d, normalize(disc)), 0.0);
             c += sunColour * (pow(s, 90.0) * 0.22 + pow(s, 14.0) * 0.12) * glow;
             // A flat printed sun with a soft edge.
-            c = mix(c, sunColour * 1.5 + 0.25, smoothstep(0.99885, 0.99905, s));
+            c = mix(c, sunColour * 1.5 + 0.25, smoothstep(0.99885, 0.99905, s) * (1.0 - veil));
+            // Heavy weather: a bright patch where the sun ought to be, and streaks of rain far off.
+            c = mix(c, c * 0.62, veil * smoothstep(0.1, 0.9, h));
+            c += sunColour * pow(s, 40.0) * 0.14 * veil;
+            c *= 1.0 - veil * 0.13 * smoothstep(0.55, 1.0, sin(d.x * 34.0 + d.y * 16.0) * 0.5 + 0.5) * smoothstep(0.75, 0.05, h);
             gl_FragColor = vec4(c, 1.0);
             ${TONE}
           }`,
@@ -72,7 +76,7 @@ export class Sky {
         const mesa = (Math.min(Math.max((wave - 0.15) * 3.4, 0), 1) * 0.95 + Math.min(Math.max((wave - 0.95) * 5, 0), 1) * 0.35) * (0.85 + 0.12 * Math.sin(u * 0.009 + k)) + Math.sin(u * 0.19) * 0.012;
         const tooth = (v: number): number => 1 - Math.abs(((((v % 2) + 2) % 2) - 1) * 1);
         const peak = tooth(u * 0.0135 + k * 0.6) * 0.95 + tooth(u * 0.037 + k) * 0.34 + tooth(u * 0.093) * 0.12;
-        const y = base + l.y + (this.biome === 'desert' ? mesa * 0.95 : this.biome === 'frost' ? peak * 1.25 : ridge) * l.amp;
+        const y = base + l.y + (this.biome === 'desert' ? mesa * 0.95 : this.biome === 'frost' ? peak * 1.25 : this.biome === 'coral' ? Math.max(ridge - 0.42, -0.3) * 1.25 : this.biome === 'storm' ? Math.max(peak * 1.1 - 0.3, -0.2) : ridge) * l.amp;
         position.push(x, y, 0, x, base - 70, 0);
         top.push(0, y - base + 70);
         if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1);

@@ -13,15 +13,17 @@ export interface Quality {
   /** Share of leaves on each tree. */
   readonly leaves: number;
   readonly anisotropy: number;
+  /** Size of the reflections in the sea, as a share of the picture. 0 reflects the sky alone. */
+  readonly mirror: number;
   /** Multiplies particle counts. */
   readonly particles: number;
 }
 
 export const QUALITY: Record<QualityName, Quality> = {
-  low: { name: 'low', maxPixelRatio: 1, post: false, msaa: 0, shadowMap: 1024, grass: 0.16, leaves: 0.55, anisotropy: 4, particles: 0.5 },
-  medium: { name: 'medium', maxPixelRatio: 1.25, post: true, msaa: 2, shadowMap: 2048, grass: 0.4, leaves: 0.8, anisotropy: 8, particles: 0.8 },
-  high: { name: 'high', maxPixelRatio: 1.5, post: true, msaa: 4, shadowMap: 2048, grass: 0.7, leaves: 1, anisotropy: 16, particles: 1 },
-  ultra: { name: 'ultra', maxPixelRatio: 2, post: true, msaa: 4, shadowMap: 4096, grass: 1, leaves: 1, anisotropy: 16, particles: 1.3 },
+  low: { name: 'low', maxPixelRatio: 1, post: false, msaa: 0, shadowMap: 1024, grass: 0.16, leaves: 0.55, anisotropy: 4, particles: 0.5, mirror: 0 },
+  medium: { name: 'medium', maxPixelRatio: 1.25, post: true, msaa: 2, shadowMap: 2048, grass: 0.4, leaves: 0.8, anisotropy: 8, particles: 0.8, mirror: 0 },
+  high: { name: 'high', maxPixelRatio: 1.5, post: true, msaa: 4, shadowMap: 2048, grass: 0.7, leaves: 1, anisotropy: 16, particles: 1, mirror: 0.4 },
+  ultra: { name: 'ultra', maxPixelRatio: 2, post: true, msaa: 4, shadowMap: 4096, grass: 1, leaves: 1, anisotropy: 16, particles: 1.3, mirror: 0.6 },
 };
 
 const ORDER: readonly QualityName[] = ['low', 'medium', 'high', 'ultra'];

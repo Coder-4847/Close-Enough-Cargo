@@ -31,13 +31,38 @@ export interface Axle {
   slip: number;
 }
 
+/** What the rest of the game needs from anything you can drive. */
+export interface Craft {
+  readonly spec: VehicleSpec;
+  readonly chassis: TrackedBody;
+  readonly trailer: TrackedBody | null;
+  /** Whatever the cargo sits on. */
+  readonly deck: TrackedBody;
+  readonly axles: readonly Axle[];
+  readonly braking: boolean;
+  readonly reversing: boolean;
+  readonly throttle: number;
+  footing: number;
+  readonly fold: number;
+  readonly jackknifed: boolean;
+  readonly reach: { readonly back: number; readonly front: number };
+  readonly forwardSpeed: number;
+  /** Wheels on the road, or 1 for a hull in the water. */
+  readonly groundedCount: number;
+  applyTuning(): void;
+  place(pose: TruckPose): void;
+  savePose(): TruckPose;
+  drive(input: DriveInput, frontShare?: number, slope?: number): void;
+  sense(): void;
+}
+
 const vehicleFilter = { filterCategoryBits: LAYER.vehicle, filterMaskBits: 0xffff };
 const wheelFilter = { filterCategoryBits: LAYER.wheel, filterMaskBits: 0xffff & ~LAYER.cargo };
 /** Fold between cab and trailer beyond which the lorry counts as jackknifed, in radians. */
 const JACKKNIFE = 0.24;
 
 /** Any of the road vehicles: a cab on wheels, and maybe a trailer behind it. */
-export class Truck {
+export class Truck implements Craft {
   readonly chassis: TrackedBody;
   readonly trailer: TrackedBody | null = null;
   /** Whatever the cargo sits on: the trailer if there is one. */

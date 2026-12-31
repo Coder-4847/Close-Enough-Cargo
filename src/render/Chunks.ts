@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Route } from '../sim/Route';
+import type { Simulation } from '../sim/Simulation';
 import type { Debris } from './cargoModels';
 
 const MAX = 160;
@@ -62,8 +62,9 @@ export class Chunks {
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
 
-  update(dt: number, route: Route): void {
+  update(dt: number, sim: Simulation): void {
     if (dt <= 0) return;
+    const { route } = sim;
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const size = new THREE.Vector3();
@@ -72,7 +73,9 @@ export class Chunks {
       c.life -= dt;
       c.v.y -= 9.8 * dt;
       c.p.addScaledVector(c.v, dt);
-      const floor = route.floorAt(c.p.x) + c.size.y * 0.5 + 0.02;
+      const wet = sim.sea !== null && route.floorAt(c.p.x) < -0.5;
+      // Bits land in the water and bob there.
+      const floor = (wet ? sim.surfaceAt(c.p.x) : route.floorAt(c.p.x)) + c.size.y * 0.5 + 0.02;
       if (c.p.y < floor && c.p.z < 3.5) {
         c.p.y = floor;
         c.v.set(c.v.x * 0.55, Math.abs(c.v.y) * 0.32, c.v.z * 0.5);
@@ -80,7 +83,7 @@ export class Chunks {
         if (c.v.y < 0.4) {
           c.v.y = 0;
           c.turn.x *= 0.7;
-          c.turn.z = c.turn.z * 0.7 + route.angleAt(c.p.x) * 0.3;
+          c.turn.z = c.turn.z * 0.7 + sim.slopeAt(c.p.x, 1) * 0.3;
         }
       }
       c.turn.set(c.turn.x + c.spin.x * dt, c.turn.y + c.spin.y * dt, c.turn.z + c.spin.z * dt);

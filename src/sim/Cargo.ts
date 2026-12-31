@@ -2,7 +2,8 @@ import { Circle, Polygon, Vec2 } from 'planck';
 import { CARGO, type CargoDef, type CargoKind } from '../config/cargo';
 import { STEP_DT, type Tuning } from '../config/tuning';
 import { LAYER, type PhysicsWorld, type Pose, type TrackedBody } from '../physics/PhysicsWorld';
-import type { Truck } from './Truck';
+import { submerged, type Sea } from './Sea';
+import type { Craft } from './Truck';
 
 export interface CargoSpawn {
   readonly kind: CargoKind;
@@ -27,6 +28,8 @@ export class CargoItem {
   /** Where the straps hold it, in truck space. Null once snapped or never strapped. */
   strap: { readonly x: number; readonly y: number; readonly angle: number } | null = null;
   hopped = false;
+  /** Share of it under water. */
+  wet = 0;
   private peak = 0;
   private hit = 0;
   private groundTime = 0;
@@ -101,15 +104,60 @@ export class CargoItem {
   }
 
   /** Middle of the item, seen from the bed. */
-  localTo(truck: Truck): { x: number; y: number } {
+  localTo(truck: Craft): { x: number; y: number } {
     return truck.deck.body.getLocalPoint(this.body.getWorldCenter());
   }
 
   /** True when the item is somewhere on top of the truck, bonnet and roof included. */
-  isOn(truck: Truck): boolean {
+  isOn(truck: Craft): boolean {
     const p = this.localTo(truck);
     const { bed, nose, trailer } = truck.spec;
     return p.x > bed.from - 0.35 && p.x < (trailer ? bed.to + 1.2 : nose + 0.2) && p.y > 0 && p.y < 7;
+  }
+
+  /** Kilograms of water it pushes aside when fully under. More than its own weight, and it floats. */
+  get displaces(): number {
+    return this.area * this.def.depth * this.def.tight * 1000;
+  }
+
+  get floats(): boolean {
+    return this.displaces > this.def.mass;
+  }
+
+  private get area(): number {
+    const { shape } = this.def;
+    if (shape.type === 'circle') return Math.PI * shape.radius ** 2;
+    return shape.parts.reduce((s, part) => s + submerged(part, 0, 99, 0).area, 0);
+  }
+
+  /** Buoyancy and drag. `dry` is the top of the boat's sides where it sits, if it's aboard. */
+  swim(sea: Sea, dry: number | null, gravity: number): void {
+    const p = this.body.getPosition();
+    const y0 = sea.heightAt(p.x);
+    this.wet = 0;
+    if ((dry !== null && y0 < dry) || p.y - this.reach > y0) return;
+    const { shape } = this.def;
+    const outline: (readonly [number, number])[][] = shape.type === 'circle'
+      ? [Array.from({ length: 10 }, (_, i) => [Math.cos(i * 0.628) * shape.radius, Math.sin(i * 0.628) * shape.radius] as const)]
+      : shape.parts.map((part) => [...part]);
+    const slope = sea.slopeAt(p.x);
+    const whole = this.area;
+    const flow = sea.flowAt(p.x, p.y);
+    for (const part of outline) {
+      const under = submerged(part.map(([x, y]) => {
+        const w = this.body.getWorldPoint(new Vec2(x, y));
+        return [w.x, w.y] as const;
+      }), p.x, y0, slope);
+      if (under.area <= 0) continue;
+      const share = under.area / whole;
+      this.wet += share;
+      const lift = this.displaces * share * gravity;
+      const at = new Vec2(under.x, under.y);
+      const v = this.body.getLinearVelocityFromWorldPoint(at);
+      const drag = this.def.mass * share * 2.4;
+      this.body.applyForce(new Vec2(-slope * lift * 0.6 - (v.x - flow.x) * drag, lift - (v.y - flow.y) * drag), at, true);
+    }
+    this.body.applyTorque(-this.body.getAngularVelocity() * this.body.getInertia() * this.wet * 1.6, false);
   }
 
   touching(category: number): boolean {
@@ -132,7 +180,7 @@ export class CargoItem {
    * Straps pull an item back to where it was loaded, but only so hard. Shift too far and
    * they snap, which returns true. The truck feels the same pull in return.
    */
-  holdDown(truck: Truck, pull: number, give: number): boolean {
+  holdDown(truck: Craft, pull: number, give: number): boolean {
     if (!this.strap || pull <= 0) return false;
     const chassis = truck.deck.body;
     const p = this.localTo(truck);
@@ -166,9 +214,9 @@ export class CargoItem {
   }
 
   /** Returns true on the step the item is lost. */
-  checkLost(truck: Truck): boolean {
+  checkLost(truck: Craft): boolean {
     if (!this.aboard || this.lost) return false;
-    this.groundTime = this.touching(LAYER.ground) ? this.groundTime + STEP_DT : 0;
+    this.groundTime = this.touching(LAYER.ground) || (this.wet > 0.15 && !this.isOn(truck)) ? this.groundTime + STEP_DT : 0;
     const p = this.localTo(truck);
     const { bed } = truck.spec;
     if (this.groundTime < 0.12 && Math.hypot(p.x - (bed.from + bed.to) / 2, p.y) < 7.5 + (bed.to - bed.from) / 2) return false;

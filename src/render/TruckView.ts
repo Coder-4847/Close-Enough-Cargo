@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { NO_UPGRADES, type Upgrades } from '../company/upgrades';
 import { PICKUP } from '../config/tuning';
-import type { Truck } from '../sim/Truck';
+import type { Craft } from '../sim/Truck';
 import { Baker, rbox, slabOf, tube } from './Baker';
 import { PALETTE } from './palette';
 import { chrome, lamp, paint, plain } from './shading';
@@ -25,7 +25,7 @@ export interface VehicleView {
   readonly exhaust: { readonly x: number; readonly y: number; readonly z: number };
   readonly headlight: Headlight;
   equip(u: Readonly<Upgrades>, name: string): void;
-  update(truck: Truck, alpha: number, dt: number, lamps: number): void;
+  update(truck: Craft, alpha: number, dt: number, lamps: number): void;
   /** Takes the one headlight beam. There is only ever one, because adding lights rebuilds every shader. */
   mount(light: THREE.SpotLight): void;
 }
@@ -301,7 +301,7 @@ export class TruckView implements VehicleView {
     }
   }
 
-  update(truck: Truck, alpha: number, dt: number, lamps: number): void {
+  update(truck: Craft, alpha: number, dt: number, lamps: number): void {
     const pose = truck.chassis.pose(alpha);
     this.body.position.set(pose.x, pose.y, 0);
     this.body.rotation.z = pose.angle;

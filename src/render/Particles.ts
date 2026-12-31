@@ -3,7 +3,7 @@ import type { Mood } from './mood';
 
 const MAX = 700;
 const WHITE = new THREE.Color('#ffffff');
-export type PuffKind = 'dust' | 'smoke' | 'haze' | 'spark' | 'mud';
+export type PuffKind = 'dust' | 'smoke' | 'haze' | 'spark' | 'mud' | 'spray' | 'mist';
 interface Look {
   readonly colour: string;
   readonly gravity: number;
@@ -16,6 +16,8 @@ const LOOKS: Record<PuffKind, Look> = {
   dust: { colour: '#c9b99f', gravity: 0.2, drag: 2.2, grow: 3.2, life: 1.05, glow: 0 },
   smoke: { colour: '#8f8a84', gravity: 0.9, drag: 1.7, grow: 3.2, life: 1.1, glow: 0 },
   mud: { colour: '#5a3a22', gravity: -9.5, drag: 0.3, grow: 0.5, life: 0.75, glow: 0 },
+  spray: { colour: '#f2fbff', gravity: -10.5, drag: 0.35, grow: 0.9, life: 0.85, glow: 0 },
+  mist: { colour: '#e4f2f4', gravity: -0.9, drag: 1.5, grow: 2.6, life: 1.1, glow: 0 },
   haze: { colour: '#f1e8da', gravity: 0.35, drag: 0.3, grow: 3.4, life: 6, glow: 0 },
   spark: { colour: '#ffb648', gravity: -12, drag: 0.4, grow: -0.7, life: 0.5, glow: 7 },
 };
@@ -111,6 +113,16 @@ export class Particles {
 
   sparks(x: number, y: number, vx: number, n: number, z = 0.9): void {
     for (let i = 0; i < n * this.amount; i++) this.puff('spark', x, y, vx + (Math.random() - 0.5) * 5, 1 + Math.random() * 4, 0.05, 1, z);
+  }
+
+  /** Water thrown up from the surface. `power` runs from a slap at 0.2 to a wall of it at 1. */
+  splash(x: number, y: number, power: number, vx = 0, wide = 0.7): void {
+    const n = Math.round((5 + power * 26) * this.amount);
+    for (let i = 0; i < n; i++) {
+      const side = (Math.random() - 0.5) * 2;
+      this.puff('spray', x + side * wide, y + 0.05, vx + side * (1 + power * 3.4), (1.4 + Math.random() * 5.2) * (0.35 + power * 0.8), 0.16 + power * 0.26, 0.85);
+      if (i % 4 === 0) this.puff('mist', x + side * wide, y + 0.3, vx + side * 1.2, 1 + Math.random() * 2.4 * power, 0.5 + power * 0.8, 0.3);
+    }
   }
 
   clear(): void {

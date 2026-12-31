@@ -1,4 +1,4 @@
-import type { BiomeId, Route } from '../../sim/Route';
+import type { LandBiome, Route } from '../../sim/Route';
 
 export const ROAD_NEAR = 1.9;
 export const ROAD_FAR = -2.3;
@@ -86,8 +86,9 @@ export class Land {
     return base + (roll + hills) * (1 - this.flat(x, z)) + this.mound(x, z);
   }
 
-  get biome(): BiomeId {
-    return this.route.delivery?.biome ?? 'valley';
+  get biome(): LandBiome {
+    const biome = this.route.delivery?.biome ?? 'valley';
+    return biome === 'coral' || biome === 'storm' ? 'valley' : biome;
   }
 
   /** Room to put scenery here without hitting a building. */

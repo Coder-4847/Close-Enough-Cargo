@@ -1,9 +1,9 @@
 import { partsOf, saleState, upgradeCost, type Company } from '../company/company';
-import { VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
+import { isBoat, VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
 import { ROUTE_IDS, routeVehicle } from '../sim/routes';
 import { LEVELS, levelOf, MAX_NAME, nextLevel, reputationBonus, reputationWord } from '../company/company';
 import { newRoutesAt, newVehicleAt, ROUTE_LEVEL, starTargets, summary, vehicleFor, type Contract, type RouteId } from '../company/contracts';
-import { MAX_LEVEL, UPGRADE_IDS, UPGRADES, type Stat, type UpgradeId } from '../company/upgrades';
+import { MAX_LEVEL, partInfo, UPGRADE_IDS, type Stat, type UpgradeId } from '../company/upgrades';
 import { CARGO, type CargoKind } from '../config/cargo';
 import type { DeliveryRecord } from '../save/save';
 import type { BiomeId, Route } from '../sim/Route';
@@ -95,7 +95,7 @@ export function baseNotes(c: Company, jobs: number, cheapest: number | null): Re
         : `${next.need - next.have} more ${next.need - next.have === 1 ? 'star' : 'stars'} for ${gifts.length > 1 ? `${gifts.slice(0, -1).join(', ')} and ${gifts.at(-1)}` : gifts[0]}`,
     boardNote: `${jobs} jobs waiting`,
     shopNote: sale ? `${VEHICLES[sale].name} for sale, ${money(VEHICLES[sale].price)}` : cheapest === null ? 'Fully upgraded' : c.money >= cheapest ? 'You can afford a part' : `Next part ${money(cheapest)}`,
-    mapNote: `${ROUTE_IDS.filter((r) => ROUTE_LEVEL[r] <= level && c.fleet[routeVehicle(r)]).length} of ${Object.keys(ROUTE_LEVEL).length} roads open`,
+    mapNote: `${ROUTE_IDS.filter((r) => ROUTE_LEVEL[r] <= level && c.fleet[routeVehicle(r)]).length} of ${Object.keys(ROUTE_LEVEL).length} routes open`,
     reputation: bonus > 0 ? `${reputationWord(c.reputation)} +${Math.round(bonus * 100)}%` : reputationWord(c.reputation),
   };
 }
@@ -104,6 +104,8 @@ export const ROAD_NAME: Record<RouteId, string> = {
   'mill-lane': 'Mill Lane', 'windmill-ridge': 'Windmill Ridge', 'quarry-road': 'Quarry Road', 'timber-line': 'Timber Line',
   'lowbridge-canyon': 'Lowbridge Canyon', 'gulch-jump': 'Gulch Jump', 'cactus-crossing': 'Cactus Crossing', 'rattle-pass': 'Rattle Pass',
   'sled-run': 'Sled Run', 'big-grade': 'Big Grade', 'crumble-causeway': 'Crumble Causeway', 'long-white': 'The Long White',
+  'lagoon-run': 'Lagoon Run', 'tidewater-flats': 'Tidewater Flats', 'reef-road': 'Reef Road',
+  'driftwood-strait': 'Driftwood Strait', 'the-corkscrews': 'The Corkscrews', 'cape-calamity': 'Cape Calamity',
 };
 
 function goods(cargo: readonly CargoKind[]): string {
@@ -148,14 +150,14 @@ export function upgradeLines(c: Company, chosen: UpgradeId, v: VehicleId): strin
   if (!c.fleet[v]) {
     // Not yours yet, so show what it's for.
     const roads = ROUTE_IDS.filter((r) => routeVehicle(r) === v).map((r) => `<li><b>${ROAD_NAME[r]}</b><span>Level ${ROUTE_LEVEL[r]}, ${REGION_NAME[regionOf(r)]}</span></li>`);
-    return `<div class="opens"><p class="label">Roads it opens</p><ul>${roads.join('')}</ul></div>`;
+    return `<div class="opens"><p class="label">${isBoat(v) ? 'Crossings' : 'Roads'} it opens</p><ul>${roads.join('')}</ul></div>`;
   }
   return UPGRADE_IDS.map((id) => {
     const level = partsOf(c, v)[id];
     const cost = upgradeCost(c, id, v);
     const label = cost === null ? 'Done' : money(cost);
-    return `<button class="line${id === chosen ? ' chosen' : ''}${cost !== null && c.money >= cost ? ' afford' : ''}" data-do="chooseLine" data-arg="${id}"${id === chosen ? ' data-first' : ''} aria-label="${UPGRADES[id].name}, level ${level} of ${MAX_LEVEL}">
-  <span>${UPGRADES[id].name}</span>${pips(level)}<b>${label}</b></button>`;
+    return `<button class="line${id === chosen ? ' chosen' : ''}${cost !== null && c.money >= cost ? ' afford' : ''}" data-do="chooseLine" data-arg="${id}"${id === chosen ? ' data-first' : ''} aria-label="${partInfo(id, v).name}, level ${level} of ${MAX_LEVEL}">
+  <span>${partInfo(id, v).name}</span>${pips(level)}<b>${label}</b></button>`;
   }).join('');
 }
 
@@ -168,7 +170,7 @@ export function saleCard(c: Company, v: VehicleId): string {
   const rows: [string, string][] = [
     ['Safe load', `${t.cargo.rated.toLocaleString('en-GB')} kg`],
     ['Weight, empty', `${(kg / 1000).toFixed(1)} t`],
-    ['Bed length', `${(spec.bed.to - spec.bed.from).toFixed(1)} m`],
+    [spec.hull ? 'Deck length' : 'Bed length', `${(spec.bed.to - spec.bed.from).toFixed(1)} m`],
     ['Power', `${t.engine.powerKw} kW`],
   ];
   const label = state === 'ready' ? `Buy it for ${money(spec.price)}` : state === 'short' ? `${money(spec.price - c.money)} short` : `Sold from level ${spec.level}`;
@@ -180,9 +182,8 @@ export function saleCard(c: Company, v: VehicleId): string {
 }
 
 export function partCard(c: Company, id: UpgradeId, v: VehicleId, now: readonly Stat[], next: readonly Stat[] | null): string {
-  const def = UPGRADES[id];
+  const def = partInfo(id, v);
   const level = partsOf(c, v)[id];
-  const names = v === 'pickup' ? def.parts : def.truckParts;
   const show = (s: Stat): string => `${s.value.toFixed(s.digits)}${s.unit && s.unit !== '%' && s.unit !== '°' ? ' ' : ''}${s.unit}`;
   const rows = now
     .map((s, i) => {
@@ -192,7 +193,7 @@ export function partCard(c: Company, id: UpgradeId, v: VehicleId, now: readonly 
     .join('');
   const cost = upgradeCost(c, id, v);
   const short = cost === null ? 0 : cost - c.money;
-  return `<h3>${next ? names[level] : def.name}</h3>
+  return `<h3>${next ? def.parts[level] : def.name}</h3>
 <p class="fine">${next ? `${def.name}, level ${level + 1} of ${MAX_LEVEL}` : 'Fully upgraded'}</p>
 <p class="about">${def.about}</p>
 <table><tbody>${rows}</tbody></table>
@@ -202,7 +203,7 @@ export function partCard(c: Company, id: UpgradeId, v: VehicleId, now: readonly 
 </div>`;
 }
 
-const REGION_NAME: Record<BiomeId, string> = { valley: 'Green Valley', desert: 'Red Desert', frost: 'Frost Pass' };
+const REGION_NAME: Record<BiomeId, string> = { valley: 'Green Valley', desert: 'Red Desert', frost: 'Frost Pass', coral: 'Coral Coast', storm: 'Storm Sea' };
 interface Region {
   readonly roads: readonly RouteId[];
   readonly home: readonly [number, number];
@@ -227,6 +228,17 @@ const REGIONS: Record<BiomeId, Region> = {
     roads: ['sled-run', 'big-grade', 'crumble-causeway', 'long-white'], home: [88, 112], lineClass: 'river ice',
     land: 'M150 66l34-40 30 40M170 44l14 8 12-8M196 62l24-28 26 32M400 84l44-54 40 54M426 54l18 10 16-10M30 262l40-48 38 48M52 236l18 10 16-10M84 256l28-32 30 38M576 330l34-42 34 42M594 308l16 8 14-8M190 372l36-44 34 44M210 350l16 8 14-8',
     line: 'M0 330C70 300 120 330 170 306S270 360 340 344 470 380 640 366',
+  },
+  // Out here the outlines are islands and the line is a current.
+  coral: {
+    roads: ['lagoon-run', 'tidewater-flats', 'reef-road'], home: [74, 214], lineClass: 'river',
+    land: 'M0 90C60 96 116 130 112 190S70 300 0 320M0 116C44 122 90 146 88 192S52 274 0 292M286 60c26-18 70-12 76 8s-24 32-48 28-48-22-28-36zM300 68c14-8 40-6 44 4s-14 14-26 12-28-8-18-16zM452 214c22-16 62-12 68 6s-20 30-44 26-42-18-24-32zM560 330c24-14 60-8 62 10s-28 26-46 20-34-18-16-30zM190 336c20-12 48-8 50 6s-20 22-36 18-28-14-14-24z',
+    line: 'M130 30C210 60 220 130 330 134S500 90 560 130 610 220 640 226',
+  },
+  storm: {
+    roads: ['driftwood-strait', 'the-corkscrews', 'cape-calamity'], home: [82, 96], lineClass: 'river',
+    land: 'M0 180C70 176 140 150 150 96S130 20 120 0M0 152C54 150 112 130 122 90S108 22 98 0M640 116C580 130 552 186 566 242S610 330 640 340M640 146C602 156 582 196 592 238S620 296 640 306M250 40l14-20 12 14 12-18 14 26zM420 96l12-18 12 12 10-14 12 22zM330 330l14-22 12 14 14-20 14 30zM470 356l12-18 12 12 12-16 12 24z',
+    line: 'M170 24C230 70 330 40 400 60S500 130 490 200 540 340 520 400',
   },
 };
 export const REGION_IDS = Object.keys(REGIONS) as BiomeId[];
@@ -282,12 +294,36 @@ const PLACE: Record<RouteId, { readonly path: string; readonly x: number; readon
     path: 'M88 112 C120 230 200 292 300 296 S430 296 470 270 510 248 536 244', x: 536, y: 244,
     art: '<path d="M576 238v-34M561 212l30 17M561 229l30-17M571 206l5 5 5-5M571 236l5-5 5 5"/>',
   },
+  'lagoon-run': {
+    path: 'M74 214 C130 208 160 176 210 166 S280 130 318 104', x: 318, y: 104,
+    art: '<path d="M372 80c4-12 2-22-4-30M368 50c-10-6-18 0-20 6M368 50c10-6 18 0 20 6M368 50c-2-8 4-14 12-14M368 50c0-8-6-12-14-10"/>',
+  },
+  'tidewater-flats': {
+    path: 'M74 214 C150 236 200 270 260 262 S400 230 446 230', x: 446, y: 230,
+    art: '<path d="M474 206c4-8 18-8 22 0zM484 200v-6M526 238h26M532 246h14M526 206v22M526 210h6M526 216h4M526 222h6"/>',
+  },
+  'reef-road': {
+    path: 'M74 214 C120 300 200 316 290 310 S450 300 500 322 540 338 554 340', x: 554, y: 340,
+    art: '<path d="M586 376v-14M586 368c-6 0-10-4-10-10M586 366c6 0 10-4 10-10M586 362c0-6-3-8-3-12M612 376v-10M612 370c-4 0-7-3-7-8M612 370c4 0 7-3 7-8"/>',
+  },
+  'driftwood-strait': {
+    path: 'M82 96 C140 104 180 140 230 146 S310 144 344 138', x: 344, y: 138,
+    art: '<path d="M368 134l34-8M368 142l34-8M368 134a4 4 0 0 0 0 8M402 126a4 4 0 0 1 0 8M380 152l28 5M380 160l28 5M380 152a4 4 0 0 0 0 8"/>',
+  },
+  'the-corkscrews': {
+    path: 'M82 96 C96 180 150 230 220 236 S330 250 372 246', x: 372, y: 246,
+    art: '<path d="M424 236a5 5 0 1 1-6-5 10 10 0 1 1-6 14 15 15 0 0 0 24-2M418 222a19 19 0 0 1 20 16"/>',
+  },
+  'cape-calamity': {
+    path: 'M82 96 C70 220 130 310 230 316 S400 292 450 300 540 296 560 262', x: 560, y: 262,
+    art: '<path d="M590 246l4-30h10l4 30zM594 216v-8h10v8M592 208l7-6 7 6M586 204l-10-4M612 204l10-4"/>',
+  },
 };
 
 export const regionTabs = (c: Company, chosen: BiomeId): string => REGION_IDS.map((r) => {
   const open = REGIONS[r].roads.filter((id) => levelOf(c.stars) >= ROUTE_LEVEL[id]).length;
   const first = Math.min(...REGIONS[r].roads.map((id) => ROUTE_LEVEL[id]));
-  return tab('chooseRegion', r, REGION_NAME[r], open ? `${open} of 4 roads` : `Level ${first}`, r === chosen, open === 0);
+  return tab('chooseRegion', r, REGION_NAME[r], open ? `${open} of ${REGIONS[r].roads.length} ${r === 'coral' || r === 'storm' ? 'crossings' : 'roads'}` : `Level ${first}`, r === chosen, open === 0);
 }).join('');
 
 export function chart(c: Company, chosen: RouteId, jobs: readonly Contract[]): string {
@@ -318,7 +354,9 @@ export function roadCard(c: Company, id: RouteId, route: Route, record: Delivery
   const h = route.heights;
   const from = Math.round((0 - route.startX) / route.spacing);
   const to = Math.min(Math.round((route.finishX + 12 - route.startX) / route.spacing), h.length - 1);
-  const cut = h.slice(from, to);
+  // At sea the drawing shows how high the waves run.
+  const { sea } = route;
+  const cut = sea ? h.slice(from, to).map((_, i) => ((sea.rough[from + i] ?? 0) * sea.trains.reduce((n, t) => n + t.height * (0.5 + 0.5 * Math.sin((i * route.spacing * Math.PI * 2) / t.length)), 0)) * 4) : h.slice(from, to);
   const low = Math.min(...cut);
   const high = Math.max(...cut);
   // Same scale on every road, so a hill looks like a hill.
@@ -328,15 +366,15 @@ export function roadCard(c: Company, id: RouteId, route: Route, record: Delivery
   for (let i = 1; i < cut.length; i++) climb += Math.max((cut[i] ?? 0) - (cut[i - 1] ?? 0), 0);
   const open = levelOf(c.stars) >= ROUTE_LEVEL[id];
   const here = jobs.filter((j) => j.route === id).length;
-  const best = record ? `${money(record.pay)}` : 'Not driven yet';
+  const best = record ? `${money(record.pay)}` : sea ? 'Not sailed yet' : 'Not driven yet';
   return `<h3>${route.name}</h3>
 <p class="fine">${route.delivery?.idea}.</p>
 <svg class="profile" viewBox="0 0 300 80" preserveAspectRatio="none" aria-hidden="true"><path class="fill" d="M0,80 L${points.join(' L')} L300,80z"/><path class="edge" d="M${points.join(' L')}"/></svg>
 <table><tbody>
   <tr><th>Vehicle</th><td>${VEHICLES[routeVehicle(id)].name}</td></tr>
   <tr><th>Length</th><td>${route.finishX.toFixed(0)} m</td></tr>
-  <tr><th>Climb</th><td>${climb.toFixed(0)} m</td></tr>
-  <tr><th>Surface</th><td>${route.delivery?.surface.name}</td></tr>
+  <tr><th>${sea ? 'Biggest wave' : 'Climb'}</th><td>${sea ? `${(sea.trains.reduce((n, t) => n + t.height, 0) * Math.max(...sea.rough) * 2).toFixed(1)} m` : `${climb.toFixed(0)} m`}</td></tr>
+  <tr><th>${sea ? 'Water' : 'Surface'}</th><td>${route.delivery?.surface.name}</td></tr>
   <tr><th>Best pay</th><td>${best}</td></tr>
   ${record ? `<tr><th>Best stars</th><td class="won-stars">${STAR.repeat(record.stars) || 'None'}</td></tr>` : ''}
 </tbody></table>

@@ -7,7 +7,7 @@ import { CARGO } from '../src/config/cargo';
 import { createTuning, STEP_HZ, type Tuning } from '../src/config/tuning';
 import { createDeliveryRoutes, createRoute } from '../src/sim/routes';
 import { Simulation, type Departure } from '../src/sim/Simulation';
-import { NO_INPUT } from '../src/sim/Truck';
+import { NO_INPUT, type Truck } from '../src/sim/Truck';
 import { driveTrip, loadWithCrane, type Plan } from './robot';
 
 const routes = createDeliveryRoutes();
@@ -126,7 +126,7 @@ describe('contracts', () => {
 
 describe('upgrades', () => {
   it.each(['pickup', 'flatbed', 'artic'] as const)('improve every number on show, at every level, on the %s', (v) => {
-    const tuned = (u: Partial<Upgrades>): Tuning => fit(vehicleTuning(v), { ...NO_UPGRADES, ...u }, createTuning());
+    const tuned = (u: Partial<Upgrades>): Tuning => fit(vehicleTuning(v), { ...NO_UPGRADES, ...u }, createTuning(), v);
     for (const id of UPGRADE_IDS) {
       for (let n = 1; n <= 5; n++) {
         const before = stats(id, tuned({ [id]: n - 1 }), v);
@@ -173,10 +173,10 @@ describe('upgrades', () => {
     expect(speedAfter({ engine: 2, grip: 1 }, 2, 0.32)).toBeGreaterThan(speedAfter({ engine: 2 }, 2, 0.32) * 1.05);
     const sag = (u: Partial<Upgrades>): number => {
       const s = new Simulation(mill, tuned(u));
-      const empty = s.truck.rear.compression;
+      const empty = (s.truck as Truck).rear.compression;
       loadWithCrane(s, [[0, -1.4]]);
       expect(s.load[0]?.condition).toBe(100);
-      return s.truck.rear.compression - empty;
+      return (s.truck as Truck).rear.compression - empty;
     };
     expect(sag({ capacity: 1 })).toBeLessThan(sag({}) * 0.92);
   });

@@ -108,10 +108,11 @@ const TEMPLATE = `
       <span><span class="label">Condition</span> <span class="value" data-id="condition"></span></span>
       <span><span class="label">Items</span> <span class="value" data-id="items"></span></span>
       <span><span class="label">Pay</span> <span class="value" data-id="pay"></span></span>
+      <span class="water" data-id="waterBox" hidden><span class="label">Water</span> <span class="value" data-id="water"></span></span>
     </div>
     <div class="gap"></div>
     <div class="ticket speed" data-in="drive finished delivered"><span class="value" data-id="speed">0</span><span class="label">km/h</span></div>
-    <button class="depart" data-in="load" data-do="depart"><span>Drive off</span><kbd data-id="departKey"></kbd></button>
+    <button class="depart" data-in="load" data-do="depart"><span data-id="departLabel">Drive off</span><kbd data-id="departKey"></kbd></button>
     <button class="icon pause" data-in="load drive" data-do="pause" aria-label="Pause">${CHEVRON('M8 5v14M16 5v14')}</button>
   </div>
   <div class="notes"><p class="hint" role="status"></p><div class="toasts" aria-live="polite"></div></div>
@@ -119,7 +120,7 @@ const TEMPLATE = `
   <div class="scale" data-in="load">
     <div class="row"><span class="value" data-id="kg"></span><span class="zone" data-id="zone"></span><span class="value right" data-id="worth"></span></div>
     <div class="meter"><i></i><i class="over"></i><i class="serious"></i><b></b></div>
-    <div class="row balance"><span class="label">Tail</span><div class="beam"><i></i><b></b></div><span class="label">Nose</span><span class="label right" data-id="balance"></span></div>
+    <div class="row balance"><span class="label" data-id="tailLabel">Tail</span><div class="beam"><i></i><b></b></div><span class="label" data-id="noseLabel">Nose</span><span class="label right" data-id="balance"></span></div>
   </div>
   <dl class="keys" data-in="load"></dl>
 </div>
@@ -214,6 +215,7 @@ export class Ui {
   private readonly root: HTMLElement;
   private screen: Screen = 'menu';
   private hintText = '';
+  private afloat = false;
   private current: Device = 'keyboard';
 
   private get toastBox(): HTMLElement {
@@ -345,12 +347,18 @@ export class Ui {
   }
 
   /** Sets up the parts of the HUD that differ between a delivery and a test drive. */
-  trip(delivery: boolean, loading: boolean): void {
+  trip(delivery: boolean, loading: boolean, afloat = false): void {
+    this.afloat = afloat;
+    this.text('departLabel', afloat ? 'Cast off' : 'Drive off');
+    this.text('tailLabel', afloat ? 'Stern' : 'Tail');
+    this.text('noseLabel', afloat ? 'Bow' : 'Nose');
+    (this.root.querySelector('.scale') as HTMLElement).classList.toggle('afloat', afloat);
+    (this.root.querySelector('[data-id="waterBox"]') as HTMLElement).hidden = !afloat;
     document.body.dataset.trip = delivery ? 'delivery' : 'test';
     const button = (id: string): HTMLElement => this.root.querySelector(`[data-id="${id}"]`) as HTMLElement;
     button('reloadLabel').hidden = !delivery || loading;
     button('quitLabel').textContent = delivery ? 'Back to base' : 'Back';
-    button('restartLabel').textContent = !delivery ? 'Restart' : loading ? 'Empty the truck' : 'Restart with this load';
+    button('restartLabel').textContent = !delivery ? 'Restart' : loading ? `Empty the ${afloat ? 'boat' : 'truck'}` : 'Restart with this load';
     this.prompts(loading);
   }
 
@@ -377,6 +385,16 @@ export class Ui {
     const box = this.root.querySelector('.scale') as HTMLElement;
     box.dataset.zone = zoneNow;
     box.style.setProperty('--kg', String(Math.min(kg / full, 1)));
+    if (this.afloat) {
+      // 0.5 is level. The ends are where the deck goes under.
+      const off = Math.abs(frontShare - 0.5);
+      const end = frontShare < 0.5 ? 'Stern' : 'Bow';
+      box.style.setProperty('--front', String(Math.min(Math.max(frontShare, 0.02), 0.98)));
+      this.text('balance', off < 0.17 ? 'Level' : off < 0.34 ? `${end} heavy` : `${end} going under`);
+      box.classList.toggle('tail', off >= 0.17);
+      this.root.querySelector('.depart')?.classList.toggle('ready', ready);
+      return;
+    }
     box.style.setProperty('--front', String(Math.min(Math.max(frontShare / 0.56, 0), 0.97)));
     this.text('balance', frontShare > 0.32 ? 'Balanced' : frontShare > 0.27 ? 'Tail heavy' : trailer ? 'Wheels will spin' : 'Wheelie risk');
     box.classList.toggle('tail', frontShare <= 0.32);
@@ -399,6 +417,12 @@ export class Ui {
     this.text('condition', left ? `${Math.round(condition)}%` : '-');
     this.text('items', `${left}/${total}`);
     this.text('pay', money(pay));
+  }
+
+  /** Share of the way to sinking. */
+  water(share: number): void {
+    this.text('water', `${Math.round(share * 100)}%`);
+    this.root.querySelector('.water')?.classList.toggle('high', share > 0.3);
   }
 
   toast(text: string, bad = false): void {

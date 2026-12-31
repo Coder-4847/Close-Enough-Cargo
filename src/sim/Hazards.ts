@@ -2,7 +2,7 @@ import { Circle, Polygon, Vec2, type Body } from 'planck';
 import { STEP_DT } from '../config/tuning';
 import { LAYER, type PhysicsWorld, type TrackedBody } from '../physics/PhysicsWorld';
 import type { Route } from './Route';
-import type { Truck } from './Truck';
+import type { Craft } from './Truck';
 
 export type HazardEvent = 'rocks' | 'bells' | 'train' | 'trainHit' | 'collapse' | 'jackknife' | 'crumble' | 'fallen' | 'bogged';
 
@@ -69,7 +69,7 @@ export class Hazards {
   private bogged = 0;
   private wedged = 0;
 
-  constructor(private readonly physics: PhysicsWorld, private readonly route: Route, private readonly truck: Truck) {
+  constructor(private readonly physics: PhysicsWorld, private readonly route: Route, private readonly truck: Craft) {
     for (const r of route.rocks) {
       const y = route.heightAt(r.x) + r.drop + r.radius;
       const tracked = physics.addBody({ type: r.drop > 0 ? 'static' : 'dynamic', position: new Vec2(r.x, y), angularDamping: 0.8, linearDamping: 0.1 });

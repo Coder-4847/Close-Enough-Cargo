@@ -54,7 +54,8 @@ export class CameraRig {
   private yardFrame(sim: Simulation): CameraState {
     const { yard, pad, vehicle } = sim.route.delivery ?? { yard: { from: -17, to: -3 }, pad: 4.6, vehicle: 'pickup' as const };
     const tan = Math.tan(this.halfFov);
-    const right = pad - 0.6;
+    // Boats get some sea in front of them.
+    const right = sim.boat ? pad + 1.2 : pad - 0.6;
     const whole = right - yard.from + 1.6;
     // On small screens the big yards don't fit at a useful size, so the view follows the hook.
     const most = Math.max((this.screenHeight * this.aspect) / 27, 21);
@@ -70,7 +71,7 @@ export class CameraRig {
     const hook = sim.crane?.target.x ?? middle;
     return {
       x: Math.min(Math.max(hook, middle - spare), middle + spare),
-      y: sim.route.heightAt(0) + visible * (0.5 - below) - LOOK_LIFT,
+      y: sim.route.yardY + visible * (0.5 - below) - LOOK_LIFT,
       distance,
       dip: 0,
       look: 0,
@@ -94,7 +95,7 @@ export class CameraRig {
     const body = sim.truck.chassis.body;
     const p = body.getPosition();
     const v = body.getLinearVelocity();
-    const clearance = Math.max(p.y - sim.route.heightAt(p.x) - 1, 0);
+    const clearance = Math.max(p.y - sim.surfaceAt(p.x) - 1, 0);
 
     const lead = Math.min(Math.max(v.x * t.lookAhead, -t.lookAheadMax * 0.6), t.lookAheadMax);
     const airborne = sim.airTime > 0.15 ? Math.min(clearance / 4, 1) : 0;

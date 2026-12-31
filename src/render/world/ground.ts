@@ -3,10 +3,10 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { texture } from '../assets';
 import { Baker, hash, rbox, scatter, tube } from '../Baker';
 import { NOISE, paint, patch, plain } from '../shading';
-import type { BiomeId } from '../../sim/Route';
+import type { LandBiome } from '../../sim/Route';
 import { EDGE, LANE_Z, ROAD_FAR, ROAD_NEAR, type Land } from './Land';
 
-const BIOME: Record<BiomeId, number> = { valley: 0, desert: 1, frost: 2 };
+const BIOME: Record<LandBiome, number> = { valley: 0, desert: 1, frost: 2 };
 
 const WORLD_VERTEX = (extra = ''): ((s: string) => string) => (s) =>
   s
@@ -33,7 +33,7 @@ function grid(xs: number[], zs: number[], height: (x: number, z: number) => numb
 }
 
 /** Meadow near the road, a patchwork of fields further off. */
-function meadow(biome: BiomeId): THREE.MeshStandardMaterial {
+function meadow(biome: LandBiome): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, color: '#ffffff' });
   return patch(m, 'cec-meadow', (s) => {
     s.uniforms.uBiome = { value: BIOME[biome] };
@@ -108,7 +108,7 @@ function meadow(biome: BiomeId): THREE.MeshStandardMaterial {
 }
 
 /** Country tarmac: worn paint, wheel tracks, patches and cracks. Slippery roads look it: damp patches, or loose gravel. */
-function tarmac(surface: string, biome: BiomeId): THREE.MeshStandardMaterial {
+function tarmac(surface: string, biome: LandBiome): THREE.MeshStandardMaterial {
   const map = texture('asphalt_02_diff');
   const m = new THREE.MeshStandardMaterial({ map, normalMap: texture('asphalt_02_nor_gl'), roughness: 0.88 });
   m.normalScale.set(0.8, 0.8);
@@ -177,7 +177,7 @@ function tarmac(surface: string, biome: BiomeId): THREE.MeshStandardMaterial {
 }
 
 /** Earth layers with grit, getting darker towards the bottom. */
-function soil(biome: BiomeId): THREE.MeshStandardMaterial {
+function soil(biome: LandBiome): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 1, normalMap: null });
   return patch(m, 'cec-soil', (s) => {
     s.uniforms.uBiome = { value: BIOME[biome] };

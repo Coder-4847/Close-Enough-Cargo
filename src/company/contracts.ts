@@ -10,6 +10,7 @@ export type { RouteId };
 export const ROUTE_LEVEL: Record<RouteId, number> = {
   'mill-lane': 1, 'windmill-ridge': 2, 'quarry-road': 3, 'lowbridge-canyon': 4, 'gulch-jump': 5, 'sled-run': 6,
   'timber-line': 3, 'cactus-crossing': 4, 'big-grade': 5, 'rattle-pass': 5, 'crumble-causeway': 6, 'long-white': 6,
+  'lagoon-run': 4, 'tidewater-flats': 5, 'driftwood-strait': 5, 'the-corkscrews': 6, 'reef-road': 6, 'cape-calamity': 6,
 };
 
 export interface Contract {
@@ -165,6 +166,58 @@ export const CONTRACTS: readonly Contract[] = [
   {
     id: 'firewood', client: 'Outpost Nine', title: 'Winter fuel', note: 'Bring wood. Bring all the wood.',
     route: 'long-white', level: 6, cargo: ['log', 'log', 'log', 'log', 'log', 'log', 'pipe', 'pipe', 'boat'], rate: 3.2, ask: 0.55, clause: { kind: 'count', value: 6, pay: 1100 },
+  },
+
+  // By coaster
+  {
+    id: 'beach-bar', client: 'The Listing Parrot', title: 'Opening night', note: 'The bar is ready. The bar is also empty.',
+    route: 'lagoon-run', level: 4, cargo: ['barrel', 'barrel', 'barrel', 'fridge', 'crate', 'crate', 'piano', 'sofa', 'watermelon', 'watermelon'], rate: 2.1, ask: 0.55, clause: { kind: 'count', value: 7, pay: 300 },
+  },
+  {
+    id: 'island-piano', client: 'Isla Bonanza Resort', title: 'Three pianos, one island', note: 'It is going to be a very specific holiday.',
+    route: 'lagoon-run', level: 4, cargo: ['piano', 'piano', 'piano', 'vase', 'vase', 'crate', 'crate', 'sofa'], rate: 2, ask: 0.55, clause: { kind: 'careful', value: 70, pay: 360 },
+  },
+  {
+    id: 'sandcastle', client: 'Turtle Bank Rangers', title: 'Turtles need fridges', note: 'For the ice cream. Please do not ask the turtles.',
+    route: 'tidewater-flats', level: 5, cargo: ['fridge', 'fridge', 'fridge', 'crate', 'crate', 'barrel', 'barrel', 'boat', 'tyres'], rate: 2.6, ask: 0.55, clause: { kind: 'careful', value: 75, pay: 440 },
+  },
+  {
+    id: 'shallow-grave', client: 'Low Tide Antiques', title: 'Mind the bottom', note: 'The boat has one too. They must not meet.',
+    route: 'tidewater-flats', level: 5, cargo: ['piano', 'vase', 'vase', 'drum', 'sofa', 'crate', 'crate', 'fridge'], rate: 2.6, ask: 0.5, clause: { kind: 'rush', value: 70, pay: 420 },
+  },
+  {
+    id: 'more-wood', client: 'Strait Timber', title: 'More wood', note: 'Yes, there is wood in the water. This is different wood.',
+    route: 'driftwood-strait', level: 5, cargo: ['log', 'log', 'log', 'barrel', 'barrel', 'crate', 'crate', 'tyres'], rate: 2.6, ask: 0.55, clause: { kind: 'heavy', value: 1300, pay: 460 },
+  },
+  {
+    id: 'lifeboat', client: 'Strait Rescue', title: 'A boat for the boat', note: 'Theirs sank. They would rather not talk about it.',
+    route: 'driftwood-strait', level: 5, cargo: ['boat', 'crate', 'crate', 'fridge', 'barrel', 'barrel', 'tyres', 'sofa'], rate: 2.8, ask: 0.55, clause: { kind: 'count', value: 5, pay: 420 },
+  },
+  {
+    id: 'ringmaster', client: 'Spindrift Circus', title: 'The show must go round', note: 'They wanted a venue with atmosphere.',
+    route: 'the-corkscrews', level: 6, cargo: ['piano', 'barrel', 'barrel', 'barrel', 'sofa', 'crate', 'crate', 'watermelon', 'tyres'], rate: 3.6, ask: 0.55, clause: { kind: 'careful', value: 65, pay: 620 },
+  },
+  {
+    id: 'lighthouse', client: 'Keeper of the Corkscrew Light', title: 'Forty years of post', note: 'He has asked that nobody spill the news.',
+    route: 'the-corkscrews', level: 6, cargo: ['crate', 'crate', 'crate', 'crate', 'fridge', 'sofa', 'vase', 'vase', 'drum'], rate: 3.8, ask: 0.55, clause: { kind: 'rush', value: 64, pay: 640 },
+  },
+
+  // By barge
+  {
+    id: 'boxes-again', client: 'Rattlesnake Freight', title: 'The boxes again', note: 'The humming one has started singing.',
+    route: 'reef-road', level: 6, cargo: ['container', 'container', 'container', 'container', 'drum', 'girder', 'girder'], rate: 2.7, ask: 0.55, clause: { kind: 'heavy', value: 5200, pay: 1300 },
+  },
+  {
+    id: 'reef-parking', client: 'Coral Coast Council', title: 'A car park at sea', note: 'Nobody has a car there yet. That is where you come in.',
+    route: 'reef-road', level: 6, cargo: ['car', 'car', 'car', 'boat', 'boat', 'pipe', 'pipe'], rate: 2.7, ask: 0.55, clause: { kind: 'careful', value: 65, pay: 1400 },
+  },
+  {
+    id: 'rig', client: 'Storm Sea Drilling', title: 'Things for the rig', note: 'They sent the weather forecast. It is just a scream.',
+    route: 'cape-calamity', level: 6, cargo: ['girder', 'girder', 'girder', 'container', 'container', 'container', 'drum', 'drum'], rate: 3.4, ask: 0.5, clause: { kind: 'heavy', value: 5600, pay: 1700 },
+  },
+  {
+    id: 'three-founders', client: 'The Cape Founders Society', title: 'Third time lucky', note: 'This statue faces the sea. So did the last one, briefly.',
+    route: 'cape-calamity', level: 6, cargo: ['statue', 'container', 'container', 'car', 'boat', 'drum', 'log', 'log'], rate: 3.4, ask: 0.5, clause: { kind: 'careful', value: 55, pay: 1900 },
   },
 ];
 

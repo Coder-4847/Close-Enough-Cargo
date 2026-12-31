@@ -1,5 +1,5 @@
 import type { Tuning } from '../config/tuning';
-import { VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
+import { isBoat, VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
 
 export type UpgradeId = 'engine' | 'suspension' | 'grip' | 'brakes' | 'capacity' | 'straps';
 export type Upgrades = Record<UpgradeId, number>;
@@ -17,6 +17,15 @@ export interface UpgradeDef {
   /** The same, on anything bigger than the pickup. */
   readonly truckParts: readonly [string, string, string, string, string];
   readonly apply: (t: Tuning, level: number) => void;
+  /** The same slot on a boat, where it means something else. */
+  readonly boat: BoatPart;
+}
+
+export interface BoatPart {
+  readonly name: string;
+  readonly about: string;
+  readonly parts: readonly [string, string, string, string, string];
+  readonly apply: (t: Tuning, level: number) => void;
 }
 
 export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
@@ -30,6 +39,14 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
       t.engine.powerKw *= 1 + n * 0.24;
       t.engine.topSpeed += n * 1.8;
     },
+    boat: {
+      name: 'Engine', about: 'More push. Waves arrive sooner, and so do you.',
+      parts: ['Bigger funnel', 'Second cylinder', 'Twin funnels', 'Marine diesel', 'Turbo diesel'],
+      apply: (t, n) => {
+        t.boat.thrust *= 1 + n * 0.15;
+        t.engine.powerKw *= 1 + n * 0.22;
+      },
+    },
   },
   suspension: {
     name: 'Suspension',
@@ -42,6 +59,15 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
       t.suspension.travel += n * 0.03;
       t.suspension.lift += n * 0.035;
     },
+    boat: {
+      name: 'Keel', about: 'Pitches less and settles sooner, so the deck stays under the cargo.',
+      parts: ['Bilge keels', 'Deep keel', 'Bulb bow', 'Ballast keel', 'Stabiliser fins'],
+      apply: (t, n) => {
+        t.boat.heave += n * 0.45;
+        t.chassis.inertia *= 1 + n * 0.09;
+        t.boat.trim *= 1 + n * 0.08;
+      },
+    },
   },
   grip: {
     name: 'Tyres',
@@ -51,6 +77,14 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
     apply: (t, n) => {
       t.wheels.grip += n * 0.2;
     },
+    boat: {
+      name: 'Propeller', about: 'Bites deeper, slips less, and keeps pushing when the stern lifts.',
+      parts: ['New blades', 'Bronze propeller', 'Four blades', 'Propeller ring', 'Contra-rotating pair'],
+      apply: (t, n) => {
+        t.boat.drag *= 1 - n * 0.055;
+        t.boat.grab += n * 0.08;
+      },
+    },
   },
   brakes: {
     name: 'Brakes',
@@ -59,6 +93,13 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
     truckParts: ['Fresh shoes', 'Bigger drums', 'Air brakes', 'Discs all round', 'Engine brake'],
     apply: (t, n) => {
       t.brakes.maxTorque *= 1 + n * 0.16;
+    },
+    boat: {
+      name: 'Reverse gear', about: 'Boats have no brakes. This is the next best thing.',
+      parts: ['Oiled gearbox', 'Quick clutch', 'Reversing buckets', 'Bow thruster', 'Emergency astern'],
+      apply: (t, n) => {
+        t.boat.astern += n * 0.13;
+      },
     },
   },
   capacity: {
@@ -73,6 +114,16 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
       t.chassis.wheelieBelow -= n * 0.022;
       t.chassis.tailgate += n * 0.05;
     },
+    boat: {
+      name: 'Buoyancy', about: 'Floats higher with the same load. Taller sides and a bigger pump deal with the rest.',
+      parts: ['Second pump', 'Side floats', 'Raised sides', 'Double hull', 'Sponsons'],
+      apply: (t, n) => {
+        t.cargo.rated += n * Math.round(t.cargo.rated * 0.0257) * 10;
+        t.boat.lift *= 1 + n * 0.07;
+        t.boat.pump *= 1 + n * 0.35;
+        t.chassis.tailgate += n * 0.04;
+      },
+    },
   },
   straps: {
     name: 'Cargo straps',
@@ -84,14 +135,24 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
       t.cargo.strapPull += [0, 6, 11, 17, 24, 34][n] ?? 0;
       t.cargo.strapGive += n * 0.03;
     },
+    boat: {
+      name: 'Cargo straps', about: 'Holds the load where you left it. Pull hard enough and they snap.',
+      parts: ['Better rope', 'Webbing', 'Ratchet straps', 'Double ratchets', 'Freight chains'],
+      apply: (t, n) => UPGRADES.straps.apply(t, n),
+    },
   },
 };
+/** What an upgrade is called, says and fits on this vehicle. */
+export function partInfo(id: UpgradeId, v: VehicleId): { readonly name: string; readonly about: string; readonly parts: readonly string[] } {
+  const def = UPGRADES[id];
+  return isBoat(v) ? def.boat : { name: def.name, about: def.about, parts: v === 'pickup' ? def.parts : def.truckParts };
+}
 export const UPGRADE_IDS = Object.keys(UPGRADES) as UpgradeId[];
 
 /** Copies the base tuning into `out`, then fits the upgrades. */
-export function fit(base: Tuning, levels: Readonly<Upgrades>, out: Tuning): Tuning {
+export function fit(base: Tuning, levels: Readonly<Upgrades>, out: Tuning, vehicle: VehicleId = 'pickup'): Tuning {
   for (const group of Object.keys(base) as (keyof Tuning)[]) Object.assign(out[group], base[group]);
-  for (const id of UPGRADE_IDS) UPGRADES[id].apply(out, levels[id]);
+  for (const id of UPGRADE_IDS) (isBoat(vehicle) ? UPGRADES[id].boat : UPGRADES[id]).apply(out, levels[id]);
   return out;
 }
 
@@ -146,6 +207,7 @@ const sag = (t: Tuning, v: VehicleId): number => {
 /** The numbers shown in the workshop. All come from the tuning the truck really drives with. */
 export function stats(id: UpgradeId, t: Tuning, vehicle: VehicleId = 'pickup'): readonly Stat[] {
   const { wheelRadius, bed, droopY } = VEHICLES[vehicle];
+  if (isBoat(vehicle)) return boatStats(id, t, vehicle);
   switch (id) {
     case 'engine':
       return [
@@ -180,5 +242,55 @@ export function stats(id: UpgradeId, t: Tuning, vehicle: VehicleId = 'pickup'): 
         { name: 'Holding pull', value: t.cargo.strapPull / t.world.gravity, unit: 'g', digits: 1 },
         { name: 'Shift before it snaps', value: t.cargo.strapPull ? t.cargo.strapGive * 100 : 0, unit: 'cm', digits: 0 },
       ];
+  }
+}
+
+/** Metres of hull below the water, level and in still water. */
+const draught = (t: Tuning, v: VehicleId, load: number): number => (t.chassis.mass + load) / (t.boat.lift * (VEHICLES[v].nose - VEHICLES[v].rear) * 0.9);
+
+/** Speed at which the push matches the drag, with the rated load, m/s. */
+function flatOut(t: Tuning, v: VehicleId): number {
+  const m = t.chassis.mass + ratedNew(v);
+  let speed = 1;
+  while (speed < 40 && Math.min(t.boat.thrust, (t.engine.powerKw * 1000) / speed) > m * t.boat.drag * speed * speed) speed += 0.05;
+  return speed;
+}
+
+function boatStats(id: UpgradeId, t: Tuning, v: VehicleId): readonly Stat[] {
+  const m = t.chassis.mass + ratedNew(v);
+  switch (id) {
+    case 'engine':
+      return [
+        { name: 'Top speed, loaded', value: flatOut(t, v) * 1.944, unit: 'kn', digits: 1 },
+        { name: 'Power', value: t.engine.powerKw, unit: 'kW', digits: 0 },
+        { name: 'Push', value: t.boat.thrust / 1000, unit: 'kN', digits: 1 },
+      ];
+    case 'suspension':
+      return [
+        { name: 'Steadiness', value: t.boat.heave * 10, unit: '', digits: 0 },
+        { name: 'Trim control', value: t.boat.trim * 10, unit: '', digits: 0 },
+      ];
+    case 'grip':
+      return [
+        { name: 'Top speed, loaded', value: flatOut(t, v) * 1.944, unit: 'kn', digits: 1 },
+        { name: 'Bites when clear by', value: t.boat.grab * 100, unit: 'cm', digits: 0 },
+      ];
+    case 'brakes': {
+      const push = (t.boat.thrust * t.boat.astern) / m;
+      return [
+        { name: '10 knots to stop', value: 5.144 ** 2 / (2 * (push + t.boat.drag * 13)), unit: 'm', digits: 1, less: true },
+        { name: 'Push astern', value: (t.boat.thrust * t.boat.astern) / 1000, unit: 'kN', digits: 1 },
+      ];
+    }
+    case 'capacity': {
+      const { hull, droopY } = VEHICLES[v];
+      return [
+        { name: 'Safe load', value: t.cargo.rated, unit: 'kg', digits: 0 },
+        { name: 'Dry side when loaded', value: (-droopY - draught(t, v, ratedNew(v)) + (hull?.side ?? 0) + t.chassis.tailgate) * 100, unit: 'cm', digits: 0 },
+        { name: 'Pump', value: t.boat.pump, unit: 'kg/s', digits: 0 },
+      ];
+    }
+    case 'straps':
+      return stats(id, t);
   }
 }

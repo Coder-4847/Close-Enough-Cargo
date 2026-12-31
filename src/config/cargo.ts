@@ -19,6 +19,10 @@ export interface CargoDef {
   /** Percent of condition lost per m/s beyond that. */
   readonly fragility: number;
   readonly pay: number;
+  /** Metres from front to back. */
+  readonly depth: number;
+  /** Share of its size that keeps the water out. Together with its weight this decides whether it floats. */
+  readonly tight: number;
 }
 
 const box = (w: number, h: number, x = 0, y = 0): Point[] => [
@@ -49,6 +53,8 @@ export const CARGO: Record<CargoKind, CargoDef> = {
     toughness: 3.4,
     fragility: 6,
     pay: 60,
+    depth: 0.9,
+    tight: 0.35,
   },
   barrel: {
     name: 'Barrel',
@@ -60,6 +66,8 @@ export const CARGO: Record<CargoKind, CargoDef> = {
     toughness: 4.2,
     fragility: 4,
     pay: 75,
+    depth: 0.9,
+    tight: 0.5,
   },
   sofa: {
     name: 'Sofa',
@@ -72,6 +80,8 @@ export const CARGO: Record<CargoKind, CargoDef> = {
     toughness: 5,
     fragility: 3,
     pay: 90,
+    depth: 0.85,
+    tight: 0.2,
   },
   watermelon: {
     name: 'Watermelon',
@@ -83,6 +93,8 @@ export const CARGO: Record<CargoKind, CargoDef> = {
     toughness: 2.6,
     fragility: 16,
     pay: 40,
+    depth: 0.42,
+    tight: 0.36,
   },
   tyres: {
     name: 'Tyres',
@@ -94,6 +106,8 @@ export const CARGO: Record<CargoKind, CargoDef> = {
     toughness: 9,
     fragility: 1.5,
     pay: 45,
+    depth: 0.84,
+    tight: 0.12,
   },
   fridge: {
     name: 'Fridge',
@@ -105,6 +119,8 @@ export const CARGO: Record<CargoKind, CargoDef> = {
     toughness: 3,
     fragility: 8,
     pay: 130,
+    depth: 0.75,
+    tight: 0.3,
   },
   vase: {
     name: 'Vase',
@@ -122,6 +138,8 @@ export const CARGO: Record<CargoKind, CargoDef> = {
     toughness: 2,
     fragility: 20,
     pay: 160,
+    depth: 0.4,
+    tight: 0.1,
   },
   piano: {
     name: 'Piano',
@@ -133,50 +151,52 @@ export const CARGO: Record<CargoKind, CargoDef> = {
     toughness: 2.8,
     fragility: 9,
     pay: 320,
+    depth: 0.6,
+    tight: 0.18,
   },
 
   // Truck cargo
   log: {
     name: 'Log',
     shape: { type: 'polygons', parts: [box(4.4, 0.52)] },
-    size: [4.4, 0.52], mass: 520, friction: 0.42, bounce: 0.04, toughness: 6, fragility: 1.5, pay: 190,
+    size: [4.4, 0.52], mass: 520, friction: 0.42, bounce: 0.04, toughness: 6, fragility: 1.5, pay: 190, depth: 0.52, tight: 0.65
   },
   pipe: {
     name: 'Pipe',
     shape: { type: 'circle', radius: 0.62 },
-    size: [1.24, 1.24], mass: 480, friction: 0.55, bounce: 0.05, toughness: 3.2, fragility: 6, pay: 230,
+    size: [1.24, 1.24], mass: 480, friction: 0.55, bounce: 0.05, toughness: 3.2, fragility: 6, pay: 230, depth: 2.2, tight: 0.1
   },
   car: {
     name: 'Car',
     // Rolls a little, whatever the handbrake says.
     shape: { type: 'polygons', parts: [[[-1.9, -0.62], [1.9, -0.62], [1.95, 0.02], [1.75, 0.12], [-1.8, 0.16], [-1.95, 0]], [[-1.35, 0.1], [0.95, 0.1], [0.35, 0.68], [-0.95, 0.68]]] },
-    size: [3.9, 1.36], mass: 900, friction: 0.24, bounce: 0.12, toughness: 2.6, fragility: 9, pay: 620,
+    size: [3.9, 1.36], mass: 900, friction: 0.24, bounce: 0.12, toughness: 2.6, fragility: 9, pay: 620, depth: 1.7, tight: 0.2
   },
   statue: {
     name: 'Giant statue',
     shape: { type: 'polygons', parts: [box(1.7, 0.6, 0, -1.4), [[-0.55, -1.1], [0.55, -1.1], [0.72, 0.4], [0.5, 1.1], [-0.5, 1.1], [-0.72, 0.4]], box(0.62, 0.66, 0, 1.37)] },
-    size: [1.7, 3.4], mass: 1350, friction: 0.62, bounce: 0.02, toughness: 2.3, fragility: 11, pay: 980,
+    size: [1.7, 3.4], mass: 1350, friction: 0.62, bounce: 0.02, toughness: 2.3, fragility: 11, pay: 980, depth: 1.2, tight: 0.15
   },
   drum: {
     name: 'Cable drum',
     shape: { type: 'circle', radius: 0.86 },
-    size: [1.72, 1.72], mass: 700, friction: 0.6, bounce: 0.08, toughness: 4.2, fragility: 4, pay: 340,
+    size: [1.72, 1.72], mass: 700, friction: 0.6, bounce: 0.08, toughness: 4.2, fragility: 4, pay: 340, depth: 1.2, tight: 0.2
   },
   container: {
     name: 'Container',
     shape: { type: 'polygons', parts: [box(3.2, 2)] },
-    size: [3.2, 2], mass: 1250, friction: 0.5, bounce: 0.02, toughness: 4.6, fragility: 3, pay: 560,
+    size: [3.2, 2], mass: 1250, friction: 0.5, bounce: 0.02, toughness: 4.6, fragility: 3, pay: 560, depth: 2, tight: 0.16
   },
   girder: {
     name: 'Girder',
     shape: { type: 'polygons', parts: [box(6.2, 0.46)] },
-    size: [6.2, 0.46], mass: 850, friction: 0.32, bounce: 0.03, toughness: 7, fragility: 1.2, pay: 330,
+    size: [6.2, 0.46], mass: 850, friction: 0.32, bounce: 0.03, toughness: 7, fragility: 1.2, pay: 330, depth: 0.4, tight: 0.1
   },
   boat: {
     name: 'Rowing boat',
     // A round bottom on a flat bed. It rocks.
     shape: { type: 'polygons', parts: [[[-1.9, 0.3], [-1.5, -0.12], [-0.8, -0.36], [0, -0.42], [0.8, -0.36], [1.5, -0.12], [1.9, 0.3], [0, 0.3]]] },
-    size: [3.8, 0.84], mass: 330, friction: 0.45, bounce: 0.15, toughness: 3, fragility: 8, pay: 420,
+    size: [3.8, 0.84], mass: 330, friction: 0.45, bounce: 0.15, toughness: 3, fragility: 8, pay: 420, depth: 1.3, tight: 0.4
   },
 };
 

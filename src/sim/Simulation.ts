@@ -2,12 +2,15 @@ import { CARGO, YARD, type YardItem } from '../config/cargo';
 import { STEP_DT, type Tuning } from '../config/tuning';
 import { VEHICLES, type VehicleId } from '../config/vehicles';
 import { LAYER, PhysicsWorld } from '../physics/PhysicsWorld';
+import { Boat } from './Boat';
 import { CargoItem, type CargoSpawn } from './Cargo';
 import { Hazards } from './Hazards';
 import { Crane, NO_CRANE, type CraneInput } from './Crane';
 import type { Route } from './Route';
 import { cargoPay, payslip, type Deal, type Payslip, type StyleId } from './scoring';
-import { NO_INPUT, Truck, type DriveInput, type TruckPose } from './Truck';
+import type { Sea } from './Sea';
+import { NO_INPUT, Truck, type Craft, type DriveInput, type TruckPose } from './Truck';
+import { Waters } from './Waters';
 
 export interface LandingEvent {
   /** Speed into the ground, m/s. */
@@ -27,6 +30,9 @@ export interface TripStats {
 export interface Departure {
   readonly truck: TruckPose;
   readonly cargo: readonly CargoSpawn[];
+  /** The sea's clock, so a restart meets the same waves. */
+  readonly clock?: number;
+  readonly bilge?: number;
 }
 
 /** The contract, as far as physics and pay care. */
@@ -40,7 +46,10 @@ export type Phase = 'loading' | 'driving';
 /** One attempt at a route. Restarting means making a new one, so nothing can leak between runs. */
 export class Simulation {
   readonly physics: PhysicsWorld;
-  readonly truck: Truck;
+  readonly truck: Craft;
+  /** Set on the water. */
+  readonly boat: Boat | null = null;
+  readonly waters: Waters | null = null;
   readonly hazards: Hazards;
   readonly stats: TripStats = { time: 0, topSpeed: 0, longestAir: 0 };
   airTime = 0;
@@ -59,6 +68,9 @@ export class Simulation {
   readonly styles: Partial<Record<StyleId, number>> = {};
   /** Set once the truck has stopped in the bay. */
   result: Payslip | null = null;
+  /** How the boat sits, with the bobbing smoothed out. 0 and 1 are where one end of the deck reaches the water. */
+  private trim = 0.5;
+  private parkedAt: number | null = null;
   private started = false;
   private braked = false;
   private stoppedInBay = 0;
@@ -79,14 +91,30 @@ export class Simulation {
     this.physics.addRoofs(route);
     this.physics.addWall(route.startX + 8, route.heightAt(route.startX + 8), 40);
     this.physics.addWall(route.endX - 8, route.heightAt(route.endX - 8), 40);
-    this.truck = new Truck(this.physics, tuning, spec, route.spawnX, route.heightAt(route.spawnX));
+    if (route.sea) {
+      this.waters = new Waters(this.physics, route, tuning.world.gravity);
+      if (departure?.clock) this.waters.sea.time = departure.clock;
+      this.boat = new Boat(this.physics, tuning, spec, this.waters.sea, route.spawnX);
+      this.truck = this.boat;
+    } else this.truck = new Truck(this.physics, tuning, spec, route.spawnX, route.heightAt(route.spawnX));
     this.hazards = new Hazards(this.physics, route, this.truck);
     this.hazards.stiffness = tuning.suspension.stiffness;
+    this.physics.world.on('post-solve', (contact, impulse) => {
+      const total = impulse.normalImpulses.reduce((a, b) => a + b, 0);
+      const fixtures = [contact.getFixtureA(), contact.getFixtureB()] as const;
+      fixtures.forEach((f, i) => {
+        const item = f.getBody().getUserData();
+        if (item instanceof CargoItem) item.feel(total);
+        const other = fixtures[1 - i];
+        if (this.boat && f.getBody() === this.boat.chassis.body && other && other.getFilterCategoryBits() & (LAYER.ground | LAYER.rock)) this.boat.feel(total);
+      });
+    });
     if (!route.delivery) return;
 
-    const floor = route.heightAt(route.spawnX);
+    const floor = route.yardY;
     if (departure) {
       this.truck.place(departure.truck);
+      if (this.boat) this.boat.bilge = departure.bilge ?? 0;
       for (const c of departure.cargo) {
         const item = new CargoItem(this.physics, tuning, c.kind, c.pose, c.condition);
         item.aboard = c.aboard;
@@ -95,6 +123,7 @@ export class Simulation {
       this.beginTrip();
     } else {
       this.phase = 'loading';
+      this.boat?.moor(route.spawnX);
       const tops: number[] = [];
       (this.job?.yard ?? YARD).forEach((y, i) => {
         const h = CARGO[y.kind].size[1];
@@ -107,18 +136,24 @@ export class Simulation {
         this.physics,
         tuning,
         this.cargo,
-        { from: route.delivery.yard.from, to: spec.bed.to + 3.25, y: floor + spec.crane.height, floor },
+        { from: route.delivery.yard.from, to: spec.bed.to + 3.25, y: floor + spec.crane.height, floor, ...(route.sea && { edge: route.sea.quay[0] }) },
         spec.bed.from - 1.6,
         spec.crane.strength,
       );
     }
-    this.physics.world.on('post-solve', (contact, impulse) => {
-      const total = impulse.normalImpulses.reduce((a, b) => a + b, 0);
-      for (const f of [contact.getFixtureA(), contact.getFixtureB()]) {
-        const item = f.getBody().getUserData();
-        if (item instanceof CargoItem) item.feel(total);
-      }
-    });
+  }
+
+  get sea(): Sea | null {
+    return this.waters?.sea ?? null;
+  }
+
+  /** Whatever the vehicle travels on: the road, or the water as it is right now. */
+  surfaceAt(x: number): number {
+    return this.sea ? this.sea.heightAt(x) : this.route.heightAt(x);
+  }
+
+  slopeAt(x: number, span: number): number {
+    return this.sea ? Math.atan(this.sea.slopeAt(x, span)) : this.route.angleAt(x, span);
   }
 
   /** Items on the truck right now, not counting one still on the hook. */
@@ -128,8 +163,9 @@ export class Simulation {
       : this.cargo.filter((c) => c.aboard && !c.lost);
   }
 
-  /** Share of the weight on the front wheels, or on the coupling if there's a trailer. Wheelies near zero. */
+  /** Share of the weight on the front wheels, or for a boat how far forward the weight is: 0.5 is level. or on the coupling if there's a trailer. Wheelies near zero. */
   get frontShare(): number {
+    if (this.boat) return this.trim;
     const { trailer } = this.truck.spec;
     const { chassis } = this.tuning;
     let total = trailer ? trailer.mass : chassis.mass;
@@ -140,7 +176,7 @@ export class Simulation {
     }
     const wheels = this.truck.axles.filter((a) => a.spec.role === (trailer ? 'trailer' : 'rear'));
     const back = wheels.reduce((n, a) => n + a.localX, 0) / wheels.length;
-    const front = trailer ? trailer.kingpin[0] : this.truck.front.localX;
+    const front = trailer ? trailer.kingpin[0] : (this.truck.axles.find((a) => a.spec.role === 'front')?.localX ?? 0);
     return (moment / total - back) / (front - back);
   }
 
@@ -154,7 +190,7 @@ export class Simulation {
       const a = item.body.getAngle();
       top = Math.max(top, p.y + (Math.abs(Math.cos(a)) * h + Math.abs(Math.sin(a)) * w) / 2);
     }
-    return top - this.route.heightAt(body.getPosition().x);
+    return top - this.surfaceAt(body.getPosition().x);
   }
 
   payNow(): number {
@@ -171,12 +207,14 @@ export class Simulation {
     this.beginTrip();
     return {
       truck: this.truck.savePose(),
+      ...(this.boat && this.sea && { clock: this.sea.time, bilge: this.boat.bilge }),
       cargo: this.cargo.map((c) => ({ kind: c.kind, pose: c.tracked.pose(1), condition: c.condition, aboard: c.aboard })),
     };
   }
 
   private beginTrip(): void {
     this.phase = 'driving';
+    this.boat?.moor(null);
     for (const item of this.cargo) {
       if (!item.aboard) {
         item.spill();
@@ -198,9 +236,26 @@ export class Simulation {
     this.truck.applyTuning();
   }
 
+  /** Everything afloat, except the boat itself. */
+  private afloat(): void {
+    const { waters, boat } = this;
+    if (!waters || !boat) return;
+    waters.sea.step();
+    const { rear, nose } = boat.spec;
+    const lean = Math.min(Math.max(0.5 - (boat.chassis.body.getAngle() * (nose - rear)) / 2.8, 0), 1);
+    this.trim += (lean - this.trim) * STEP_DT * 1.4;
+    waters.float();
+    for (const item of this.cargo) {
+      const on = item.isOn(this.truck) && !item.lost;
+      const at = on ? item.localTo(this.truck).x : 0;
+      item.swim(waters.sea, on ? boat.chassis.body.getWorldPoint({ x: at, y: boat.gunwale }).y : null, this.tuning.world.gravity);
+    }
+  }
+
   step(input: DriveInput, craneInput: CraneInput = NO_CRANE): void {
     const { truck, stats } = this;
     if (this.phase === 'loading') {
+      this.afloat();
       truck.drive(NO_INPUT);
       this.crane?.step(craneInput);
       this.physics.step();
@@ -209,8 +264,10 @@ export class Simulation {
       return;
     }
     truck.footing = this.route.zoneAt(truck.chassis.body.getPosition().x, 'ice') ? 0.62 : 1;
+    this.afloat();
+    if (this.finished && this.boat && this.stats.time > 0) this.boat.moor(this.parkedAt ??= truck.chassis.body.getPosition().x);
     // Past the line the truck parks itself.
-    truck.drive(this.finished ? { ...NO_INPUT, brake: truck.forwardSpeed > 0.6 ? 0.7 : 0 } : input, this.cargo.length ? this.frontShare : 1, this.route.angleAt(truck.chassis.body.getPosition().x, 3));
+    truck.drive(this.finished ? { ...NO_INPUT, brake: truck.forwardSpeed > 0.6 && !this.boat ? 0.7 : 0 } : input, this.cargo.length ? this.frontShare : 1, this.slopeAt(truck.chassis.body.getPosition().x, 3));
     const { strapPull, strapGive } = this.tuning.cargo;
     for (const item of this.cargo) if (item.holdDown(truck, strapPull, strapGive)) this.onSnap?.(item);
     this.hazards.drag();
@@ -218,6 +275,7 @@ export class Simulation {
     this.physics.step();
     truck.sense();
     this.hazards.step(this.finished);
+    if (this.boat) this.waters?.step(this.boat, this.finished);
     this.settleCargo();
 
     const pos = truck.chassis.body.getPosition();
@@ -227,7 +285,7 @@ export class Simulation {
       this.airTime += STEP_DT;
     } else {
       if (this.airTime > 0.18) {
-        const slope = this.route.angleAt(pos.x, 2);
+        const slope = this.slopeAt(pos.x, 2);
         const impact = before.x * Math.sin(slope) - before.y * Math.cos(slope);
         if (this.route.delivery && !this.finished) this.scoreLanding(slope);
         this.onLanding?.({ impact: Math.max(impact, 0), airTime: this.airTime, x: pos.x, y: pos.y });
@@ -293,7 +351,8 @@ export class Simulation {
       }
     }
 
-    this.stoppedInBay = inBay && speed < 0.4 ? this.stoppedInBay + STEP_DT : 0;
+    // A boat bobs, so only its way through the water counts.
+    this.stoppedInBay = inBay && (this.boat ? Math.abs(this.truck.forwardSpeed) : speed) < (this.boat ? 0.6 : 0.4) ? this.stoppedInBay + STEP_DT : 0;
     if (this.stoppedInBay < 0.5) return;
     this.finished = true;
     const load = this.load.filter((c) => c.isOn(this.truck));

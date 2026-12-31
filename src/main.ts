@@ -4,7 +4,7 @@ import { buy, buyVehicle, cleanName, DEFAULT_NAME, levelOf, newCompany, ownedBy,
 import { CONTRACTS, offers, ROUTE_LEVEL, tariffFor, toJob, vehicleFor, type Contract, type RouteId } from './company/contracts';
 import { fit, MAX_LEVEL, stats, UPGRADE_IDS, type UpgradeId } from './company/upgrades';
 import { createTuning, STEP_DT, type Tuning } from './config/tuning';
-import { VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from './config/vehicles';
+import { isBoat, VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from './config/vehicles';
 import { InputManager, type Device } from './input/InputManager';
 import { FixedStepper } from './physics/FixedStepper';
 import { GameRenderer } from './render/GameRenderer';
@@ -13,17 +13,18 @@ import { loadSave, writeSave } from './save/save';
 import { autopilot } from './sim/autopilot';
 import type { CargoItem } from './sim/Cargo';
 import { createProvingGround, type Route } from './sim/Route';
-import { createDeliveryRoutes, createHaulLoop } from './sim/routes';
+import { createDeliveryRoutes, createHaulLoop, createSeaTrial } from './sim/routes';
 import { STYLE } from './sim/scoring';
 import { Simulation, type Departure, type Job, type LandingEvent } from './sim/Simulation';
 import { NO_INPUT } from './sim/Truck';
 import type { HazardEvent } from './sim/Hazards';
+import type { SeaEvent } from './sim/Waters';
 import { firstRoadIn } from './ui/companyScreens';
 import { DebugPanel } from './ui/DebugPanel';
 import { money, Ui, type Screen, type UiActions } from './ui/Ui';
 
 declare const __COMMIT__: string;
-const PHASE = 5;
+const PHASE = 6;
 const BUILD = `Phase ${PHASE} · ${__COMMIT__}`;
 const RESTART_HOLD = 0.4;
 
@@ -36,6 +37,12 @@ const GO_HOW: Record<Device, string> = {
   keyboard: 'Hold D to drive',
   gamepad: 'Hold RT to drive',
   touch: 'Hold Gas to drive',
+};
+
+const SAIL_HOW: Record<Device, string> = {
+  keyboard: 'Hold D to sail',
+  gamepad: 'Hold RT to sail',
+  touch: 'Hold Gas to sail',
 };
 
 /** A truck parked in a yard laid out for something else: nothing to load. */
@@ -51,14 +58,21 @@ function start(): void {
   const tuning = createTuning();
   const provingGround = createProvingGround();
   const haulLoop = createHaulLoop();
+  const seaTrial = createSeaTrial();
   const roads = createDeliveryRoutes();
   const road = (id: RouteId): Route => roads.find((r) => r.id === id) ?? (roads[0] as Route);
+  /** A base this vehicle can park at. Any truck fits any yard, but boats need water, and room for all of it. */
+  const yardFor = (v: VehicleId, now: Route | null = null): Route => {
+    const { delivery } = now ?? {};
+    if (now && delivery && (isBoat(v) ? delivery.vehicle === v : !now.sea)) return now;
+    return isBoat(v) ? (roads.find((r) => r.delivery?.vehicle === v) as Route) : road('mill-lane');
+  };
   const save = loadSave();
   const { company } = save;
   /** Each vehicle as it stands: base tuning plus upgrades. Runs keep a reference, so these are changed in place. */
-  const setups: Record<VehicleId, Tuning> = { pickup: createTuning(), flatbed: createTuning(), artic: createTuning() };
+  const setups = Object.fromEntries(VEHICLE_IDS.map((v) => [v, createTuning()])) as Record<VehicleId, Tuning>;
   const refit = (): void => {
-    for (const v of VEHICLE_IDS) fit(vehicleTuning(v, tuning), partsOf(company, v), setups[v]);
+    for (const v of VEHICLE_IDS) fit(vehicleTuning(v, tuning), partsOf(company, v), setups[v], v);
   };
   refit();
   const input = new InputManager();
@@ -96,6 +110,8 @@ function start(): void {
   /** Company level the base was last drawn at, so new buildings get an entrance. */
   let seenLevel = levelOf(company.stars);
   let resultsDelay = 0;
+  /** Seconds until the next wave may be heard. */
+  let slap = 0;
   let restartHold = 0;
   let timeScale = 1;
   let quietUntil = 0;
@@ -127,11 +143,26 @@ function start(): void {
     }
   };
 
+  const wash = (e: SeaEvent, x: number): void => {
+    renderer.seaEvent(e, x, sim);
+    const words: Partial<Record<SeaEvent, string>> = { holed: 'Holed. Taking on water', swamped: 'Taking on water', capsized: 'Capsized', sunk: 'Sunk', whirl: 'Whirlpool' };
+    const text = words[e];
+    if (text) ui.toast(text, e !== 'whirl');
+    if (e === 'thunder') return thud.thunder();
+    const power = { holed: 0.8, swamped: 0.2, capsized: 0.9, sunk: 0.6, whirl: 0, thump: 0.4, aground: 0.3, thunder: 0 }[e];
+    if (!power) return;
+    thud.play(power);
+    if (e !== 'thump') thud.splash(power);
+    input.rumble(power, 180);
+  };
+
   const run = (route: Route, load: Departure | null, vehicle: VehicleId = contract ? vehicleFor(contract) : (sim?.vehicle ?? company.vehicle)): void => {
     departure = load;
     look(vehicle);
     sim = new Simulation(route, setups[vehicle], load, route.delivery && contract ? toJob(contract, company.reputation) : vehicle === 'pickup' && route.delivery?.vehicle === 'pickup' ? null : NO_JOB, vehicle);
     sim.hazards.onEvent = happen;
+    if (sim.waters) sim.waters.onEvent = wash;
+    slap = 0;
     sim.onLanding = land;
     sim.onDamage = (item, percent) => {
       if (percent > 2) renderer.hurt(item, percent);
@@ -141,7 +172,8 @@ function start(): void {
       thud.play(Math.min(0.12 + percent / 50, 0.8));
     };
     sim.onLost = (item) => {
-      renderer.spill(item);
+      renderer.spill(item, sim);
+      if (sim.sea) thud.splash(0.7);
       ui.toast(`Lost: ${item.def.name.toLowerCase()}`, true);
       thud.play(0.5);
     };
@@ -157,13 +189,13 @@ function start(): void {
     renderer.restart(sim);
     resultsDelay = 0;
     ui.hint('');
-    ui.trip(route.delivery !== null, sim.phase === 'loading');
+    ui.trip(route.delivery !== null, sim.phase === 'loading', sim.boat !== null);
     if (route.delivery) ui.job(contract?.title ?? route.name, sim.job?.stars ?? route.delivery.stars);
   };
 
   /** Screens that look at the base or the parked truck instead of playing. */
   const aim = (): void => {
-    const ground = sim.route.heightAt(0);
+    const ground = sim.route.yardY;
     const { innerWidth: w, innerHeight: h } = window;
     if (screen === 'workshop') {
       // The truck fills the gap between the two panels.
@@ -191,14 +223,20 @@ function start(): void {
   const showWorkshop = (focus: 'line' | 'buy' | 'tab' | null): void => {
     const parts = partsOf(company, shown);
     const level = parts[line];
-    const next = level < MAX_LEVEL ? stats(line, fit(vehicleTuning(shown, tuning), { ...parts, [line]: level + 1 }, createTuning()), shown) : null;
+    const next = level < MAX_LEVEL ? stats(line, fit(vehicleTuning(shown, tuning), { ...parts, [line]: level + 1 }, createTuning(), shown), shown) : null;
     ui.workshop(company, shown, line, stats(line, setups[shown], shown), next, focus);
   };
   /** Rolls another vehicle out in front of the garage. */
-  const rollOut = (v: VehicleId): void => {
+  const rollOut = (v: VehicleId, after: () => void = () => undefined): void => {
     shown = v;
     if (company.fleet[v]) company.vehicle = v;
-    if (sim.vehicle !== v) run(sim.route, null, v);
+    if (sim.vehicle === v) return after();
+    const yard = yardFor(v, sim.route);
+    travel(yard, `Fetching the ${VEHICLES[v].name.toLowerCase()}`, () => {
+      run(yard, null, v);
+      aim();
+      after();
+    }, isBoat(v) ? 'The docks' : 'The yard');
   };
   const showMap = (focus: 'pin' | 'tab' | null): void => ui.map(company, place, road(place), save.deliveries[place], jobs(), focus);
 
@@ -231,9 +269,9 @@ function start(): void {
     if (screen !== 'load') return;
     if (sim.crane?.held) return ui.toast('Let go of that first');
     const load = sim.depart();
-    if (!load) return ui.toast('The truck is empty');
+    if (!load) return ui.toast(`The ${sim.boat ? 'boat' : 'truck'} is empty`);
     departure = load;
-    ui.trip(true, false);
+    ui.trip(true, false, sim.boat !== null);
     ui.hint('');
     go('drive');
   };
@@ -243,14 +281,14 @@ function start(): void {
   };
 
   /** Runs `work` behind a title card when it means building a different road. */
-  const travel = (to: Route, note: string, work: () => void): void => {
+  const travel = (to: Route, note: string, work: () => void, title = to.name): void => {
     if (to === sim.route) work();
-    else ui.veil(to.name, note, work);
+    else ui.veil(title, note, work);
   };
 
   /** Back to the yard, empty and tidy, on whichever delivery road is already built. */
   const park = (next: Screen): void => {
-    const yard = sim.route.delivery ? sim.route : road('mill-lane');
+    const yard = yardFor(company.vehicle, sim.route);
     travel(yard, 'Back to base', () => {
       contract = null;
       refit();
@@ -262,7 +300,7 @@ function start(): void {
       aim();
       ui.toast(`Level ${level}`);
       thud.play(0.7);
-      const ground = yard.heightAt(0);
+      const ground = yard.yardY;
       // Dust where the new part of the base went up.
       const spot = [0, 0, -9.7, -2.1, -2.1, 10.5, -12][level] ?? -8;
       renderer.celebrate([-2.6, -1.2, 0, 1.2, 2.6].map((dx) => ({ x: spot + dx, y: ground + (level === 6 ? 6 : level === 4 ? 4 : 0.2), z: -4 })), 0.9);
@@ -281,7 +319,8 @@ function start(): void {
     const { chassis, trailer, spec } = sim.truck;
     for (const b of [chassis, trailer]) b?.body.setLinearVelocity({ x: 0, y: shown === 'pickup' ? 1.9 : 1.1 });
     const { x } = chassis.body.getPosition();
-    const y = sim.route.heightAt(x);
+    const y = sim.surfaceAt(x);
+    if (sim.boat) thud.splash(0.4);
     renderer.celebrate([x + spec.rear + 0.9, x + 1.6, ...(trailer ? [x - 10, x - 6] : [])].map((at) => ({ x: at, y, z: 1.2 })), 0.35);
     thud.play(0.6);
     input.rumble(0.6, 160);
@@ -291,8 +330,7 @@ function start(): void {
     work: () => (company.named ? park('base') : go('name')),
     openBoard: () => go('board'),
     openWorkshop: (id) => {
-      rollOut(VEHICLE_IDS.find((v) => v === id) ?? company.vehicle);
-      go('workshop');
+      rollOut(VEHICLE_IDS.find((v) => v === id) ?? company.vehicle, () => go('workshop'));
     },
     openMap: () => go('map'),
     openName: () => go('name'),
@@ -331,9 +369,10 @@ function start(): void {
       showMap('tab');
     },
     chooseVehicle: (id) => {
-      rollOut(VEHICLE_IDS.find((v) => v === id) ?? 'pickup');
-      aim();
-      showWorkshop('tab');
+      rollOut(VEHICLE_IDS.find((v) => v === id) ?? 'pickup', () => {
+        aim();
+        showWorkshop('tab');
+      });
     },
     buyVehicle: () => {
       if (!buyVehicle(company, shown)) return;
@@ -367,13 +406,15 @@ function start(): void {
       shown = 'pickup';
       contract = null;
       refit();
-      run(road('mill-lane'), null, 'pickup');
-      go('menu');
+      travel(yardFor('pickup', sim.route), 'A fresh start', () => {
+        run(yardFor('pickup', sim.route), null, 'pickup');
+        go('menu');
+      });
     },
     testDrive: () => {
       home = screen === 'workshop' ? 'workshop' : 'menu';
       const vehicle = home === 'workshop' ? shown : company.vehicle;
-      const track = vehicle === 'pickup' ? provingGround : haulLoop;
+      const track = isBoat(vehicle) ? seaTrial : vehicle === 'pickup' ? provingGround : haulLoop;
       travel(track, home === 'workshop' ? 'Proving the new parts' : 'No cargo, no customers', () => {
         contract = null;
         run(track, null, vehicle);
@@ -505,23 +546,33 @@ function start(): void {
     const at = renderer.toScreen(hook.x, hook.y);
     const state = crane.held ? 'drop' : crane.candidate ? 'grab' : null;
     ui.tag(input.device === 'touch' || drops < 3 ? state : null, at.x, at.y);
-    ui.hint(load.length === 0 && !crane.held ? 'Pick something up and put it on the truck' : '');
+    ui.hint(load.length === 0 && !crane.held ? `Pick something up and put it on the ${sim.boat ? 'boat' : 'truck'}` : '');
   };
 
   const driveHint = (): string => {
     if (sim.finished) return '';
     if (sim.hazards.fallen) return `The road won. ${RESTART_HOW[input.device]}`;
+    const { boat, waters } = sim;
+    if (boat?.sunk) return `Gone. ${RESTART_HOW[input.device]}`;
+    if (boat && Math.cos(boat.chassis.body.getAngle()) < 0) return `Wrong way up. ${RESTART_HOW[input.device]}`;
     if (sim.flippedFor > 0.8) return `Wrong way up. ${RESTART_HOW[input.device]}`;
     const { delivery } = sim.route;
     if (!delivery) return '';
     if (sim.load.length === 0) return `Nothing left to deliver. ${RESTART_HOW[input.device]}`;
     const x = sim.truck.chassis.body.getPosition().x;
-    if (sim.stats.time === 0) return GO_HOW[input.device];
+    if (sim.stats.time === 0) return (boat ? SAIL_HOW : GO_HOW)[input.device];
     const nose = x + sim.truck.spec.nose;
+    if (waters && boat) {
+      const { sea } = waters;
+      if (waters.stranded) return sea.info.tide ? (sea.rising ? 'Aground. The tide will lift you' : 'Aground. Back off and wait for the tide') : 'Aground. Back off and take it on a crest';
+      if (boat.swamped > 0.45) return 'Slow down and let the pump work';
+      if (sea.info.whirls.some((w) => nose < w.x - w.radius && nose > w.x - w.radius - 16 && sea.awake(w) > 0.35)) return 'Wait for the whirlpool to rest';
+      if (sea.info.tide && !sea.rising && sim.route.features.some((f) => nose < f.x && nose > f.x - 22) && Math.abs(boat.forwardSpeed) < 5) return 'Wait here for the tide';
+    }
     if (sim.hazards.crossings.some((c) => c.state !== 'open' && !c.broken && nose < c.x - 3 && nose > c.x - 50)) return 'Stop before the barrier';
     if (sim.hazards.stuck) return 'Bogged down. Back up and take a run at it';
-    if (x > delivery.bay.to) return 'Too far. Back up into the bay';
-    if (x > delivery.bay.from - 45) return 'Stop in the bay';
+    if (x > delivery.bay.to) return `Too far. Back up ${boat ? 'to the berth' : 'into the bay'}`;
+    if (x > delivery.bay.from - 45) return boat ? 'Stop at the berth' : 'Stop in the bay';
     return '';
   };
 
@@ -532,6 +583,16 @@ function start(): void {
     strokes = ringing ? strokes + dt * 2.6 : 0;
     if (ringing && Math.floor(strokes) !== Math.floor(strokes - dt * 2.6)) thud.bell(Math.floor(strokes) % 2 === 0);
     ui.hud(sim.progress, sim.truck.forwardSpeed);
+    if (sim.boat) {
+      ui.water(sim.boat.swamped);
+      slap -= dt;
+      const hit = Math.max((sim.boat.slam - 1.4) / 3.5, sim.boat.overside > 150 ? 0.5 : 0);
+      if (hit > 0 && slap <= 0 && screen === 'drive') {
+        slap = 0.7;
+        thud.splash(Math.min(hit, 1));
+        input.rumble(Math.min(hit, 1) * 0.6, 140);
+      }
+    }
     if (sim.route.delivery) {
       const { load } = sim;
       ui.cargo(averageCondition(load), load.length, sim.cargo.filter((c) => c.aboard).length, sim.payNow());
@@ -582,8 +643,9 @@ function start(): void {
           `${renderer.qualityName}   ${renderer.drawCalls}`,
           `${fps.toFixed(0)} fps   x ${p.x.toFixed(1)}  y ${p.y.toFixed(1)}`,
           `speed ${t.forwardSpeed.toFixed(1)} m/s   air ${sim.airTime.toFixed(2)} s`,
-          `spring  rear ${t.rear.compression.toFixed(3)}  front ${t.front.compression.toFixed(3)}`,
-          `slip    rear ${t.rear.slip.toFixed(1)}  front ${t.front.slip.toFixed(1)}`,
+          `spring  ${t.axles.map((a) => a.compression.toFixed(2)).join('  ')}`,
+          `slip    ${t.axles.map((a) => a.slip.toFixed(1)).join('  ')}`,
+          sim.boat ? `water   ${sim.boat.bilge.toFixed(0)} kg   leak ${sim.boat.leak.toFixed(0)}` : '',
           `${sim.vehicle}   fold ${((t.fold * 180) / Math.PI).toFixed(0)}°`,
           `front weight ${(sim.frontShare * 100).toFixed(0)}%`,
         ].join('\n'),
@@ -594,7 +656,7 @@ function start(): void {
   ui.device(input.device);
   ui.sound(thud.enabled);
   ui.quality(quality, renderer.qualityName);
-  run(road('mill-lane'), null, company.vehicle);
+  run(yardFor(company.vehicle), null, company.vehicle);
   go('menu');
   renderer.settleShift();
   if (params.has('debug') || robot) {

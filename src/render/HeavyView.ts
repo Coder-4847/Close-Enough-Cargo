@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { NO_UPGRADES, type Upgrades } from '../company/upgrades';
 import type { VehicleSpec } from '../config/vehicles';
-import type { Truck } from '../sim/Truck';
+import type { Craft } from '../sim/Truck';
 import { Baker, rbox, slabOf, tube } from './Baker';
 import { PALETTE } from './palette';
 import { chrome, glass, lamp, paint, plain } from './shading';
@@ -328,7 +328,7 @@ export class HeavyView implements VehicleView {
     return b.build();
   }
 
-  update(truck: Truck, alpha: number, dt: number, lamps: number): void {
+  update(truck: Craft, alpha: number, dt: number, lamps: number): void {
     const pose = truck.chassis.pose(alpha);
     const place = (g: THREE.Group, p: { x: number; y: number; angle: number }): void => {
       g.position.set(p.x, p.y, 0);

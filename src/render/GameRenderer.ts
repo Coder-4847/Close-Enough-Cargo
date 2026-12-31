@@ -18,7 +18,12 @@ import { installGrade, shared } from './shading';
 import type { HazardEvent } from '../sim/Hazards';
 import { HeavyView } from './HeavyView';
 import { TruckView, type VehicleView } from './TruckView';
-import { disposeAll, WorldView } from './WorldView';
+import { disposeAll } from './dispose';
+import { BoatView } from './sea/BoatView';
+import { SeaWorld } from './sea/SeaWorld';
+import { MIRROR } from './sea/Water';
+import { WorldView } from './WorldView';
+import type { SeaEvent } from '../sim/Waters';
 import type { BaseLook } from './YardView';
 import type { Upgrades } from '../company/upgrades';
 
@@ -50,7 +55,7 @@ export class GameRenderer {
   private readonly cargo = new CargoView();
   private quality: Quality = QUALITY.high;
   private post: Post | null = null;
-  private world: WorldView | null = null;
+  private world: WorldView | SeaWorld | null = null;
   /** Last route's scenery, kept until the new one is drawn, so shared shaders aren't compiled twice. */
   private readonly retired: THREE.Object3D[] = [];
   private look: BaseLook = { name: 'Close Enough Cargo', level: 1 };
@@ -91,6 +96,8 @@ export class GameRenderer {
     this.sun.shadow.radius = 2.2;
     Object.assign(this.sun.shadow.camera, { left: -SHADOW_SPAN, right: SHADOW_SPAN, top: SHADOW_SPAN, bottom: -SHADOW_SPAN, near: 1, far: 170 });
     this.scene.add(this.sun, this.sun.target, this.workshop);
+    // Reflections need the same lights, or every shader would be built twice.
+    for (const l of [this.sun, this.workshop, this.beam]) l.layers.enable(MIRROR);
     this.rig = new CameraRig((FOV * Math.PI) / 360);
     this.setQuality(quality);
   }
@@ -141,7 +148,7 @@ export class GameRenderer {
       this.retired.push(this.world.group);
     }
     this.route = route;
-    this.world = new WorldView(route, this.look);
+    this.world = route.sea ? new SeaWorld(route, this.look) : new WorldView(route, this.look);
     this.world.setQuality(this.quality);
     this.lightWorkshop();
     this.scene.add(this.world.group);
@@ -158,7 +165,7 @@ export class GameRenderer {
     if (id === this.driving) return;
     this.driving = id;
     let next = this.vehicles.get(id);
-    if (!next) this.vehicles.set(id, (next = new HeavyView(VEHICLES[id])));
+    if (!next) this.vehicles.set(id, (next = VEHICLES[id].hull ? new BoatView(VEHICLES[id]) : new HeavyView(VEHICLES[id])));
     this.scene.remove(this.truck.group);
     this.truck = next;
     this.scene.add(next.group);
@@ -216,9 +223,13 @@ export class GameRenderer {
   }
 
   /** An item hit the road and is gone for good. */
-  spill(item: CargoItem): void {
+  spill(item: CargoItem, sim: Simulation): void {
     const p = item.body.getPosition();
     const v = item.body.getLinearVelocity();
+    if (sim.sea) {
+      this.particles.splash(p.x, sim.surfaceAt(p.x), Math.min(0.35 + item.def.mass / 900, 1), v.x * 0.3, item.def.size[0] / 2);
+      return;
+    }
     this.particles.burst(p.x, p.y - 0.3, 0.45);
     if (item.kind === 'barrel' || item.kind === 'fridge') this.particles.sparks(p.x, p.y - 0.3, v.x, 14);
   }
@@ -226,8 +237,9 @@ export class GameRenderer {
   restart(sim: Simulation): void {
     this.showVehicle(sim.vehicle);
     this.showRoute(sim.route);
-    this.world?.hazards.reset();
-    this.mood.biome = sim.route.delivery?.biome ?? 'valley';
+    if (this.world instanceof SeaWorld) this.world.reset();
+    else this.world?.hazards.reset();
+    this.mood.biome = sim.route.delivery?.biome ?? (sim.route.sea ? 'coral' : 'valley');
     this.cargo.reset(sim.cargo);
     this.rig.snap(sim);
     this.particles.clear();
@@ -240,6 +252,11 @@ export class GameRenderer {
     this.rig.land(e.impact, sim);
     const power = Math.min(e.impact / 12, 1);
     if (power < 0.12) return;
+    if (sim.boat) {
+      const p = sim.boat.chassis.body.getPosition();
+      for (const x of [sim.boat.spec.nose - 1.2, sim.boat.spec.rear + 0.8]) this.particles.splash(p.x + x, sim.surfaceAt(p.x + x), Math.min(0.3 + power, 1), sim.boat.forwardSpeed * 0.5, 1.3);
+      return;
+    }
     for (const axle of sim.truck.axles) {
       const p = axle.tracked.body.getPosition();
       this.particles.burst(p.x, sim.route.heightAt(p.x), power * 0.7);
@@ -269,6 +286,63 @@ export class GameRenderer {
     if (e === 'jackknife') this.particles.sparks(x - 4, y + 0.8, sim.truck.forwardSpeed * 0.5, 14);
   }
 
+  /** Spray and splinters for whatever the sea just did. */
+  seaEvent(e: SeaEvent, x: number, sim: Simulation): void {
+    const { boat } = sim;
+    if (!boat) return;
+    if (e === 'thump' || e === 'holed') {
+      const hard = e === 'holed' ? 1 : Math.min(boat.knock / 2, 0.6);
+      this.rig.land(hard * 7, sim);
+      const at = x + boat.spec.nose * 0.6;
+      this.particles.splash(at, sim.surfaceAt(at), 0.25 + hard * 0.4, boat.forwardSpeed * 0.3);
+      if (e === 'holed') this.chunks.throw({ colours: ['#a07d54', '#8f2a1e', '#c9a878'], size: [0.34, 0.06, 0.1] }, at, sim.surfaceAt(at) + 0.2, boat.forwardSpeed * 0.3, 3, Math.round(14 * this.quality.particles));
+    }
+    if (e === 'capsized' || e === 'sunk') for (const k of [-0.7, 0, 0.7]) this.particles.splash(x + k * boat.spec.nose, sim.surfaceAt(x + k * boat.spec.nose), 0.9, 0, 1.6);
+  }
+
+  /** Wake, bow spray and water pouring over the sides. */
+  private stepBoat(sim: Simulation): void {
+    const { boat, waters } = sim;
+    if (!boat || !waters || !(this.world instanceof SeaWorld)) return;
+    const { water } = this.world;
+    const { body } = boat.chassis;
+    const amount = this.quality.particles;
+    const p = body.getPosition();
+    const { rear, nose, hull } = boat.spec;
+    const speed = Math.abs(boat.forwardSpeed);
+    const wash = boat.throttle * boat.bite;
+    if (boat.wet > 0.4) {
+      const screw = body.getWorldPoint({ x: hull?.screw[0] ?? rear, y: hull?.screw[1] ?? -1 });
+      water.churn(screw.x - 0.5, Math.max(wash * 0.95, Math.min(speed / 9, 0.8)));
+      if (wash > 0.25 && Math.random() < wash * 0.35 * amount) this.particles.puff('spray', screw.x - 0.6, sim.surfaceAt(screw.x - 0.6), (boat.reversing ? 2 : -2) * wash, 1 + Math.random() * 1.6 * wash, 0.24, 0.6);
+      // The bow wave
+      const bow = body.getWorldPoint({ x: nose - 0.9, y: 0 });
+      const y = sim.surfaceAt(bow.x);
+      if (speed > 2.5 && bow.y - y < 1.1 && Math.random() < Math.min((speed - 2) / 11, 0.7) * amount) this.particles.puff('spray', bow.x + 0.3, y, boat.forwardSpeed * 0.55, 0.8 + Math.random() * speed * 0.24, 0.2 + speed * 0.02, 0.75, (Math.random() < 0.8 ? 1 : -1) * (0.6 + Math.random() * 0.9));
+      if (boat.slam > 1.1) {
+        const hard = Math.min((boat.slam - 1.1) / 3.4, 1);
+        const n = hard * 8 * amount;
+        for (let i = 0; i < n; i++) this.particles.puff('spray', bow.x + Math.random() * 1.1, y + 0.1, boat.forwardSpeed * 0.4 + Math.random() * 3 * hard, 2 + Math.random() * 6 * hard, 0.24 + hard * 0.3, 0.9);
+        if (Math.random() < hard * amount) this.particles.puff('mist', bow.x + 0.5, y + 0.8, boat.forwardSpeed * 0.2, 2 * hard, 1.1, 0.35);
+        water.churn(bow.x, hard);
+      }
+    }
+    // A propeller out of the water throws it everywhere.
+    if (boat.throttle > 0.3 && boat.bite < 0.5 && Math.random() < 0.6 * amount) this.particles.puff('spray', p.x + rear, sim.surfaceAt(p.x + rear), -3 - Math.random() * 3, 2 + Math.random() * 3, 0.2, 0.7);
+    if (boat.overside > 60 && Math.random() < 0.5 * amount) {
+      const at = body.getWorldPoint({ x: boat.oversideX, y: boat.gunwale });
+      this.particles.puff('spray', at.x + (Math.random() - 0.5) * 1.6, at.y + 0.1, boat.forwardSpeed * 0.4 - 1, 0.8 + Math.random() * 1.8, 0.4, 0.8, 1.2);
+    }
+    // Things thrown in, or washed about
+    for (const item of sim.cargo) {
+      const v = item.body.getLinearVelocity();
+      const at = item.body.getPosition();
+      if (!item.lost || v.y > -2.4) continue;
+      const y = sim.surfaceAt(at.x);
+      if (Math.abs(at.y - item.def.size[1] / 2 - y) < 0.12) this.particles.splash(at.x, y, Math.min(-v.y / 9, 0.8), 0, item.def.size[0] / 2);
+    }
+  }
+
   /** Per physics step, so the amount of dust doesn't depend on frame rate. */
   step(sim: Simulation): void {
     this.rig.step(sim);
@@ -285,6 +359,7 @@ export class GameRenderer {
       const a = body.getAngle();
       this.particles.puff('smoke', p.x, p.y, v.x * 0.55 - Math.cos(a) * (0.8 + work * 1.6), v.y * 0.3 - Math.sin(a) + 0.2, 0.13 + work * 0.14, 0.16 + work * 0.26, z);
     }
+    if (sim.boat) this.stepBoat(sim);
     if (!driving) return;
     truck.axles.forEach((axle, i) => {
       const p = axle.tracked.body.getPosition();
@@ -319,12 +394,12 @@ export class GameRenderer {
     const { contact } = this;
     contact.begin();
     const add = (x: number, ...rest: [number, number, number, number, number]): void => {
-      if (!sim.hazards.gone(x)) contact.add(sim.route, x, ...rest);
+      if (!sim.hazards.gone(x) && (!sim.route.sea || x < sim.route.sea.quay[0])) contact.add(sim.route, x, ...rest);
     };
     const { spec } = sim.truck;
     const heavy = spec.id !== 'pickup';
     const c = sim.truck.chassis.pose(alpha);
-    add(c.x + (spec.rear + spec.nose) / 2, c.y - (heavy ? 1.3 : 0.95), 0, (spec.nose - spec.rear) * 1.29, heavy ? 3.6 : 3, 0.62);
+    if (!sim.boat) add(c.x + (spec.rear + spec.nose) / 2, c.y - (heavy ? 1.3 : 0.95), 0, (spec.nose - spec.rear) * 1.29, heavy ? 3.6 : 3, 0.62);
     const t = sim.truck.trailer?.pose(alpha);
     if (t) add(t.x + (spec.bed.from + spec.bed.to) / 2 - 0.6, t.y - 1.3, 0, (spec.bed.to - spec.bed.from) * 1.05, 3.6, 0.55);
     for (const axle of sim.truck.axles) {
@@ -389,7 +464,7 @@ export class GameRenderer {
     this.beam.intensity = this.mood.lamps * 90;
     // A truck parked in another vehicle's yard has no business with its crane.
     const crane = sim.phase === 'loading' && sim.vehicle === sim.route.delivery?.vehicle ? sim.crane : null;
-    this.world?.hazards.update(sim.hazards, this.time, alpha, dt);
+    if (this.world instanceof WorldView) this.world.hazards.update(sim.hazards, this.time, alpha, dt);
     this.cargo.update(dt, alpha, crane?.candidate ?? null);
     this.cargo.showLanding(crane?.held ?? null, crane?.landing ?? null, alpha);
     this.cargo.showStraps(sim.truck, alpha);
@@ -405,15 +480,22 @@ export class GameRenderer {
     this.camera.position.set(lookX, lookY + this.tuning.camera.height * Math.min(distance / 20, 1), distance);
     this.camera.lookAt(lookX, lookY, 0);
     this.world?.update(this.mood, this.time, this.camera.position, crane, alpha);
+    if (this.world instanceof SeaWorld) this.world.live(sim, this.mood, this.time, alpha, dt, this.camera.position, new THREE.Vector3(lookX, lookY, 0));
     this.placeSun(view.x, view.y);
-    for (const c of this.world?.props.chimneys ?? []) {
+    for (const c of this.world?.chimneys ?? []) {
       if (Math.abs(c.x - view.x) < 60 && Math.random() < dt * 2.2 * this.quality.particles) this.particles.puff('haze', c.x, c.y, 0.5, 0.75, 0.6, 0.3, c.z);
     }
     const pixels = this.renderer.domElement.height / (2 * Math.tan((FOV * Math.PI) / 360));
     this.particles.update(dt, pixels, this.mood);
-    this.chunks.update(dt, sim.route);
+    this.chunks.update(dt, sim);
     if (this.colliders) this.updateColliders(sim, this.colliders);
     this.renderer.info.reset();
+    if (this.world instanceof SeaWorld) {
+      const flash = this.world.lightning;
+      this.scene.environmentIntensity = this.mood.envPower * (1 + flash * 2.2);
+      this.camera.updateMatrixWorld();
+      this.world.reflect(this.renderer, this.scene, this.camera, [this.truck.group, this.cargo.group], this.quality.mirror);
+    }
     if (this.post) this.post.render(this.mood.exposure, this.time);
     else this.renderer.render(this.scene, this.camera);
     this.retired.splice(0).forEach(disposeAll);

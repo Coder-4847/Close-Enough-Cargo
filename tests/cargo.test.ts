@@ -4,7 +4,7 @@ import { createTuning, STEP_HZ } from '../src/config/tuning';
 import { createRoute } from '../src/sim/routes';
 import { cargoPay, loadZone, overloadMultiplier, payslip } from '../src/sim/scoring';
 import { Simulation, type Departure } from '../src/sim/Simulation';
-import { NO_INPUT } from '../src/sim/Truck';
+import { NO_INPUT, type Truck } from '../src/sim/Truck';
 import { driveTrip, loadWithCrane, type Plan } from './robot';
 
 const route = createRoute('mill-lane');
@@ -51,9 +51,9 @@ describe('crane and yard', () => {
   it('sinks the truck and shifts the balance as weight goes on', () => {
     const s = yard();
     for (let i = 0; i < STEP_HZ; i++) s.step(NO_INPUT);
-    const before = { sag: s.truck.rear.compression, front: s.frontShare };
+    const before = { sag: (s.truck as Truck).rear.compression, front: s.frontShare };
     loadWithCrane(s, [[0, -1.6]]);
-    expect(s.truck.rear.compression - before.sag).toBeGreaterThan(0.05);
+    expect((s.truck as Truck).rear.compression - before.sag).toBeGreaterThan(0.05);
     expect(s.frontShare).toBeLessThan(before.front - 0.08);
   });
 });
@@ -93,7 +93,7 @@ describe('packing', () => {
       let up = 0;
       for (let i = 0; i < 2 * STEP_HZ; i++) {
         s.step({ gas: 1, brake: 0, tilt: 0 });
-        if (!s.truck.front.grounded) up++;
+        if (!(s.truck as Truck).front.grounded) up++;
       }
       return up / STEP_HZ;
     };

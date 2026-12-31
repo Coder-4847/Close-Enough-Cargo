@@ -56,6 +56,16 @@ const REGIONS: Record<BiomeId, Three> = {
     { sunColour: '#ffc592', sunPower: 4.8, skyTop: '#4d86b4', skyMid: '#f2cfae', skyLow: '#ffb98a', haze: '#ecd0c0', hillTint: '#6a7ba6', bounce: '#c0a8a8', envPower: 0.5, exposure: 0.9 },
     { sunColour: '#ff9a80', sunPower: 1.7, skyTop: '#152a5c', skyMid: '#7d5f98', skyLow: '#f08a78', haze: '#8f86ac', hillTint: '#454d7c', envPower: 0.28, exposure: 1 },
   ],
+  coral: [
+    { sunColour: '#fff0cc', sunPower: 5.8, skyTop: '#1a86c8', skyMid: '#74d0e4', skyLow: '#e6f6e4', haze: '#c4ebe8', hillTint: '#2f9a8c', bounce: '#8fc0a8', cloudShade: '#a4d0da' },
+    { sunColour: '#ffc67c', skyTop: '#2a94b8', skyMid: '#ffd79a', skyLow: '#ffb468', haze: '#f7d6a4', hillTint: '#4c8a94', bounce: '#c09a68' },
+    { sunColour: '#ff8a64', sunPower: 2.2, skyTop: '#23407e', skyMid: '#c0648c', skyLow: '#ff9658', haze: '#cc8a98', hillTint: '#5a5288' },
+  ],
+  storm: [
+    { sun: [-0.45, 0.72, 0.53], sunColour: '#dfe6e2', sunPower: 2.9, skyTop: '#3f5662', skyMid: '#77909a', skyLow: '#c3cbbf', haze: '#a3b2b4', hillTint: '#4a5f68', bounce: '#6c7c7c', envPower: 0.5, cloud: '#a8b4b8', cloudShade: '#465760', lamps: 0.3, exposure: 0.98 },
+    { sun: [-0.6, 0.55, 0.58], sunColour: '#e8d3ae', sunPower: 2.7, skyTop: '#34474f', skyMid: '#6b7d80', skyLow: '#d5b985', haze: '#93a0a0', hillTint: '#43545c', bounce: '#6c7068', envPower: 0.44, cloud: '#9aa3a2', cloudShade: '#3a4850', lamps: 0.5, exposure: 1 },
+    { sunColour: '#d09a86', sunPower: 1.6, skyTop: '#1a2836', skyMid: '#465262', skyLow: '#a8746a', haze: '#5f6874', hillTint: '#2c3846', envPower: 0.3, cloud: '#6c7078', cloudShade: '#28323e', lamps: 1, exposure: 1.08 },
+  ],
 };
 
 const COLOURS = ['sunColour', 'skyTop', 'skyMid', 'skyLow', 'haze', 'hillTint', 'bounce', 'cloud', 'cloudShade'] as const;

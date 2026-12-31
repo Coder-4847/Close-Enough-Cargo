@@ -8,6 +8,11 @@ export class Thud {
   unlock(): void {
     try {
       this.ctx ??= new AudioContext();
+      if (!this.noise) {
+        this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate / 3, this.ctx.sampleRate);
+        const data = this.noise.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      }
       if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => undefined);
     } catch {
       this.ctx = null;
@@ -33,11 +38,6 @@ export class Thud {
     osc.start(t);
     osc.stop(t + 0.5);
 
-    if (!this.noise) {
-      this.noise = ctx.createBuffer(1, ctx.sampleRate / 3, ctx.sampleRate);
-      const data = this.noise.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-    }
     const scuff = ctx.createBufferSource();
     const filter = ctx.createBiquadFilter();
     const level = ctx.createGain();
@@ -49,6 +49,36 @@ export class Thud {
     scuff.connect(filter).connect(level).connect(out);
     scuff.start(t);
     scuff.onended = () => out.disconnect();
+  }
+
+  /** Filtered noise: a slap of water, or thunder a long way off. */
+  private rush(type: BiquadFilterType, from: number, to: number, level: number, seconds: number, attack: number): void {
+    const { ctx, noise } = this;
+    if (!ctx || !noise || !this.enabled || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    const source = ctx.createBufferSource();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    source.buffer = noise;
+    source.loop = true;
+    filter.type = type;
+    filter.frequency.setValueAtTime(from, t);
+    filter.frequency.exponentialRampToValueAtTime(to, t + seconds);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(level, t + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+    source.connect(filter).connect(gain).connect(ctx.destination);
+    source.start(t);
+    source.stop(t + seconds + 0.05);
+    source.onended = () => gain.disconnect();
+  }
+
+  splash(power: number): void {
+    this.rush('bandpass', 1500 + power * 500, 420, 0.1 + power * 0.32, 0.35 + power * 0.55, 0.02);
+  }
+
+  thunder(): void {
+    this.rush('lowpass', 210, 48, 0.75, 3.2, 0.09);
   }
 
   private tone(freqs: readonly number[], type: OscillatorType, level: number, seconds: number, attack = 0.005): void {

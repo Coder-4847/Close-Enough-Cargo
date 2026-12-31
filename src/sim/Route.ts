@@ -1,4 +1,5 @@
 import type { VehicleId } from '../config/vehicles';
+import type { DriftSpec, SeaInfo, Squall, Tide, WaveTrain, Whirl } from './Sea';
 
 const SAMPLE = 0.25;
 const RAD = Math.PI / 180;
@@ -9,8 +10,10 @@ export interface RouteFeature {
   readonly x: number;
 }
 
-export type BiomeId = 'valley' | 'desert' | 'frost';
-export type ZoneKind = 'ice' | 'mud' | 'gravel' | 'tunnel';
+export type BiomeId = 'valley' | 'desert' | 'frost' | 'coral' | 'storm';
+/** Places with roads in them. */
+export type LandBiome = Exclude<BiomeId, 'coral' | 'storm'>;
+export type ZoneKind = 'ice' | 'mud' | 'gravel' | 'tunnel' | 'seabed';
 export interface Zone {
   readonly kind: ZoneKind;
   readonly from: number;
@@ -19,7 +22,7 @@ export interface Zone {
   readonly clearance: number;
 }
 /** Ground friction, before the tyre's own grip. */
-const ZONE_FRICTION: Record<ZoneKind, number | null> = { ice: 0.035, mud: 0.22, gravel: 0.4, tunnel: null };
+const ZONE_FRICTION: Record<ZoneKind, number | null> = { ice: 0.035, mud: 0.22, gravel: 0.4, tunnel: null, seabed: 0.03 };
 
 export interface Cliff {
   readonly from: number;
@@ -150,8 +153,93 @@ export class RouteBuilder {
     return this;
   }
 
-  private push(dy: number): void {
+  protected push(dy: number): void {
     this.heights.push((this.heights[this.heights.length - 1] ?? 0) + dy);
+  }
+}
+
+/** Lays the sea bed, and says what the water above it is up to. Depths are below the middle water level. */
+export class SeaBuilder extends RouteBuilder {
+  readonly rough: number[] = [0];
+  readonly whirls: Whirl[] = [];
+  readonly drift: DriftSpec[] = [];
+  readonly squalls: Squall[] = [];
+  private roughNow = 0;
+  private quayTo = 0;
+
+  /** `quayTo` is where the quay drops into the water. */
+  constructor(startX: number, quayTo: number, readonly level: number, readonly calm: number) {
+    super(startX);
+    this.to(0, quayTo - startX);
+    this.quayTo = quayTo;
+    this.roughNow = calm;
+  }
+
+  protected override push(dy: number): void {
+    super.push(dy);
+    this.rough?.push(this.roughNow);
+  }
+
+  private get y(): number {
+    return this.heights[this.heights.length - 1] ?? 0;
+  }
+
+  /** Ease the bottom to `depth` and the waves to `rough` over `length` metres. */
+  sail(length: number, rough = this.roughNow, depth?: number): this {
+    const n = Math.round(length / SAMPLE);
+    const y0 = this.y;
+    const y1 = depth === undefined ? y0 : this.level - depth;
+    const r0 = this.roughNow;
+    for (let i = 1; i <= n; i++) {
+      const t = smooth(i / n);
+      this.roughNow = r0 + (rough - r0) * t;
+      this.push(y0 + (y1 - y0) * t - this.y);
+    }
+    return this;
+  }
+
+  /** Straight down from the quay. */
+  drop(depth: number): this {
+    this.push(this.level - depth - this.y);
+    return this;
+  }
+
+  /** A rounded hump whose top is `top` metres under, `flat` metres long, with sides `side` metres long. */
+  hump(top: number, flat: number, side: number): this {
+    const depth = this.level - this.y;
+    return this.sail(side, this.roughNow, top).sail(flat).sail(side, this.roughNow, depth);
+  }
+
+  whirl(w: Omit<Whirl, 'x'>, length: number): this {
+    this.whirls.push({ ...w, x: this.x + length / 2 });
+    return this.sail(length);
+  }
+
+  /** Things floating about on whatever `lay` builds. */
+  flotsam(kinds: readonly DriftSpec['kind'][], lay: (b: this) => unknown): this {
+    const from = this.x;
+    lay(this);
+    const step = (this.x - from) / kinds.length;
+    kinds.forEach((kind, i) => this.drift.push({ kind, x: from + (i + 0.35 + 0.3 * Math.abs(Math.sin(i * 5.1 + from))) * step }));
+    return this;
+  }
+
+  squall(lay: (b: this) => unknown): this {
+    const from = this.x;
+    lay(this);
+    this.squalls.push({ from, to: this.x });
+    return this;
+  }
+
+  /** The far quay, and solid ground behind it. */
+  land(length: number): this {
+    this.zones.push({ kind: 'seabed', from: this.quayTo + 0.3, to: this.x, clearance: 0 });
+    this.push(-this.y);
+    return this.sail(length);
+  }
+
+  info(trains: readonly WaveTrain[], tide: Tide | null, wind: number, landAt: number): SeaInfo {
+    return { level: this.level, trains, rough: this.rough, startX: this.startX, spacing: SAMPLE, tide, whirls: this.whirls, drift: this.drift, squalls: this.squalls, wind, quay: [this.quayTo, landAt] };
   }
 }
 
@@ -196,6 +284,8 @@ export class Route {
     readonly finishX: number,
     /** Delivery routes start in a loading yard and end in a bay where the truck must stop. */
     readonly delivery: DeliveryInfo | null = null,
+    /** Null on dry land. */
+    readonly sea: SeaInfo | null = null,
   ) {
     this.startX = builder.startX;
     this.endX = builder.x;
@@ -214,6 +304,11 @@ export class Route {
       const edge = Math.min(x - span.from, span.to - x);
       return y - Math.min(edge * 7, span.depth + Math.sin(x * 1.3) * 0.25);
     });
+  }
+
+  /** The yard's floor. */
+  get yardY(): number {
+    return this.sea ? 0 : this.heightAt(this.spawnX);
   }
 
   heightAt(x: number): number {

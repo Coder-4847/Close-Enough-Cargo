@@ -4,7 +4,7 @@ import type { CargoItem } from '../sim/Cargo';
 import { rbox } from './Baker';
 import { plain } from './shading';
 import { HALF, STRAP_COLOUR } from './truckKit';
-import type { Truck } from '../sim/Truck';
+import type { Craft } from '../sim/Truck';
 import { HEAVY_HALF } from './HeavyView';
 import type { Pose } from '../physics/PhysicsWorld';
 import { dress, itemUniforms, model, stageOf, type ItemUniforms, type Stage } from './cargoModels';
@@ -90,7 +90,7 @@ export class CargoView {
   }
 
   /** Draws straps around whatever they still hold. */
-  showStraps(truck: Truck, alpha: number): void {
+  showStraps(truck: Craft, alpha: number): void {
     let used = 0;
     const place = (a: THREE.Vector3, b: THREE.Vector3): void => {
       let m = this.straps.children[used++] as THREE.Mesh | undefined;
@@ -107,8 +107,9 @@ export class CargoView {
     };
     const c = truck.deck.pose(alpha);
     const { bed, id } = truck.spec;
-    const half = id === 'pickup' ? HALF : HEAVY_HALF;
-    const anchor = id === 'pickup' ? bed.wall : -0.12;
+    const { hull } = truck.spec;
+    const half = hull ? hull.beam - 0.1 : id === 'pickup' ? HALF : HEAVY_HALF;
+    const anchor = hull ? hull.side : id === 'pickup' ? bed.wall : -0.12;
     const cos = Math.cos(c.angle);
     const sin = Math.sin(c.angle);
     for (const { item, root } of this.views) {

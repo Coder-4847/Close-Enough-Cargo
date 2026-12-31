@@ -47,7 +47,7 @@ export class Crane {
     private readonly physics: PhysicsWorld,
     private readonly tuning: Tuning,
     private readonly cargo: readonly CargoItem[],
-    readonly rail: { readonly from: number; readonly to: number; readonly y: number; readonly floor: number },
+    readonly rail: { readonly from: number; readonly to: number; readonly y: number; readonly floor: number; /** Where the quay ends and the water starts. */ readonly edge?: number },
     startX: number,
     private readonly strength = 500,
   ) {
@@ -105,7 +105,8 @@ export class Crane {
       target.y += input.moveY * t.hoistSpeed * 0.75 * STEP_DT + input.nudgeY;
     }
     target.x = clamp(target.x, rail.from, rail.to);
-    target.y = clamp(target.y, rail.floor + 0.1, rail.y - MIN_CABLE);
+    // Over the water it can fish out whatever still floats.
+    target.y = clamp(target.y, rail.floor + (target.x > (rail.edge ?? Infinity) ? -1.5 : 0.1), rail.y - MIN_CABLE);
 
     // Heavy loads make the crane lazier.
     const strain = 1 / (1 + (this.held?.def.mass ?? 0) / this.strength);
@@ -219,7 +220,7 @@ export class Crane {
     for (let f = body.getFixtureList(); f; f = f.getNext()) shapes.push(f.getShape());
     const others: { shape: Shape; xf: Transform; child: number }[] = [];
     const r = item.reach;
-    this.physics.world.queryAABB(new AABB(new Vec2(p.x - r, this.rail.floor - 1), new Vec2(p.x + r, p.y + r)), (f) => {
+    this.physics.world.queryAABB(new AABB(new Vec2(p.x - r, this.rail.floor - 2.5), new Vec2(p.x + r, p.y + r)), (f) => {
       const b = f.getBody();
       if (b === body || b === this.hook.body || f.getFilterCategoryBits() & LAYER.wheel) return true;
       const s = f.getShape();
@@ -239,7 +240,8 @@ export class Crane {
     const sin = Math.sin(angle);
     if (item.def.shape.type === 'circle') bottom = -item.def.shape.radius;
     else for (const part of item.def.shape.parts) for (const [x, y] of part) bottom = Math.min(bottom, x * sin + y * cos);
-    const floor = this.rail.floor - bottom;
+    const over = p.x > (this.rail.edge ?? Infinity);
+    const floor = this.rail.floor - bottom - (over ? 2 : 0);
     if (hits(p.y)) return null;
     let high = p.y;
     while (high > floor) {
@@ -256,7 +258,8 @@ export class Crane {
       }
       high = low;
     }
-    return { x: p.x, y: floor, angle };
+    // Nothing below but water. That isn't a landing.
+    return over ? null : { x: p.x, y: floor, angle };
   }
 }
 
