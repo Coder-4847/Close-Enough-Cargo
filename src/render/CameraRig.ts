@@ -10,7 +10,7 @@ interface CameraState {
 }
 
 /** How far above the truck the camera looks. */
-export const LOOK_LIFT = 2.3;
+export const LOOK_LIFT = 2.75;
 
 const approach = (from: number, to: number, rate: number): number =>
   from + (to - from) * (1 - Math.exp(-rate * STEP_DT));

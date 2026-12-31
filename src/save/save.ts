@@ -1,10 +1,12 @@
-export const SAVE_VERSION = 2;
+import { QUALITY_SETTINGS, type QualitySetting } from '../render/quality';
+
+export const SAVE_VERSION = 3;
 const KEY = 'close-enough-cargo';
 const BACKUP_KEY = `${KEY}.corrupt`;
 
 export interface SaveData {
   version: number;
-  settings: { sound: boolean };
+  settings: { sound: boolean; quality: QualitySetting };
   /** Best time in seconds, by route id. */
   bestTimes: Record<string, number>;
   /** Best result by delivery route id. */
@@ -16,12 +18,14 @@ export interface DeliveryRecord {
   stars: number;
 }
 
-export const newSave = (): SaveData => ({ version: SAVE_VERSION, settings: { sound: true }, bestTimes: {}, deliveries: {} });
+export const newSave = (): SaveData => ({ version: SAVE_VERSION, settings: { sound: true, quality: 'auto' }, bestTimes: {}, deliveries: {} });
 
 /** `migrations[n]` upgrades a version n save to n + 1. */
 const migrations: Record<number, (old: Record<string, unknown>) => Record<string, unknown>> = {
   // Phase 2 added deliveries.
   1: (old) => ({ ...old, deliveries: {} }),
+  // Phase 3 added graphics quality, which starts on auto.
+  2: (old) => old,
 };
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -47,6 +51,11 @@ export function parseSave(text: string): SaveData | null {
   const save = newSave();
   if (isRecord(data.settings) && typeof data.settings.sound === 'boolean') {
     save.settings.sound = data.settings.sound;
+  }
+  if (isRecord(data.settings)) {
+    const { quality } = data.settings;
+    const known = QUALITY_SETTINGS.find((q) => q === quality);
+    if (known) save.settings.quality = known;
   }
   if (isRecord(data.bestTimes)) {
     for (const [id, time] of Object.entries(data.bestTimes)) {

@@ -1,54 +1,96 @@
 import * as THREE from 'three';
 import { PICKUP, type Tuning } from '../config/tuning';
+import type { CargoItem } from '../sim/Cargo';
 import type { Route } from '../sim/Route';
 import type { LandingEvent, Simulation } from '../sim/Simulation';
+import { setAnisotropy, SkyLight } from './assets';
 import { CameraRig, LOOK_LIFT } from './CameraRig';
+import { DEBRIS } from './cargoModels';
 import { CargoView } from './CargoView';
-import { Dust } from './Dust';
-import { PALETTE } from './palette';
+import { Chunks } from './Chunks';
+import { ContactShadows, SkidMarks } from './GroundMarks';
+import { Mood } from './mood';
+import { Particles } from './Particles';
+import { Post } from './Post';
+import { QUALITY, type Quality, type QualityName } from './quality';
+import { installGrade, shared } from './shading';
 import { TruckView } from './TruckView';
 import { WorldView } from './WorldView';
 
 const FOV = 30;
+const SHADOW_SPAN = 30;
 
 /** Reads the simulation and draws it. Never writes to it. */
 export class GameRenderer {
   readonly rig: CameraRig;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 1, 700);
-  private readonly sun = new THREE.DirectionalLight('#fff0d2', 3);
+  private readonly camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 1, 800);
+  private readonly sun = new THREE.DirectionalLight('#ffffff', 3);
+  private readonly fog = new THREE.Fog('#ffffff', 40, 400);
+  private readonly mood = new Mood();
+  private readonly skyLight: SkyLight;
   private readonly truck = new TruckView();
-  private readonly dust = new Dust();
+  private readonly particles = new Particles();
+  private readonly chunks = new Chunks();
+  private readonly skids = new SkidMarks();
+  private readonly contact = new ContactShadows();
   private readonly cargo = new CargoView();
+  private quality: Quality = QUALITY.high;
+  private post: Post | null = null;
   private world: WorldView | null = null;
   private route: Route | null = null;
+  private time = 0;
   /** Share of the view width to slide the truck right, clear of the menu card. */
   menuShift = 0;
+  /** Set to hold one time of day, for the menu. */
+  hour: number | null = null;
   private shift = 0;
   private colliders: THREE.LineSegments | null = null;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly tuning: Tuning,
+    quality: QualityName,
   ) {
+    installGrade();
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.NeutralToneMapping;
-    this.scene.background = WorldView.sky();
-    this.scene.fog = new THREE.Fog(PALETTE.haze, 45, 190);
-    this.scene.add(this.truck.group, this.dust.points, this.cargo.group);
-    this.scene.add(new THREE.HemisphereLight('#dfeaf0', '#a39473', 1.5));
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.toneMapping = THREE.CustomToneMapping;
+    this.renderer.info.autoReset = false;
+    this.scene.fog = this.fog;
+    this.skyLight = new SkyLight(this.renderer);
+    void this.skyLight.load();
+    this.scene.add(this.truck.group, this.particles.points, this.cargo.group, this.chunks.mesh, this.skids.mesh, this.contact.mesh);
 
-    const small = Math.min(window.screen.width, window.screen.height) < 600;
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.setScalar(small ? 1024 : 2048);
     this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.03;
-    Object.assign(this.sun.shadow.camera, { left: -30, right: 30, top: 26, bottom: -26, near: 1, far: 140 });
+    this.sun.shadow.normalBias = 0.035;
+    this.sun.shadow.radius = 2.2;
+    Object.assign(this.sun.shadow.camera, { left: -SHADOW_SPAN, right: SHADOW_SPAN, top: SHADOW_SPAN, bottom: -SHADOW_SPAN, near: 1, far: 170 });
     this.scene.add(this.sun, this.sun.target);
     this.rig = new CameraRig(tuning, (FOV * Math.PI) / 360);
+    this.setQuality(quality);
+  }
+
+  get qualityName(): QualityName {
+    return this.quality.name;
+  }
+
+  setQuality(name: QualityName): void {
+    const q = QUALITY[name];
+    this.quality = q;
+    this.post?.dispose();
+    this.post = q.post ? new Post(this.renderer, this.scene, this.camera, q) : null;
+    if (this.sun.shadow.mapSize.x !== q.shadowMap) {
+      this.sun.shadow.mapSize.setScalar(Math.min(q.shadowMap, this.renderer.capabilities.maxTextureSize));
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    setAnisotropy(Math.min(q.anisotropy, this.renderer.capabilities.getMaxAnisotropy()));
+    this.particles.amount = q.particles;
+    this.world?.setQuality(q);
     this.resize();
   }
 
@@ -60,8 +102,10 @@ export class GameRenderer {
   resize(): void {
     const w = Math.max(window.innerWidth, 1);
     const h = Math.max(window.innerHeight, 1);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const ratio = Math.min(window.devicePixelRatio, this.quality.maxPixelRatio);
+    this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
+    this.post?.resize(w, h, ratio);
     this.camera.aspect = w / h;
     this.rig.aspect = w / h;
     this.rig.screenHeight = h;
@@ -76,7 +120,8 @@ export class GameRenderer {
       this.world.dispose();
     }
     this.route = route;
-    this.world = new WorldView(route, Math.min(this.renderer.capabilities.getMaxAnisotropy(), 16));
+    this.world = new WorldView(route);
+    this.world.setQuality(this.quality);
     this.scene.add(this.world.group);
   }
 
@@ -94,16 +139,30 @@ export class GameRenderer {
     return { x: ((p.x + 1) / 2) * window.innerWidth, y: ((1 - p.y) / 2) * window.innerHeight };
   }
 
-  /** A puff where cargo was hurt or hit the road. */
-  bump(x: number, y: number, power: number): void {
-    this.dust.burst(x, y, Math.min(power, 1) * 0.5);
+  /** Cargo took a knock: dust, and bits of whatever it's made of. */
+  hurt(item: CargoItem, percent: number): void {
+    const p = item.body.getPosition();
+    const v = item.body.getLinearVelocity();
+    this.particles.burst(p.x, p.y - item.def.size[1] / 2, Math.min(percent / 40, 1) * 0.5);
+    this.chunks.throw(DEBRIS[item.kind], p.x, p.y, v.x, v.y, Math.round(Math.min(2 + percent * 0.5, 18) * this.quality.particles));
+  }
+
+  /** An item hit the road and is gone for good. */
+  spill(item: CargoItem): void {
+    const p = item.body.getPosition();
+    const v = item.body.getLinearVelocity();
+    this.particles.burst(p.x, p.y - 0.3, 0.45);
+    if (item.kind === 'barrel' || item.kind === 'fridge') this.particles.sparks(p.x, p.y - 0.3, v.x, 14);
   }
 
   restart(sim: Simulation): void {
     this.showRoute(sim.route);
     this.cargo.reset(sim.cargo);
     this.rig.snap(sim);
-    this.dust.clear();
+    this.particles.clear();
+    this.chunks.clear();
+    this.skids.clear();
+    this.mood.set(this.hourOf(sim));
   }
 
   landing(e: LandingEvent, sim: Simulation): void {
@@ -112,29 +171,95 @@ export class GameRenderer {
     if (power < 0.12) return;
     for (const axle of sim.truck.axles) {
       const p = axle.tracked.body.getPosition();
-      this.dust.burst(p.x, sim.route.heightAt(p.x), power * 0.7);
+      this.particles.burst(p.x, sim.route.heightAt(p.x), power * 0.7);
+    }
+    if (power > 0.6) {
+      const p = sim.truck.chassis.body.getPosition();
+      const v = sim.truck.chassis.body.getLinearVelocity();
+      for (const x of [PICKUP.rear, PICKUP.nose]) this.particles.sparks(p.x + x * 0.9, sim.route.heightAt(p.x + x) + 0.06, v.x * 0.6, power * 9);
     }
   }
 
   /** Per physics step, so the amount of dust doesn't depend on frame rate. */
   step(sim: Simulation): void {
     this.rig.step(sim);
-    if (sim.phase === 'loading') return;
-    for (const axle of sim.truck.axles) {
-      const slip = Math.abs(axle.slip);
-      if (!axle.grounded || slip < 1.5 || Math.random() > Math.min(slip / 25, 0.35)) continue;
-      const p = axle.tracked.body.getPosition();
-      const v = -Math.sign(axle.slip) * Math.min(slip * 0.3, 3);
-      this.dust.puff(p.x, p.y - PICKUP.wheelRadius + 0.05, v, 0.4 + Math.random(), 0.8, 0.45);
+    const { truck } = sim;
+    const body = truck.chassis.body;
+    const amount = this.quality.particles;
+    // Exhaust: a lazy tick-over, thicker when working hard.
+    const driving = sim.phase !== 'loading';
+    const work = driving ? truck.throttle : 0;
+    if (driving && Math.random() < (0.05 + work * 0.16) * amount) {
+      const { x, y, z } = TruckView.exhaust;
+      const p = body.getWorldPoint({ x, y });
+      const v = body.getLinearVelocity();
+      const a = body.getAngle();
+      this.particles.puff('smoke', p.x, p.y, v.x * 0.55 - Math.cos(a) * (0.8 + work * 1.6), v.y * 0.3 - Math.sin(a) + 0.2, 0.13 + work * 0.14, 0.16 + work * 0.26, z);
     }
+    if (!driving) return;
+    truck.axles.forEach((axle, i) => {
+      const p = axle.tracked.body.getPosition();
+      const slip = Math.abs(axle.slip);
+      this.skids.draw(i, p.x, axle.grounded && slip > 1.8 ? Math.min(0.35 + slip / 14, 1) : 0, sim.route);
+      if (!axle.grounded) return;
+      const ground = p.y - PICKUP.wheelRadius + 0.05;
+      if (slip > 1.5 && Math.random() < Math.min(slip / 25, 0.35) * amount) {
+        const v = -Math.sign(axle.slip) * Math.min(slip * 0.3, 3);
+        this.particles.puff('dust', p.x, ground, v, 0.4 + Math.random(), 0.45, 0.42);
+      }
+      // Fine road dust trails behind at speed.
+      const speed = Math.abs(truck.forwardSpeed);
+      if (speed > 7 && Math.random() < Math.min((speed - 7) / 90, 0.12) * amount) this.particles.puff('dust', p.x - 0.3, ground, speed * 0.25, 0.35, 0.36, 0.2);
+    });
+  }
+
+  private hourOf(sim: Simulation): number {
+    if (this.hour !== null) return this.hour;
+    // The day wears on as you drive. Deliveries end in evening sun, the test track at dusk.
+    return sim.route.delivery ? 0.12 + sim.progress * 1.1 : 0.6 + sim.progress * 1.5;
+  }
+
+  private groundShadows(sim: Simulation, alpha: number): void {
+    const { contact } = this;
+    contact.begin();
+    const c = sim.truck.chassis.pose(alpha);
+    contact.add(sim.route, c.x - 0.2, c.y - 0.95, 0, 6.2, 3, 0.62);
+    for (const axle of sim.truck.axles) {
+      const p = axle.tracked.pose(alpha);
+      contact.add(sim.route, p.x, p.y - PICKUP.wheelRadius, 0, 1.15, 2.5, 0.75);
+    }
+    for (const item of sim.cargo) {
+      const p = item.tracked.pose(alpha);
+      const [w, h] = item.def.size;
+      const cos = Math.abs(Math.cos(p.angle));
+      const sin = Math.abs(Math.sin(p.angle));
+      contact.add(sim.route, p.x, p.y - (cos * h + sin * w) / 2, this.cargo.depthOf(item), (cos * w + sin * h) * 1.35, 1.35, 0.7);
+    }
+    contact.end();
+  }
+
+  private light(sim: Simulation, dt: number): void {
+    const target = this.hourOf(sim);
+    this.mood.set(this.mood.hour + (target - this.mood.hour) * (1 - Math.exp(-1.6 * dt)));
+    const m = this.mood;
+    shared.time.value = this.time;
+    shared.lamps.value = m.lamps;
+    this.sun.color.copy(m.sunColour);
+    this.sun.intensity = m.sunPower;
+    this.fog.color.copy(m.haze);
+    this.scene.environment = this.skyLight.at(m.hour);
+    this.scene.environmentIntensity = m.envPower;
+    this.renderer.toneMappingExposure = m.exposure;
   }
 
   render(sim: Simulation, alpha: number, dt: number): void {
-    this.truck.update(sim.truck, alpha);
+    this.time += dt;
+    this.light(sim, dt);
+    this.truck.update(sim.truck, alpha, dt, this.mood.lamps);
     const crane = sim.phase === 'loading' ? sim.crane : null;
-    this.world?.yard?.update(crane, alpha);
     this.cargo.update(dt, alpha, crane?.candidate ?? null);
     this.cargo.showLanding(crane?.held ?? null, crane?.landing ?? null, alpha);
+    this.groundShadows(sim, alpha);
     const view = this.rig.view(alpha);
     // Narrow screens pull back so the same stretch of road stays visible.
     const fit = sim.phase === 'loading' ? 1 : Math.max(1, 1.55 / this.camera.aspect);
@@ -145,24 +270,37 @@ export class GameRenderer {
     const lookY = view.y + LOOK_LIFT + view.dip;
     this.camera.position.set(lookX, lookY + this.tuning.camera.height, distance);
     this.camera.lookAt(lookX, lookY, 0);
+    this.world?.update(this.mood, this.time, this.camera.position, crane, alpha);
     this.placeSun(view.x, view.y);
+    for (const c of this.world?.props.chimneys ?? []) {
+      if (Math.abs(c.x - view.x) < 60 && Math.random() < dt * 2.2 * this.quality.particles) this.particles.puff('haze', c.x, c.y, 0.5, 0.75, 0.6, 0.3, c.z);
+    }
     const pixels = this.renderer.domElement.height / (2 * Math.tan((FOV * Math.PI) / 360));
-    this.dust.update(dt, pixels);
+    this.particles.update(dt, pixels, this.mood);
+    this.chunks.update(dt, sim.route);
     if (this.colliders) this.updateColliders(sim, this.colliders);
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.info.reset();
+    if (this.post) this.post.render(this.mood.exposure, this.time);
+    else this.renderer.render(this.scene, this.camera);
   }
 
   /** Moves the sun with the camera in whole shadow texels, so edges don't crawl. */
   private placeSun(x: number, y: number): void {
-    const offset = new THREE.Vector3(-26, 46, 30);
+    const offset = this.mood.sun.clone().multiplyScalar(75);
     const basis = new THREE.Matrix4().lookAt(offset, new THREE.Vector3(), new THREE.Vector3(0, 1, 0));
-    const texel = 60 / this.sun.shadow.mapSize.x;
-    const p = new THREE.Vector3(x, y, -4).applyMatrix4(basis.clone().transpose());
+    const texel = (SHADOW_SPAN * 2) / this.sun.shadow.mapSize.x;
+    const p = new THREE.Vector3(x, y, -7).applyMatrix4(basis.clone().transpose());
     p.x = Math.round(p.x / texel) * texel;
     p.y = Math.round(p.y / texel) * texel;
     p.applyMatrix4(basis);
     this.sun.target.position.copy(p);
     this.sun.position.copy(p).add(offset);
+  }
+
+  /** For the debug panel. */
+  get drawCalls(): string {
+    const { calls, triangles } = this.renderer.info.render;
+    return `${calls} calls, ${(triangles / 1000).toFixed(0)}k triangles`;
   }
 
   setCollidersVisible(on: boolean): void {

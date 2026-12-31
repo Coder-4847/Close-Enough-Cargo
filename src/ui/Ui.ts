@@ -15,6 +15,7 @@ export interface UiActions {
   restart(): void;
   quit(): void;
   toggleSound(): void;
+  nextQuality(): void;
 }
 
 const PROMPTS: Record<Device, readonly (readonly [string, string])[]> = {
@@ -130,6 +131,7 @@ const TEMPLATE = `
       <button data-do="deliver" data-first>Make a delivery<small data-id="record"></small></button>
       <button data-do="testDrive">Test drive<small data-id="best"></small></button>
       <button data-do="toggleSound" data-sound></button>
+      <button data-do="nextQuality" data-quality></button>
     </div>
     <dl class="prompts"></dl>
     <footer><span data-id="build"></span></footer>
@@ -143,6 +145,7 @@ const TEMPLATE = `
       <button data-do="restart" data-id="restartLabel">Restart</button>
       <button data-do="reload" data-id="reloadLabel">Change the load</button>
       <button data-do="toggleSound" data-sound></button>
+      <button data-do="nextQuality" data-quality></button>
       <button data-do="quit">Main menu</button>
     </div>
     <dl class="prompts"></dl>
@@ -350,6 +353,12 @@ export class Ui {
 
   sound(on: boolean): void {
     this.root.querySelectorAll('[data-sound]').forEach((b) => (b.textContent = on ? 'Sound: on' : 'Sound: off'));
+  }
+
+  quality(setting: string, actual: string): void {
+    const name = (q: string): string => q.charAt(0).toUpperCase() + q.slice(1);
+    const text = setting === 'auto' ? `Auto (${name(actual)})` : name(setting);
+    this.root.querySelectorAll('[data-quality]').forEach((b) => (b.textContent = `Graphics: ${text}`));
   }
 
   records(seconds: number | undefined, delivery: { pay: number; stars: number } | undefined): void {

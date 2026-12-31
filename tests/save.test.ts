@@ -31,8 +31,17 @@ describe('save', () => {
   it('upgrades a Phase 1 save without losing anything', () => {
     const old = '{"version":1,"settings":{"sound":false},"bestTimes":{"proving-ground":44.5}}';
     expect(parseSave(old)).toEqual({
-      version: 2, settings: { sound: false }, bestTimes: { 'proving-ground': 44.5 }, deliveries: {},
+      version: SAVE_VERSION, settings: { sound: false, quality: 'auto' }, bestTimes: { 'proving-ground': 44.5 }, deliveries: {},
     });
+  });
+
+  it('upgrades a Phase 2 save and ignores unknown graphics settings', () => {
+    const old = '{"version":2,"settings":{"sound":false},"bestTimes":{"a":9},"deliveries":{"mill-lane":{"pay":634,"stars":2}}}';
+    expect(parseSave(old)).toEqual({
+      version: SAVE_VERSION, settings: { sound: false, quality: 'auto' }, bestTimes: { a: 9 }, deliveries: { 'mill-lane': { pay: 634, stars: 2 } },
+    });
+    expect(parseSave('{"version":3,"settings":{"quality":"ultra"}}')?.settings.quality).toBe('ultra');
+    expect(parseSave('{"version":3,"settings":{"quality":"silly"}}')?.settings.quality).toBe('auto');
   });
 
   it('keeps good delivery records and drops broken ones', () => {

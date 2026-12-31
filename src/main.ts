@@ -4,6 +4,7 @@ import { createTuning, STEP_DT } from './config/tuning';
 import { InputManager, type Device } from './input/InputManager';
 import { FixedStepper } from './physics/FixedStepper';
 import { GameRenderer } from './render/GameRenderer';
+import { AutoQuality, QUALITY_SETTINGS, type QualitySetting } from './render/quality';
 import { loadSave, writeSave } from './save/save';
 import { autopilot } from './sim/autopilot';
 import type { CargoItem } from './sim/Cargo';
@@ -15,7 +16,7 @@ import { DebugPanel } from './ui/DebugPanel';
 import { money, Ui, type Screen } from './ui/Ui';
 
 declare const __COMMIT__: string;
-const PHASE = 2;
+const PHASE = 3;
 const BUILD = `Phase ${PHASE} · ${__COMMIT__}`;
 const RESTART_HOLD = 0.4;
 
@@ -44,7 +45,12 @@ function start(): void {
   const input = new InputManager();
   const thud = new Thud();
   thud.enabled = save.settings.sound;
-  const renderer = new GameRenderer(document.querySelector('canvas') as HTMLCanvasElement, tuning);
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  const guess = AutoQuality.guess(touch, navigator.hardwareConcurrency || 4);
+  // `?quality=ultra` overrides the saved setting for one visit.
+  let quality: QualitySetting = QUALITY_SETTINGS.find((q) => q === params.get('quality')) ?? save.settings.quality;
+  let auto = new AutoQuality(guess);
+  const renderer = new GameRenderer(document.querySelector('canvas') as HTMLCanvasElement, tuning, quality === 'auto' ? guess : quality);
   input.toWorld = (x, y) => renderer.toWorld(x, y);
   const stepper = new FixedStepper(STEP_DT);
 
@@ -73,16 +79,14 @@ function start(): void {
     sim = new Simulation(route, tuning, load);
     sim.onLanding = land;
     sim.onDamage = (item, percent) => {
-      const p = item.body.getPosition();
-      if (percent > 2) renderer.bump(p.x, p.y - item.def.size[1] / 2, percent / 40);
+      if (percent > 2) renderer.hurt(item, percent);
       const now = performance.now();
       if (percent < 1 || now < quietUntil) return;
       quietUntil = now + 70;
       thud.play(Math.min(0.12 + percent / 50, 0.8));
     };
     sim.onLost = (item) => {
-      const p = item.body.getPosition();
-      renderer.bump(p.x, p.y - 0.3, 0.7);
+      renderer.spill(item);
       ui.toast(`Lost: ${item.def.name.toLowerCase()}`, true);
       thud.play(0.5);
     };
@@ -102,6 +106,7 @@ function start(): void {
     screen = next;
     input.setMode(next === 'drive' || next === 'load' ? next : 'menu');
     renderer.menuShift = next === 'menu' ? (window.innerHeight <= 460 ? 0.13 : 0) : 0;
+    renderer.hour = next === 'menu' ? 0.8 : null;
     if (next === 'menu') ui.records(save.bestTimes[provingGround.id], save.deliveries[millLane.id]);
     ui.show(next);
   };
@@ -153,6 +158,15 @@ function start(): void {
         ui.sound(thud.enabled);
         writeSave(save);
         thud.play(0.4);
+      },
+      nextQuality: () => {
+        const at = QUALITY_SETTINGS.indexOf(quality);
+        quality = QUALITY_SETTINGS[(at + 1) % QUALITY_SETTINGS.length] ?? 'auto';
+        auto = new AutoQuality(guess);
+        renderer.setQuality(quality === 'auto' ? guess : quality);
+        ui.quality(quality, renderer.qualityName);
+        save.settings.quality = quality;
+        writeSave(save);
       },
     },
     BUILD,
@@ -293,12 +307,20 @@ function start(): void {
     else if (screen !== 'menu' && screen !== 'paused') updateDrive(dt);
     updateRestart(dt);
     renderer.render(sim, alpha, screen === 'paused' ? 0 : Math.min(dt, 0.1) * timeScale);
+    if (quality === 'auto' && !document.hidden) {
+      const level = auto.sample(dt);
+      if (level) {
+        renderer.setQuality(level);
+        ui.quality(quality, level);
+      }
+    }
     if (debug) {
       if (dt > 0) fps += (1 / dt - fps) * 0.05;
       const t = sim.truck;
       const p = t.chassis.body.getPosition();
       debug.update(
         [
+          `${renderer.qualityName}   ${renderer.drawCalls}`,
           `${fps.toFixed(0)} fps   x ${p.x.toFixed(1)}  y ${p.y.toFixed(1)}`,
           `speed ${t.forwardSpeed.toFixed(1)} m/s   air ${sim.airTime.toFixed(2)} s`,
           `spring  rear ${t.rear.compression.toFixed(3)}  front ${t.front.compression.toFixed(3)}`,
@@ -311,6 +333,7 @@ function start(): void {
 
   ui.device(input.device);
   ui.sound(thud.enabled);
+  ui.quality(quality, renderer.qualityName);
   run(millLane, null);
   go('menu');
   renderer.settleShift();
@@ -321,6 +344,7 @@ function start(): void {
         get sim() { return sim; },
         get screen() { return screen; },
         toScreen: (x: number, y: number) => renderer.toScreen(x, y),
+        renderer,
         BUILD,
       },
     });
