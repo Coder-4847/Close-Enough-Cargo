@@ -7,9 +7,10 @@ import { Plane } from './Plane';
 import { Skies } from './Skies';
 import { CargoItem, type CargoSpawn } from './Cargo';
 import { Hazards } from './Hazards';
+import { Oddities } from './Oddities';
 import { Crane, NO_CRANE, type CraneInput } from './Crane';
 import type { Route } from './Route';
-import { cargoPay, payslip, type Deal, type Payslip, type StyleId } from './scoring';
+import { cargoPay, NO_BRAKES, payslip, type Deal, type Payslip, type StyleId } from './scoring';
 import type { Sea } from './Sea';
 import { NO_INPUT, Truck, type Craft, type DriveInput, type TruckPose } from './Truck';
 import { Waters } from './Waters';
@@ -84,6 +85,8 @@ export class Simulation {
   phase: Phase = 'driving';
   readonly cargo: CargoItem[] = [];
   readonly crane: Crane | null = null;
+  /** Bears, cats and so on. Set once the trip begins. */
+  odd: Oddities | null = null;
   readonly styles: Partial<Record<StyleId, number>> = {};
   /** Set once the truck has stopped in the bay. */
   result: Payslip | null = null;
@@ -140,7 +143,7 @@ export class Simulation {
       this.truck.place(departure.truck);
       if (this.boat) this.boat.bilge = departure.bilge ?? 0;
       for (const c of departure.cargo) {
-        const item = new CargoItem(this.physics, tuning, c.kind, c.pose, c.condition);
+        const item = new CargoItem(this.physics, tuning, c.kind, c.pose, c.condition, { weight: this.weigh, ...(c.box && { box: c.box }) });
         item.aboard = c.aboard;
         this.cargo.push(item);
       }
@@ -155,7 +158,7 @@ export class Simulation {
         const base = y.on === undefined ? floor : (tops[y.on] ?? floor);
         tops[i] = base + h;
         const pose = { x: (route.delivery?.yard.from ?? 0) + y.x, y: base + h / 2 + 0.005, angle: 0 };
-        this.cargo.push(new CargoItem(this.physics, tuning, y.kind, pose));
+        this.cargo.push(new CargoItem(this.physics, tuning, y.kind, pose, 100, { weight: this.weigh, ...(y.box && { box: y.box }) }));
       });
       this.crane = new Crane(
         this.physics,
@@ -166,6 +169,10 @@ export class Simulation {
         spec.crane.strength,
       );
     }
+  }
+
+  private get weigh(): number {
+    return this.job?.modifier === 'double' ? 2 : 1;
   }
 
   get sea(): Sea | null {
@@ -209,8 +216,8 @@ export class Simulation {
     let total = mass;
     let moment = mass * comX;
     for (const item of this.load) {
-      total += item.def.mass;
-      moment += item.def.mass * item.localTo(plane).x;
+      total += item.felt;
+      moment += item.felt * item.localTo(plane).x;
     }
     return plane.wing.at[0] - moment / total;
   }
@@ -224,8 +231,8 @@ export class Simulation {
     let total = trailer ? trailer.mass : chassis.mass;
     let moment = total * (trailer ? trailer.com[0] : chassis.comX);
     for (const item of this.load) {
-      total += item.def.mass;
-      moment += item.def.mass * item.localTo(this.truck).x;
+      total += item.felt;
+      moment += item.felt * item.localTo(this.truck).x;
     }
     const wheels = this.truck.axles.filter((a) => a.spec.role === (trailer ? 'trailer' : 'rear'));
     const back = wheels.reduce((n, a) => n + a.localX, 0) / wheels.length;
@@ -261,7 +268,7 @@ export class Simulation {
     return {
       truck: this.truck.savePose(),
       ...(this.boat && this.sea && { clock: this.sea.time, bilge: this.boat.bilge }),
-      cargo: this.cargo.map((c) => ({ kind: c.kind, pose: c.tracked.pose(1), condition: c.condition, aboard: c.aboard })),
+      cargo: this.cargo.map((c) => ({ kind: c.kind, pose: c.tracked.pose(1), condition: c.condition, aboard: c.aboard, ...(c.packing.box && { box: c.packing.box }) })),
     };
   }
 
@@ -281,6 +288,19 @@ export class Simulation {
       item.restY = y;
       if (this.tuning.cargo.strapPull > 0) item.strap = { x, y, angle: item.body.getAngle() - this.truck.deck.body.getAngle() };
     }
+    this.odd = new Oddities(this.physics, this.tuning, this.route, this.truck, this.cargo);
+    this.odd.harm = (item, percent) => {
+      const lost = Math.min(percent, item.condition);
+      item.condition -= lost;
+      this.damageTaken += lost;
+      if (lost > 0) this.onDamage?.(item, lost);
+    };
+  }
+
+  /** What the pedals really do. Without brakes there's only the engine to hold it back. */
+  private pedals(input: DriveInput): DriveInput {
+    if (this.job?.modifier !== 'nobrakes' || input.brake === 0 || this.truck.forwardSpeed < 0.6) return input;
+    return { ...input, brake: input.brake * NO_BRAKES };
   }
 
   private style(id: StyleId): void {
@@ -332,9 +352,10 @@ export class Simulation {
       this.plane.tucked = this.route.delivery !== null && (truck.chassis.body.getPosition().x < TUCK || (this.finished && this.inBay));
     }
     // Past the line the truck parks itself.
-    truck.drive(this.finished ? { ...NO_INPUT, brake: truck.forwardSpeed > 0.6 && !this.boat ? 0.7 : 0 } : input, this.cargo.length ? this.frontShare : 1, this.slopeAt(truck.chassis.body.getPosition().x, 3));
+    truck.drive(this.finished ? { ...NO_INPUT, brake: truck.forwardSpeed > 0.6 && !this.boat ? 0.7 : 0 } : this.pedals(input), this.cargo.length ? this.frontShare : 1, this.slopeAt(truck.chassis.body.getPosition().x, 3));
     const { strapPull, strapGive, strapSlack } = this.tuning.cargo;
     for (const item of this.cargo) if (item.holdDown(truck, strapPull, strapGive, strapSlack)) this.onSnap?.(item);
+    this.odd?.step(this.finished);
     this.hazards.drag();
     const before = truck.chassis.body.getLinearVelocity().clone();
     this.physics.step();
@@ -488,9 +509,14 @@ export class Simulation {
     if (this.stoppedInBay < 0.5) return;
     this.finished = true;
     const load = this.load.filter((c) => c.isOn(this.truck));
-    if (!this.braked && !this.plane) this.styles.brakes = 1;
-    if (load.length >= 2 && load.length === this.cargo.filter((c) => c.aboard).length) this.styles.intact = 1;
+    if (!this.braked && !this.plane && this.job?.modifier !== 'nobrakes') this.styles.brakes = 1;
+    if (load.length >= 2 && load.filter((c) => !c.bonus).length === this.sent) this.styles.intact = 1;
     this.result = this.settleUp();
+  }
+
+  /** How many items set off. */
+  get sent(): number {
+    return this.cargo.filter((c) => c.aboard && !c.bonus).length;
   }
 
   private settleUp(emergency = false): Payslip {

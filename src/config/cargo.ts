@@ -1,5 +1,6 @@
 export type CargoKind = 'crate' | 'barrel' | 'sofa' | 'watermelon' | 'tyres' | 'fridge' | 'vase' | 'piano'
-  | 'log' | 'pipe' | 'car' | 'statue' | 'drum' | 'container' | 'girder' | 'boat';
+  | 'log' | 'pipe' | 'car' | 'statue' | 'drum' | 'container' | 'girder' | 'boat'
+  | 'bear' | 'popcorn' | 'balloons' | 'cat' | 'fishbowl' | 'magnet' | 'cake' | 'scrap' | 'mystery';
 
 type Point = readonly [number, number];
 export type CargoShape =
@@ -23,6 +24,12 @@ export interface CargoDef {
   readonly depth: number;
   /** Share of its size that keeps the water out. Together with its weight this decides whether it floats. */
   readonly tight: number;
+  /** Sticks to magnets. */
+  readonly metal?: boolean;
+  /** Kilograms it holds up instead of weighing down. */
+  readonly lift?: number;
+  /** What it does, in one line, for anyone about to pick it up. */
+  readonly trait?: string;
 }
 
 const box = (w: number, h: number, x = 0, y = 0): Point[] => [
@@ -68,6 +75,7 @@ export const CARGO: Record<CargoKind, CargoDef> = {
     pay: 75,
     depth: 0.9,
     tight: 0.5,
+    metal: true,
   },
   sofa: {
     name: 'Sofa',
@@ -121,6 +129,7 @@ export const CARGO: Record<CargoKind, CargoDef> = {
     pay: 130,
     depth: 0.75,
     tight: 0.3,
+    metal: true,
   },
   vase: {
     name: 'Vase',
@@ -164,13 +173,15 @@ export const CARGO: Record<CargoKind, CargoDef> = {
   pipe: {
     name: 'Pipe',
     shape: { type: 'circle', radius: 0.62 },
-    size: [1.24, 1.24], mass: 480, friction: 0.55, bounce: 0.05, toughness: 3.2, fragility: 6, pay: 230, depth: 2.2, tight: 0.1
+    size: [1.24, 1.24], mass: 480, friction: 0.55, bounce: 0.05, toughness: 3.2, fragility: 6, pay: 230, depth: 2.2, tight: 0.1,
+    metal: true,
   },
   car: {
     name: 'Car',
     // Rolls a little, whatever the handbrake says.
     shape: { type: 'polygons', parts: [[[-1.9, -0.62], [1.9, -0.62], [1.95, 0.02], [1.75, 0.12], [-1.8, 0.16], [-1.95, 0]], [[-1.35, 0.1], [0.95, 0.1], [0.35, 0.68], [-0.95, 0.68]]] },
-    size: [3.9, 1.36], mass: 900, friction: 0.24, bounce: 0.12, toughness: 2.6, fragility: 9, pay: 620, depth: 1.7, tight: 0.2
+    size: [3.9, 1.36], mass: 900, friction: 0.24, bounce: 0.12, toughness: 2.6, fragility: 9, pay: 620, depth: 1.7, tight: 0.2,
+    metal: true,
   },
   statue: {
     name: 'Giant statue',
@@ -180,17 +191,20 @@ export const CARGO: Record<CargoKind, CargoDef> = {
   drum: {
     name: 'Cable drum',
     shape: { type: 'circle', radius: 0.86 },
-    size: [1.72, 1.72], mass: 700, friction: 0.6, bounce: 0.08, toughness: 4.2, fragility: 4, pay: 340, depth: 1.2, tight: 0.2
+    size: [1.72, 1.72], mass: 700, friction: 0.6, bounce: 0.08, toughness: 4.2, fragility: 4, pay: 340, depth: 1.2, tight: 0.2,
+    metal: true,
   },
   container: {
     name: 'Container',
     shape: { type: 'polygons', parts: [box(3.2, 2)] },
-    size: [3.2, 2], mass: 1250, friction: 0.5, bounce: 0.02, toughness: 4.6, fragility: 3, pay: 560, depth: 2, tight: 0.16
+    size: [3.2, 2], mass: 1250, friction: 0.5, bounce: 0.02, toughness: 4.6, fragility: 3, pay: 560, depth: 2, tight: 0.16,
+    metal: true,
   },
   girder: {
     name: 'Girder',
     shape: { type: 'polygons', parts: [box(6.2, 0.46)] },
-    size: [6.2, 0.46], mass: 850, friction: 0.32, bounce: 0.03, toughness: 7, fragility: 1.2, pay: 330, depth: 0.4, tight: 0.1
+    size: [6.2, 0.46], mass: 850, friction: 0.32, bounce: 0.03, toughness: 7, fragility: 1.2, pay: 330, depth: 0.4, tight: 0.1,
+    metal: true,
   },
   boat: {
     name: 'Rowing boat',
@@ -198,7 +212,87 @@ export const CARGO: Record<CargoKind, CargoDef> = {
     shape: { type: 'polygons', parts: [[[-1.9, 0.3], [-1.5, -0.12], [-0.8, -0.36], [0, -0.42], [0.8, -0.36], [1.5, -0.12], [1.9, 0.3], [0, 0.3]]] },
     size: [3.8, 0.84], mass: 330, friction: 0.45, bounce: 0.15, toughness: 3, fragility: 8, pay: 420, depth: 1.3, tight: 0.4
   },
+
+  // Cargo with ideas of its own. What it does is in sim/Oddities.ts.
+  bear: {
+    name: 'Sleeping bear',
+    shape: { type: 'polygons', parts: [[[-0.8, -0.42], [0.8, -0.42], [0.84, -0.1], [0.62, 0.3], [0.1, 0.42], [-0.45, 0.36], [-0.8, 0.02]]] },
+    size: [1.64, 0.84], mass: 220, friction: 0.9, bounce: 0.05, toughness: 6, fragility: 2, pay: 260, depth: 0.9, tight: 0.5,
+    trait: 'Hard bumps wake it. Then it hugs whatever is closest',
+  },
+  popcorn: {
+    name: 'Popcorn',
+    shape: { type: 'polygons', parts: [box(0.8, 0.72)] },
+    size: [0.8, 0.72], mass: 45, friction: 0.8, bounce: 0.1, toughness: 4, fragility: 4, pay: 80, depth: 0.7, tight: 0.3,
+    trait: 'Pops when it gets hot: bigger, softer, worth more. The engine end is warm',
+  },
+  balloons: {
+    name: 'Helium balloons',
+    shape: { type: 'polygons', parts: [box(0.56, 0.42)] },
+    size: [0.56, 0.42], mass: 20, friction: 1, bounce: 0.05, toughness: 3.4, fragility: 9, pay: 70, depth: 0.5, tight: 0.3, lift: 240,
+    trait: 'Each bunch holds up 240 kg. Six will lift a pickup',
+  },
+  cat: {
+    name: 'Cat',
+    shape: { type: 'polygons', parts: [[[-0.26, -0.24], [0.26, -0.24], [0.3, 0.05], [0.16, 0.24], [-0.16, 0.24], [-0.3, 0]]] },
+    size: [0.6, 0.48], mass: 18, friction: 1.2, bounce: 0.02, toughness: 6, fragility: 2, pay: 110, depth: 0.32, tight: 0.2,
+    trait: 'Goes looking for fish. Tall cargo stops it, and a sofa sends it to sleep',
+  },
+  fishbowl: {
+    name: 'Fishbowl',
+    shape: { type: 'polygons', parts: [[[-0.16, -0.25], [0.16, -0.25], [0.28, -0.08], [0.28, 0.08], [0.18, 0.25], [-0.18, 0.25], [-0.28, 0.08], [-0.28, -0.08]]] },
+    size: [0.56, 0.5], mass: 26, friction: 0.7, bounce: 0.03, toughness: 2.2, fragility: 14, pay: 190, depth: 0.56, tight: 0.2,
+    trait: 'Glass, water and one nervous fish. Keep it away from the cat',
+  },
+  magnet: {
+    name: 'Giant magnet',
+    shape: { type: 'polygons', parts: [box(1.1, 0.95)] },
+    size: [1.1, 0.95], mass: 230, friction: 0.8, bounce: 0.02, toughness: 5, fragility: 3, pay: 240, depth: 0.5, tight: 0.12, metal: true,
+    trait: 'Holds on to metal cargo. Drive slowly past scrap and it keeps that too',
+  },
+  cake: {
+    name: 'Wedding cake',
+    shape: { type: 'polygons', parts: [box(0.9, 0.42, 0, -0.41), box(0.64, 0.36, 0, -0.02), box(0.38, 0.46, 0, 0.39)] },
+    size: [0.9, 1.24], mass: 40, friction: 0.8, bounce: 0.01, toughness: 2, fragility: 12, pay: 420, depth: 0.9, tight: 0.2,
+    trait: 'Hates everything. Slightly less if it sits on a sofa or popped popcorn',
+  },
+  scrap: {
+    name: 'Scrap metal',
+    shape: { type: 'polygons', parts: [box(0.62, 0.42)] },
+    size: [0.62, 0.42], mass: 35, friction: 0.6, bounce: 0.05, toughness: 9, fragility: 1, pay: 55, depth: 0.5, tight: 0.1, metal: true,
+  },
+  mystery: {
+    name: 'Mystery box',
+    shape: { type: 'polygons', parts: [box(0.96, 0.96)] },
+    size: [0.96, 0.96], mass: 90, friction: 0.75, bounce: 0.05, toughness: 3.2, fragility: 6, pay: 150, depth: 0.96, tight: 0.3,
+    trait: 'Pick it up. The weight and the noise tell you what it is',
+  },
 };
+
+/** Popcorn, after. */
+export const POPPED: CargoDef = {
+  ...CARGO.popcorn, name: 'Popped popcorn', shape: { type: 'polygons', parts: [box(1.24, 1.08)] },
+  size: [1.24, 1.08], friction: 1.1, bounce: 0.3, toughness: 9, fragility: 1.5, pay: 210,
+};
+
+/** Between raw and popped. `t` runs from 0 to 1. */
+export function popping(t: number): CargoDef {
+  if (t >= 1) return POPPED;
+  const from = CARGO.popcorn;
+  const [w, h] = [0, 1].map((i) => (from.size[i] as number) + ((POPPED.size[i] as number) - (from.size[i] as number)) * t) as [number, number];
+  return { ...POPPED, size: [w, h], shape: { type: 'polygons', parts: [box(w, h)] } };
+}
+
+/** What can be in a mystery box. Weight and `clue` give it away before it's loaded. */
+export type BoxId = 'anvil' | 'china' | 'helium' | 'pillows' | 'clock';
+export const BOXES: Record<BoxId, { readonly name: string; readonly clue: string; readonly def: Partial<CargoDef> }> = {
+  anvil: { name: 'an anvil', clue: 'The hook groans. Whatever it is, it is not fragile', def: { mass: 330, toughness: 9, fragility: 1, pay: 230 } },
+  china: { name: 'the good china', clue: 'It tinkles', def: { mass: 45, toughness: 1.9, fragility: 14, pay: 420 } },
+  helium: { name: 'spare helium', clue: 'It is trying to leave', def: { mass: 12, toughness: 4, fragility: 5, pay: 260, lift: 200 } },
+  pillows: { name: 'pillows', clue: 'Soft, light and slightly snoring', def: { mass: 25, toughness: 9, fragility: 1, pay: 160 } },
+  clock: { name: 'a grandfather clock', clue: 'It ticks. Politely', def: { mass: 130, toughness: 2.7, fragility: 9, pay: 360 } },
+};
+export const BOX_IDS = Object.keys(BOXES) as BoxId[];
 
 /** The haulage tariff, in kg: heavier than `safe` starts to pay extra. The truck's own rating is in the tuning. */
 export const LOAD_LIMITS = { safe: 350, serious: 600, max: 900 } as const;
@@ -209,6 +303,8 @@ export interface YardItem {
   /** Metres from the left end of the yard to the item's centre. */
   readonly x: number;
   readonly on?: number;
+  /** Mystery boxes only: what's inside. */
+  readonly box?: BoxId;
 }
 
 export const YARD: readonly YardItem[] = [

@@ -34,6 +34,21 @@ export function clauseText(c: Clause): string {
   }
 }
 
+/** A twist on a job, and what it's worth on top of the cargo. */
+export type ModifierId = 'fog' | 'night' | 'rush' | 'nobrakes' | 'double' | 'fragile' | 'mystery';
+export const MODIFIERS: Record<ModifierId, { readonly name: string; readonly about: string; readonly share: number }> = {
+  fog: { name: 'Fog', about: 'You will see it when you hit it', share: 0.2 },
+  night: { name: 'Night', about: 'Headlights and optimism', share: 0.15 },
+  rush: { name: 'Rush job', about: 'The bonus is only for being on time', share: 0.4 },
+  nobrakes: { name: 'No brakes', about: 'The pedal is mostly decorative', share: 0.35 },
+  double: { name: 'Double weight', about: 'Somebody packed bricks', share: 0.25 },
+  fragile: { name: 'Fragile only', about: 'Nothing in the yard bounces', share: 0.35 },
+  mystery: { name: 'Mystery box', about: 'Lift it and listen', share: 0.1 },
+};
+export const MODIFIER_IDS = Object.keys(MODIFIERS) as ModifierId[];
+/** Share of the brake pedal that still works on a job without brakes. */
+export const NO_BRAKES = 0.13;
+
 /** What the customer agreed to, on top of the plain value of the goods. */
 export interface Deal {
   readonly rate: number;
@@ -42,6 +57,9 @@ export interface Deal {
   readonly tariff?: number;
   /** Share added for a good name, 0 to 0.2. */
   readonly reputation: number;
+  readonly modifier?: ModifierId;
+  /** Seconds allowed on a rush job. */
+  readonly limit?: number;
 }
 const PLAIN: Deal = { rate: 1, clause: null, reputation: 0 };
 
@@ -80,6 +98,8 @@ export interface Payslip {
   readonly styles: readonly string[];
   readonly clause: number;
   readonly reputation: number;
+  /** Paid for the twist. */
+  readonly modifier: number;
   readonly total: number;
   /** 0 to 3. */
   readonly stars: number;
@@ -110,7 +130,7 @@ export function payslip(
     const base = Math.round(full * EMERGENCY_SHARE);
     const overload = Math.round(full * multiplier * EMERGENCY_SHARE) - base;
     const total = base + overload;
-    return { cargo: base, multiplier, overload, time: 0, style: 0, styles: [], clause: 0, reputation: 0, total, stars: Math.min(stars.filter((s) => total >= s).length, 1), emergency };
+    return { cargo: base, multiplier, overload, time: 0, style: 0, styles: [], clause: 0, reputation: 0, modifier: 0, total, stars: Math.min(stars.filter((s) => total >= s).length, 1), emergency };
   }
   const base = full;
   const overload = Math.round(base * multiplier) - base;
@@ -130,6 +150,8 @@ export function payslip(
   }
   const clause = paid && deal.clause && clauseMet(deal.clause, items, seconds) ? deal.clause.pay : 0;
   const reputation = Math.round((base + overload) * deal.reputation);
-  const total = base + overload + time + style + clause + reputation;
-  return { cargo: base, multiplier, overload, time, style, styles: names, clause, reputation, total, stars: stars.filter((s) => total >= s).length };
+  const late = deal.modifier === 'rush' && seconds > (deal.limit ?? Infinity);
+  const modifier = deal.modifier && !late ? Math.round((base + overload) * MODIFIERS[deal.modifier].share) : 0;
+  const total = base + overload + time + style + clause + reputation + modifier;
+  return { cargo: base, multiplier, overload, time, style, styles: names, clause, reputation, modifier, total, stars: stars.filter((s) => total >= s).length };
 }

@@ -1,5 +1,5 @@
 import { Circle, Polygon, Vec2 } from 'planck';
-import { CARGO, type CargoDef, type CargoKind } from '../config/cargo';
+import { BOXES, CARGO, type BoxId, type CargoDef, type CargoKind } from '../config/cargo';
 import { STEP_DT, type Tuning } from '../config/tuning';
 import { LAYER, type PhysicsWorld, type Pose, type TrackedBody } from '../physics/PhysicsWorld';
 import { submerged, type Sea } from './Sea';
@@ -10,13 +10,35 @@ export interface CargoSpawn {
   readonly pose: Pose;
   readonly condition: number;
   readonly aboard: boolean;
+  readonly box?: BoxId;
+}
+
+/** What an item is up to, for the label that floats over it. */
+export interface Mood {
+  readonly text: string;
+  /** 0 to 1: how close it is to happening, or how long it will last. */
+  readonly level: number;
+  /** Something to act on, rather than something to know. */
+  readonly warn: boolean;
+}
+
+/** How the item was packed. */
+export interface Packing {
+  /** Multiplies the weight of everything. */
+  readonly weight?: number;
+  readonly box?: BoxId;
+}
+
+function packed(kind: CargoKind, { weight = 1, box }: Packing): CargoDef {
+  const def = { ...CARGO[kind], ...(box && BOXES[box].def) };
+  return weight === 1 && !box ? CARGO[kind] : { ...def, mass: def.mass * weight };
 }
 
 /** How long a hit is treated as one hit, so a skidding impact isn't counted every step. */
 const HIT_MEMORY = 0.25;
 
 export class CargoItem {
-  readonly def: CargoDef;
+  def: CargoDef;
   readonly tracked: TrackedBody;
   /** 0 to 100. */
   condition: number;
@@ -30,18 +52,28 @@ export class CargoItem {
   hopped = false;
   /** Share of it under water. */
   wet = 0;
+  mood: Mood | null = null;
+  /** Which version of the model to draw. Empty is the usual one. */
+  look = '';
+  /** Picked up along the way, so nobody misses it if it falls off. */
+  bonus = false;
+  /** Waiting beside the road. */
+  aside = false;
+  /** Share of each hit that gets through. */
+  shield = 1;
   private peak = 0;
   private hit = 0;
   private groundTime = 0;
 
   constructor(
     physics: PhysicsWorld,
-    tuning: Tuning,
+    private readonly tuning: Tuning,
     readonly kind: CargoKind,
     pose: Pose,
     condition = 100,
+    readonly packing: Packing = {},
   ) {
-    this.def = CARGO[kind];
+    this.def = packed(kind, packing);
     this.condition = condition;
     this.tracked = physics.addBody({
       type: 'dynamic',
@@ -50,6 +82,15 @@ export class CargoItem {
       bullet: true,
       angularDamping: this.def.shape.type === 'circle' ? 0.6 : 0.1,
     });
+    this.build();
+    this.body.setUserData(this);
+  }
+
+  get body() {
+    return this.tracked.body;
+  }
+
+  private build(): void {
     const { shape } = this.def;
     const shapes =
       shape.type === 'circle'
@@ -59,7 +100,7 @@ export class CargoItem {
       this.body.createFixture({
         shape: s,
         density: 1,
-        friction: this.def.friction * tuning.cargo.gripScale,
+        friction: this.def.friction * this.tuning.cargo.gripScale,
         restitution: this.def.bounce,
         filterCategoryBits: LAYER.cargo,
         filterMaskBits: 0xffff & ~LAYER.wheel,
@@ -70,11 +111,33 @@ export class CargoItem {
     this.body.getMassData(data);
     const k = this.def.mass / data.mass;
     this.body.setMassData({ mass: this.def.mass, center: data.center, I: data.I * k });
-    this.body.setUserData(this);
   }
 
-  get body() {
-    return this.tracked.body;
+  /** Changes shape, weight and worth on the spot. */
+  become(def: CargoDef): void {
+    for (let f = this.body.getFixtureList(); f; ) {
+      const next = f.getNext();
+      this.body.destroyFixture(f);
+      f = next;
+    }
+    this.def = { ...def, mass: def.mass * (this.packing.weight ?? 1) };
+    this.build();
+    this.body.setAwake(true);
+  }
+
+  /** Kilograms it holds up. Burst balloons hold up less. */
+  get lift(): number {
+    return this.lost ? 0 : ((this.def.lift ?? 0) * this.condition) / 100;
+  }
+
+  /** What it weighs on the truck, after anything helpful it does. */
+  get felt(): number {
+    return this.def.mass - this.lift;
+  }
+
+  /** Which bodies it can touch. */
+  collide(on: boolean): void {
+    for (let f = this.body.getFixtureList(); f; f = f.getNext()) f.setFilterData({ groupIndex: 0, categoryBits: on ? LAYER.cargo : LAYER.spilled, maskBits: on ? 0xffff & ~LAYER.wheel : 0 });
   }
 
   /** Distance from the middle to the furthest corner. */
@@ -92,7 +155,7 @@ export class CargoItem {
     const over = (dv: number): number => Math.max(dv - this.def.toughness, 0);
     let lost = 0;
     if (this.hit > this.peak) {
-      lost = (over(this.hit) - over(this.peak)) * this.def.fragility * scale;
+      lost = (over(this.hit) - over(this.peak)) * this.def.fragility * scale * this.shield;
       this.peak = this.hit;
     } else {
       this.peak = Math.max(this.peak - (STEP_DT / HIT_MEMORY) * Math.max(this.peak, 1), 0);
@@ -191,15 +254,21 @@ export class CargoItem {
    */
   holdDown(truck: Craft, pull: number, give: number, slack: number): boolean {
     if (!this.strap || pull <= 0) return false;
-    const chassis = truck.deck.body;
     const p = this.localTo(truck);
-    const dx = this.strap.x - p.x;
-    const dy = this.strap.y - p.y;
-    const off = Math.hypot(dx, dy);
-    if (off > give) {
+    if (Math.hypot(this.strap.x - p.x, this.strap.y - p.y) > give) {
       this.strap = null;
       return true;
     }
+    this.pullTo(truck, this.strap, pull, slack);
+    return false;
+  }
+
+  /** Draws the item towards a spot on the truck, which feels the same pull in return. */
+  pullTo(truck: Craft, spot: { readonly x: number; readonly y: number; readonly angle: number }, pull: number, slack: number): void {
+    const chassis = truck.deck.body;
+    const p = this.localTo(truck);
+    const dx = spot.x - p.x;
+    const dy = spot.y - p.y;
     const at = this.body.getWorldCenter();
     const slide = chassis.getLocalVector(Vec2.sub(this.body.getLinearVelocity(), chassis.getLinearVelocityFromWorldPoint(at)));
     let ax = (dx * pull) / slack - slide.x * 5;
@@ -212,13 +281,12 @@ export class CargoItem {
     const f = chassis.getWorldVector(new Vec2(ax * this.def.mass, ay * this.def.mass));
     this.body.applyForce(f, at, false);
     chassis.applyForce(Vec2.neg(f), at, false);
-    const turn = chassis.getAngle() + this.strap.angle - this.body.getAngle();
+    const turn = chassis.getAngle() + spot.angle - this.body.getAngle();
     const spin = this.body.getAngularVelocity() - chassis.getAngularVelocity();
     const limit = pull * 1.2;
     const twist = Math.min(Math.max(turn * pull * 9 - spin * 5, -limit), limit) * this.body.getInertia();
     this.body.applyTorque(twist, false);
     chassis.applyTorque(-twist, false);
-    return false;
   }
 
   /** Returns true on the step the item is lost. */
