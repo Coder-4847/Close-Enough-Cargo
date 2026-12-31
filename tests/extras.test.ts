@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { AWARDS, grant, type Trip } from '../src/company/awards';
 import { LEVELS, newCompany } from '../src/company/company';
-import { board, CONTRACTS, dailyJob, DAILY_RATE, dice, offers, reply, starTargets, toJob, today, twist, twistsFor, vehicleFor } from '../src/company/contracts';
+import { board, CONTRACTS, dailyJob, DAILY_RATE, dice, offers, reply, starTargets, tariffFor, toJob, today, twist, twistsFor, vehicleFor } from '../src/company/contracts';
 import { collect, DRIVERS, hire, hireState, MAX_HOURS, owed } from '../src/company/crew';
 import { PAINTS, styleState, TRINKETS, wear } from '../src/company/style';
+import { CARGO } from '../src/config/cargo';
 import { isPlane, VEHICLE_IDS, VEHICLES } from '../src/config/vehicles';
 import { newSave, parseSave } from '../src/save/save';
-import { MODIFIER_IDS, payslip } from '../src/sim/scoring';
+import { MODIFIER_IDS, overloadMultiplier, payslip } from '../src/sim/scoring';
 
 const HOUR = 3600000;
 const rich = (stars = 80) => ({ ...newCompany(), money: 1e6, stars });
@@ -90,6 +91,21 @@ describe('twisted jobs', () => {
     for (const m of MODIFIER_IDS) expect(payslip(items, 40, 40, [1, 2, 3], {}, { ...deal, modifier: m }).modifier).toBeGreaterThan(0);
     expect(payslip(items, 51, 40, [1, 2, 3], {}, { ...deal, modifier: 'rush' }).modifier).toBe(0);
     expect(payslip(items, 51, 40, [1, 2, 3], {}, { ...deal, modifier: 'fog' }).modifier).toBe(20);
+  });
+});
+
+describe('double weight', () => {
+  it('never asks for more than fits', () => {
+    for (const c of CONTRACTS.filter((k) => twistsFor(k).includes('double'))) {
+      const d = twist(c, 'double', 'x');
+      const cap = tariffFor(vehicleFor(c)) * 1.77;
+      const goods = [...c.cargo].map((k) => CARGO[k]).sort((a, b) => b.pay / b.mass - a.pay / a.mass);
+      let kg = 0;
+      let pay = 0;
+      for (const g of goods) if (kg + g.mass * 2 <= cap) { kg += g.mass * 2; pay += g.pay; }
+      const best = pay * c.rate * overloadMultiplier(kg, tariffFor(vehicleFor(c))) * 1.25;
+      expect(best, `${c.id}: ${starTargets(d)[2]} asked, ${best.toFixed(0)} possible`).toBeGreaterThan(starTargets(d)[2]);
+    }
   });
 });
 

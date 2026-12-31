@@ -345,9 +345,13 @@ export const tariffFor = (id: VehicleId): number => (id === 'pickup' ? LOAD_LIMI
 export function starTargets(c: Contract): readonly [number, number, number] {
   const worth = c.cargo.reduce((s, k) => s + CARGO[k].pay, 0) * c.rate;
   // Priced for what's really in the yard, so a twist never moves the goalposts.
-  const kg = c.cargo.reduce((s, k) => s + CARGO[k].mass, 0) * (c.modifier === 'double' ? 2 : 1);
+  const plain = c.cargo.reduce((s, k) => s + CARGO[k].mass, 0);
+  const kg = plain * (c.modifier === 'double' ? 2 : 1);
   const tariff = tariffFor(vehicleFor(c));
-  const top = worth * overloadMultiplier(Math.min(kg, tariff * 1.77), tariff) * c.ask;
+  const most = tariff * 1.77;
+  // At double weight less of the yard fits, so less is asked for.
+  const fits = Math.min(most / kg, 1) / Math.min(most / plain, 1);
+  const top = worth * fits * overloadMultiplier(Math.min(kg, most), tariff) * c.ask;
   return [roundTo(top * 0.3, 10), roundTo(top * 0.63, 25), roundTo(top, 25)];
 }
 
