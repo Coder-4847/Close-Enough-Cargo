@@ -241,7 +241,7 @@ export class GameRenderer {
       }
       // Fine road dust trails behind at speed.
       const speed = Math.abs(truck.forwardSpeed);
-      if (speed > 7 && Math.random() < Math.min((speed - 7) / 90, 0.12) * amount) this.particles.puff('dust', p.x - 0.3, ground, speed * 0.25, 0.35, 0.42, 0.16);
+      if (speed > 7 && Math.random() < Math.min((speed - 7) / 90, 0.12) * amount * (sim.route.delivery?.surface.name === 'Loose gravel' ? 3.5 : 1)) this.particles.puff('dust', p.x - 0.3, ground, speed * 0.25, 0.35, 0.42, 0.16);
     });
   }
 

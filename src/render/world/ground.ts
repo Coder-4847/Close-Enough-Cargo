@@ -86,17 +86,19 @@ function meadow(): THREE.MeshStandardMaterial {
   });
 }
 
-/** Country tarmac: worn paint, wheel tracks, patches and cracks. */
-function tarmac(): THREE.MeshStandardMaterial {
+/** Country tarmac: worn paint, wheel tracks, patches and cracks. Slippery roads look it: damp patches, or loose gravel. */
+function tarmac(surface: string): THREE.MeshStandardMaterial {
   const map = texture('asphalt_02_diff');
   const m = new THREE.MeshStandardMaterial({ map, normalMap: texture('asphalt_02_nor_gl'), roughness: 0.88 });
   m.normalScale.set(0.8, 0.8);
   return patch(m, 'cec-tarmac', (s) => {
+    s.uniforms.uGravel = { value: surface === 'Loose gravel' ? 1 : 0 };
+    s.uniforms.uDamp = { value: surface === 'Damp tarmac' ? 1 : 0 };
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vLane;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLane = uv * 3.4;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vLane;\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vLane; uniform float uGravel, uDamp;\n${NOISE}`)
       .replace(
         '#include <map_fragment>',
         /* glsl */ `#include <map_fragment>
@@ -116,11 +118,25 @@ function tarmac(): THREE.MeshStandardMaterial {
         float wear = smoothstep(0.30, 0.52, cecNoise(vec3(vLane * 9.0, 1.0)) * 0.6 + mottle * 0.5);
         float centre = step(abs(across - 2.1), 0.065) * step(fract(along / 6.0), 0.5);
         float edges = step(abs(across - 0.2), 0.05) + step(abs(across - 4.0), 0.05);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.77, 0.62), clamp(centre + edges, 0.0, 1.0) * wear * 0.9);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.77, 0.62), clamp(centre + edges, 0.0, 1.0) * wear * 0.9 * (1.0 - uGravel));
+        // Rain that never quite dries: darker, and shiny in the hollows.
+        float pool = uDamp * smoothstep(0.44, 0.6, cecFbm(vec3(vLane * vec2(0.22, 0.7), 11.0)));
+        diffuseColor.rgb *= 1.0 - uDamp * 0.28 - pool * 0.3;
+        if (uGravel > 0.5) {
+          float stone = cecNoise(vec3(vLane * 15.0, 4.0)), chip = cecNoise(vec3(vLane * 34.0, 7.0));
+          vec3 grit = mix(vec3(0.42, 0.335, 0.235), vec3(0.74, 0.665, 0.54), smoothstep(0.25, 0.8, stone * 0.6 + chip * 0.4));
+          grit *= 0.8 + mottle * 0.4;
+          // Two ruts worn down to earth, loose stones heaped between and beside them.
+          float rut = smoothstep(0.62, 0.15, min(abs(across - 1.35), abs(across - 2.87)) + (mottle - 0.5) * 0.35);
+          grit = mix(grit, vec3(0.36, 0.265, 0.17) * (0.85 + chip * 0.3), rut * 0.75);
+          float tuft = smoothstep(0.5, 0.15, abs(across - 2.1)) * smoothstep(0.52, 0.66, cecNoise(vec3(vLane * vec2(1.3, 3.0), 9.0)));
+          diffuseColor.rgb = mix(grit, vec3(0.2, 0.25, 0.07) * (0.7 + chip * 0.6), tuft * 0.85);
+        }
         // Crumbling edge
         float edge = min(across, 4.2 - across);
         diffuseColor.rgb = mix(vec3(0.33, 0.26, 0.17), diffuseColor.rgb, smoothstep(0.0, 0.13, edge - cecNoise(vec3(vLane * 2.6, 6.0)) * 0.12));`,
-      );
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor - uDamp * 0.22, 0.16, pool);');
   });
 }
 
@@ -198,7 +214,7 @@ export function buildGround(land: Land): THREE.Group {
   road.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   road.setIndex(index);
   road.computeVertexNormals();
-  add(road, tarmac());
+  add(road, tarmac(route.delivery?.surface.name ?? ''));
 
   // Cut face
   const depths = [0, 0.3, 1.5, 4, 40];
