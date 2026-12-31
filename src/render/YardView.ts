@@ -105,7 +105,7 @@ export class YardView {
     this.add(box(0.7, 0.7, 0.12), mat('#53727b', 0.15, 0.2), x - 0.9, floor + 1.6, front + 0.06);
     const board = lettering('CLOSE ENOUGH CARGO', 7.6, 0.85, PALETTE.cream, PALETTE.ink);
     const side = mat(PALETTE.cream);
-    this.add(new THREE.BoxGeometry(7.6, 0.85, 0.14), [side, side, side, side, board, side], x, floor + 4.25, front + 0.14);
+    this.add(new THREE.BoxGeometry(7.6, 0.85, 0.14), [side, side, side, side, board, side], x, floor + 3.85, front + 0.14);
   }
 
   private buildRail(from: number, to: number, floor: number): void {

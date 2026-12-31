@@ -218,7 +218,7 @@ export class CargoView {
         if (!(o instanceof THREE.Mesh)) return;
         const m = o.material as THREE.MeshStandardMaterial;
         m.emissive.copy(GLOW);
-        m.emissiveIntensity = glow * 0.38;
+        m.emissiveIntensity = glow * 0.17;
       });
     }
   }

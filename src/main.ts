@@ -101,7 +101,7 @@ function start(): void {
   const go = (next: Screen): void => {
     screen = next;
     input.setMode(next === 'drive' || next === 'load' ? next : 'menu');
-    renderer.menuShift = next === 'menu' ? (window.innerHeight <= 460 ? 0.36 : 0.16) : 0;
+    renderer.menuShift = next === 'menu' ? (window.innerHeight <= 460 ? 0.13 : 0) : 0;
     if (next === 'menu') ui.records(save.bestTimes[provingGround.id], save.deliveries[millLane.id]);
     ui.show(next);
   };

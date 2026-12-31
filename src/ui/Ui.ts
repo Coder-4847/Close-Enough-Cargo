@@ -62,7 +62,7 @@ const LOAD_PROMPTS: Record<Device, readonly (readonly [string, string])[]> = {
   touch: [
     ['Drag', 'Move the crane'],
     ['Grab', 'Grab, let go'],
-    ['Turn buttons', 'Turn'],
+    ['Arrows', 'Turn the cargo'],
   ],
 };
 const GRAB_KEY: Record<Device, string> = { keyboard: 'Click', gamepad: 'A', touch: 'Tap Grab' };

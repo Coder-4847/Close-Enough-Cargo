@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process';
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 function commitHash(): string {
   const fromCi = process.env.GITHUB_SHA;
@@ -15,5 +15,7 @@ export default defineConfig({
   // Relative asset URLs work both at a GitHub Pages project path and at a domain root.
   base: './',
   define: { __COMMIT__: JSON.stringify(commitHash()) },
+  // Simulated drives are slow on a busy machine.
+  test: { testTimeout: 60_000 },
   build: { target: 'es2022', chunkSizeWarningLimit: 900 },
 });

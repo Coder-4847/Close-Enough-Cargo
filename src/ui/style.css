@@ -113,7 +113,7 @@ kbd:empty { display: none; }
 .beam i { position: absolute; left: 57.1%; right: 14%; top: -2px; height: 6px; background: #b9ae97; border-radius: 3px; }
 .beam b { position: absolute; left: calc(var(--front) * 100% - 6px); top: -5px; width: 12px; height: 12px; background: var(--ink); border-radius: 50%; box-shadow: 0 0 0 2px var(--paper); transition: left 250ms ease-out; }
 .balance [data-id='balance'] { min-width: 84px; text-align: right; }
-.keys { position: absolute; left: var(--edge); bottom: max(18px, env(safe-area-inset-bottom)); display: grid; gap: 4px; color: #fbf3e0; font-size: 14px; text-shadow: 0 1px 3px rgb(42 38 34 / 0.7); }
+.keys { position: absolute; left: var(--edge); bottom: max(18px, env(safe-area-inset-bottom)); display: grid; gap: 4px; padding: 11px 16px; background: rgb(42 38 34 / 0.72); border-radius: 4px; color: #fbf3e0; font-size: 14px; }
 .keys div { display: grid; grid-template-columns: 82px 1fr; }
 .keys dt { font-weight: 700; }
 body[data-device='touch'] .keys { display: none; }
@@ -168,6 +168,7 @@ body:not([data-device='touch']) .touch { display: none; }
   .card footer { margin-top: 8px; }
   .menu [data-do='deliver'], .slip [data-first] { grid-column: 1 / -1; }
   .ticket { height: 48px; padding: 0 12px; }
+  .speed { padding-top: 11px; }
   .cargo { gap: 12px; }
   .label { font-size: 11px; }
   .targets .label { display: none; }
