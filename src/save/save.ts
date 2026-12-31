@@ -1,6 +1,8 @@
+import { cleanName, newCompany, type Company } from '../company/company';
+import { MAX_LEVEL, UPGRADE_IDS } from '../company/upgrades';
 import { QUALITY_SETTINGS, type QualitySetting } from '../render/quality';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 const KEY = 'close-enough-cargo';
 const BACKUP_KEY = `${KEY}.corrupt`;
 
@@ -11,6 +13,7 @@ export interface SaveData {
   bestTimes: Record<string, number>;
   /** Best result by delivery route id. */
   deliveries: Record<string, DeliveryRecord>;
+  company: Company;
 }
 
 export interface DeliveryRecord {
@@ -18,7 +21,12 @@ export interface DeliveryRecord {
   stars: number;
 }
 
-export const newSave = (): SaveData => ({ version: SAVE_VERSION, settings: { sound: true, quality: 'auto' }, bestTimes: {}, deliveries: {} });
+export const newSave = (): SaveData => ({
+  version: SAVE_VERSION, settings: { sound: true, quality: 'auto' }, bestTimes: {}, deliveries: {}, company: newCompany(),
+});
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** `migrations[n]` upgrades a version n save to n + 1. */
 const migrations: Record<number, (old: Record<string, unknown>) => Record<string, unknown>> = {
@@ -26,10 +34,14 @@ const migrations: Record<number, (old: Record<string, unknown>) => Record<string
   1: (old) => ({ ...old, deliveries: {} }),
   // Phase 3 added graphics quality, which starts on auto.
   2: (old) => old,
+  // Phase 4 added the company. Earlier deliveries are paid in full.
+  3: (old) => {
+    const records = isRecord(old.deliveries) ? Object.values(old.deliveries).filter(isRecord) : [];
+    const sum = (key: string): number => records.reduce((s, r) => s + (typeof r[key] === 'number' && Number.isFinite(r[key]) ? Math.max(r[key], 0) : 0), 0);
+    return { ...old, company: { money: Math.round(sum('pay')), stars: Math.min(sum('stars'), 3), trips: records.length } };
+  },
 };
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Reads any JSON into a valid save. Returns null if it can't be trusted. */
 export function parseSave(text: string): SaveData | null {
@@ -69,7 +81,22 @@ export function parseSave(text: string): SaveData | null {
       save.deliveries[id] = { pay: r.pay, stars: r.stars };
     }
   }
+  if (isRecord(data.company)) readCompany(data.company, save.company);
   return save;
+}
+
+/** Takes each good value and leaves the default for the rest. */
+function readCompany(from: Record<string, unknown>, to: Company): void {
+  const whole = (v: unknown, max: number, fallback: number): number =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.min(Math.max(Math.round(v), 0), max) : fallback;
+  if (typeof from.name === 'string') to.name = cleanName(from.name);
+  to.named = from.named === true;
+  to.money = whole(from.money, 1e9, to.money);
+  to.stars = whole(from.stars, 1e6, to.stars);
+  to.reputation = whole(from.reputation, 100, to.reputation);
+  to.trips = whole(from.trips, 1e6, to.trips);
+  const levels = isRecord(from.upgrades) ? from.upgrades : {};
+  for (const id of UPGRADE_IDS) to.upgrades[id] = whole(levels[id], MAX_LEVEL, 0);
 }
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;

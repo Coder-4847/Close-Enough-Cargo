@@ -45,6 +45,10 @@ export const TUNING_DEFS = {
     travel: d(0.32, 0.1, 0.6, 0.01),
     bumpStiffness: d(240000, 20000, 500000, 5000),
     bumpDamping: d(5000, 0, 12000, 100),
+    /** Extra ride height in metres. */
+    lift: d(0, 0, 0.3, 0.01),
+    /** Extra rear spring rate from overload leaves, N/m. */
+    rearHelper: d(0, 0, 60000, 500),
   },
   chassis: {
     mass: d(1150, 500, 3000, 10),
@@ -56,10 +60,12 @@ export const TUNING_DEFS = {
     wheelie: d(60000, 0, 200000, 1000),
     /** Front weight share below which that starts. */
     wheelieBelow: d(0.31, 0, 0.5, 0.01),
+    /** Metres added to the top of the tailgate. */
+    tailgate: d(0, 0, 0.6, 0.01),
   },
   wheels: {
     mass: d(42, 15, 120, 1),
-    grip: d(1.35, 0.2, 3, 0.05),
+    grip: d(1.1, 0.2, 3, 0.05),
   },
   air: {
     tiltAccel: d(6.5, 0, 20, 0.1),
@@ -85,6 +91,12 @@ export const TUNING_DEFS = {
     /** Multiplies damage from every hit. */
     damageScale: d(1, 0, 4, 0.05),
     gripScale: d(1, 0.2, 2, 0.05),
+    /** Load the truck is rated for, in kg. */
+    rated: d(350, 100, 2000, 10),
+    /** Strongest pull of a strap, in m/s² on its item. 0 means no straps. */
+    strapPull: d(0, 0, 60, 1),
+    /** Metres an item can shift before its strap snaps. */
+    strapGive: d(0.45, 0.1, 2, 0.05),
   },
   camera: {
     distance: d(25, 12, 60, 0.5),

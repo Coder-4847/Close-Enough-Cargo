@@ -48,13 +48,18 @@ export class Truck {
     groundY: number,
   ) {
     // Spawn at ride height so the truck doesn't drop onto its springs.
-    const y = groundY + PICKUP.wheelRadius - PICKUP.droopY - this.staticSag();
+    const y = groundY + PICKUP.wheelRadius - this.droop - this.staticSag();
     this.chassis = physics.addBody({ type: 'dynamic', position: new Vec2(x, y), bullet: true });
     this.buildColliders();
     this.rear = this.buildAxle(PICKUP.rearAxleX, x, y);
     this.front = this.buildAxle(PICKUP.frontAxleX, x, y);
     this.axles = [this.rear, this.front];
     this.applyTuning();
+  }
+
+  /** Wheel height with the springs fully extended. */
+  private get droop(): number {
+    return PICKUP.droopY - this.tuning.suspension.lift;
   }
 
   private staticSag(): number {
@@ -79,7 +84,8 @@ export class Truck {
         new Vec2(p.rear, p.bedFloor),
       ]),
     );
-    add(new Box(0.05, p.bedWall / 2, new Vec2(p.rear + 0.05, p.bedWall / 2), 0));
+    const gate = p.bedWall + this.tuning.chassis.tailgate;
+    add(new Box(0.05, gate / 2, new Vec2(p.rear + 0.05, gate / 2), 0));
     add(
       new Polygon([
         new Vec2(p.cabRear, p.bedFloor),
@@ -103,7 +109,7 @@ export class Truck {
     const sag = this.staticSag();
     const tracked = this.physics.addBody({
       type: 'dynamic',
-      position: new Vec2(x + localX, y + PICKUP.droopY + sag),
+      position: new Vec2(x + localX, y + this.droop + sag),
       bullet: true,
     });
     tracked.body.createFixture({
@@ -116,7 +122,7 @@ export class Truck {
       new WheelJoint({
         bodyA: this.chassis.body,
         bodyB: tracked.body,
-        localAnchorA: new Vec2(localX, PICKUP.droopY),
+        localAnchorA: new Vec2(localX, this.droop),
         localAnchorB: new Vec2(0, 0),
         localAxisA: new Vec2(0, 1),
         enableMotor: true,
@@ -229,6 +235,15 @@ export class Truck {
       } else {
         joint.setMotorSpeed(0);
         joint.setMaxMotorTorque(engine.coastTorque / 2);
+      }
+
+      // Overload leaves: they only touch once the truck sags below its empty height.
+      const loaded = joint.getJointTranslation() - this.staticSag();
+      if (isRear && suspension.rearHelper > 0 && loaded > 0) {
+        const axis = body.getWorldVector(new Vec2(0, 1));
+        const at = axle.tracked.body.getWorldCenter();
+        body.applyForce(Vec2.mul(axis, suspension.rearHelper * loaded), at, false);
+        axle.tracked.body.applyForce(Vec2.mul(axis, -suspension.rearHelper * loaded), at, false);
       }
 
       // Bump stop: a progressive spring that only exists near full compression.

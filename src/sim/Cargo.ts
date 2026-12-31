@@ -24,6 +24,8 @@ export class CargoItem {
   lost = false;
   /** Height above the bed when the trip began. */
   restY = 0;
+  /** Where the straps hold it, in truck space. Null once snapped or never strapped. */
+  strap: { readonly x: number; readonly y: number; readonly angle: number } | null = null;
   hopped = false;
   private peak = 0;
   private hit = 0;
@@ -125,6 +127,43 @@ export class CargoItem {
     }
   }
 
+  /**
+   * Straps pull an item back to where it was loaded, but only so hard. Shift too far and
+   * they snap, which returns true. The truck feels the same pull in return.
+   */
+  holdDown(truck: Truck, pull: number, give: number): boolean {
+    if (!this.strap || pull <= 0) return false;
+    const chassis = truck.chassis.body;
+    const p = this.localTo(truck);
+    const dx = this.strap.x - p.x;
+    const dy = this.strap.y - p.y;
+    const off = Math.hypot(dx, dy);
+    if (off > give) {
+      this.strap = null;
+      return true;
+    }
+    const at = this.body.getWorldCenter();
+    const slide = chassis.getLocalVector(Vec2.sub(this.body.getLinearVelocity(), chassis.getLinearVelocityFromWorldPoint(at)));
+    // Webbing is stiff: full pull within a few centimetres.
+    let ax = dx * pull * 9 - slide.x * 5;
+    let ay = dy * pull * 9 - slide.y * 5;
+    const size = Math.hypot(ax, ay);
+    if (size > pull) {
+      ax *= pull / size;
+      ay *= pull / size;
+    }
+    const f = chassis.getWorldVector(new Vec2(ax * this.def.mass, ay * this.def.mass));
+    this.body.applyForce(f, at, false);
+    chassis.applyForce(Vec2.neg(f), at, false);
+    const turn = chassis.getAngle() + this.strap.angle - this.body.getAngle();
+    const spin = this.body.getAngularVelocity() - chassis.getAngularVelocity();
+    const limit = pull * 1.2;
+    const twist = Math.min(Math.max(turn * pull * 9 - spin * 5, -limit), limit) * this.body.getInertia();
+    this.body.applyTorque(twist, false);
+    chassis.applyTorque(-twist, false);
+    return false;
+  }
+
   /** Returns true on the step the item is lost. */
   checkLost(truck: Truck): boolean {
     if (!this.aboard || this.lost) return false;
@@ -132,6 +171,7 @@ export class CargoItem {
     const p = this.localTo(truck);
     if (this.groundTime < 0.12 && Math.hypot(p.x, p.y) < 9) return false;
     this.lost = true;
+    this.strap = null;
     this.spill();
     return true;
   }

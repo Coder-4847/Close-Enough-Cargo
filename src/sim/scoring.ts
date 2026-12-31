@@ -11,10 +11,48 @@ export const STYLE: Record<StyleId, { readonly name: string; readonly pay: numbe
 
 export type LoadZone = 'safe' | 'overloaded' | 'serious';
 
-export const loadZone = (kg: number): LoadZone =>
-  kg <= LOAD_LIMITS.safe ? 'safe' : kg <= LOAD_LIMITS.serious ? 'overloaded' : 'serious';
+/** How the truck feels about it. `rated` rises with the capacity upgrade. */
+export const loadZone = (kg: number, rated: number = LOAD_LIMITS.safe): LoadZone =>
+  kg <= rated ? 'safe' : kg <= seriousFor(rated) ? 'overloaded' : 'serious';
 
-/** ×1 up to the safe weight, then climbing faster the sillier it gets. */
+export const seriousFor = (rated: number): number => Math.round((rated * LOAD_LIMITS.serious) / LOAD_LIMITS.safe);
+
+/** Extra a contract pays for one thing done well. */
+export type Clause =
+  | { readonly kind: 'rush'; readonly value: number; readonly pay: number }
+  | { readonly kind: 'careful'; readonly value: number; readonly pay: number }
+  | { readonly kind: 'heavy'; readonly value: number; readonly pay: number }
+  | { readonly kind: 'count'; readonly value: number; readonly pay: number };
+
+export function clauseText(c: Clause): string {
+  switch (c.kind) {
+    case 'rush': return `Arrive within ${c.value} seconds`;
+    case 'careful': return `Every item at ${c.value}% or better`;
+    case 'heavy': return `Deliver ${c.value} kg or more`;
+    case 'count': return `Deliver ${c.value} items or more`;
+  }
+}
+
+/** What the customer agreed to, on top of the plain value of the goods. */
+export interface Deal {
+  readonly rate: number;
+  readonly clause: Clause | null;
+  /** Share added for a good name, 0 to 0.2. */
+  readonly reputation: number;
+}
+const PLAIN: Deal = { rate: 1, clause: null, reputation: 0 };
+
+function clauseMet(c: Clause, items: readonly PayItem[], seconds: number): boolean {
+  if (items.length === 0) return false;
+  switch (c.kind) {
+    case 'rush': return seconds <= c.value;
+    case 'careful': return items.every((i) => i.condition >= c.value);
+    case 'heavy': return items.reduce((s, i) => s + i.mass, 0) >= c.value;
+    case 'count': return items.length >= c.value;
+  }
+}
+
+/** ×1 up to the tariff weight, then climbing faster the sillier it gets. */
 export function overloadMultiplier(kg: number): number {
   const { safe, serious } = LOAD_LIMITS;
   if (kg <= safe) return 1;
@@ -37,14 +75,16 @@ export interface Payslip {
   readonly time: number;
   readonly style: number;
   readonly styles: readonly string[];
+  readonly clause: number;
+  readonly reputation: number;
   readonly total: number;
   /** 0 to 3. */
   readonly stars: number;
 }
 
 /** Cargo pay only. The multiplier uses the weight still aboard, so spilled ballast earns nothing. */
-export function cargoPay(items: readonly PayItem[]): { base: number; multiplier: number } {
-  const base = items.reduce((sum, i) => sum + (i.pay * i.condition) / 100, 0);
+export function cargoPay(items: readonly PayItem[], rate = 1): { base: number; multiplier: number } {
+  const base = items.reduce((sum, i) => sum + (i.pay * i.condition * rate) / 100, 0);
   return { base: Math.round(base), multiplier: overloadMultiplier(items.reduce((s, i) => s + i.mass, 0)) };
 }
 
@@ -54,8 +94,9 @@ export function payslip(
   par: number,
   stars: readonly number[],
   styles: Partial<Record<StyleId, number>>,
+  deal: Deal = PLAIN,
 ): Payslip {
-  const { base, multiplier } = cargoPay(items);
+  const { base, multiplier } = cargoPay(items, deal.rate);
   const overload = Math.round(base * multiplier) - base;
   // Turning up with nothing worth having earns nothing, however stylishly.
   const paid = base > 0;
@@ -71,6 +112,8 @@ export function payslip(
       names.push(n > 1 ? `${s.name} ×${n}` : s.name);
     }
   }
-  const total = base + overload + time + style;
-  return { cargo: base, multiplier, overload, time, style, styles: names, total, stars: stars.filter((s) => total >= s).length };
+  const clause = paid && deal.clause && clauseMet(deal.clause, items, seconds) ? deal.clause.pay : 0;
+  const reputation = Math.round((base + overload) * deal.reputation);
+  const total = base + overload + time + style + clause + reputation;
+  return { cargo: base, multiplier, overload, time, style, styles: names, clause, reputation, total, stars: stars.filter((s) => total >= s).length };
 }

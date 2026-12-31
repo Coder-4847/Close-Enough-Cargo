@@ -150,6 +150,34 @@ export function createMillLane(): Route {
     yard: { from: -17, to: -3.6 },
     bay,
     par: 48,
-    stars: [250, 600, 1000],
+    stars: [250, 550, 875],
   });
 }
+
+/** Two proper climbs and a long run down. Rewards power, brakes and a load that sits forward. */
+export function createWindmillRidge(): Route {
+  const b = new RouteBuilder(-44).to(0, 70);
+  b.mark('Lower field').to(6, 14).to(-4, 14).to(0, 10);
+  b.mark('The ridge').to(17, 24).hold(30).to(7, 12).to(19, 16).hold(14).to(0, 18).to(0, 20);
+  b.mark('Long way down').to(-9, 16).hold(18).to(-17, 14).hold(26).to(-6, 12).to(-14, 12).hold(8).to(0, 20).to(0, 14);
+  b.mark('Second wind').to(15, 18).hold(20).to(0, 14).to(-11, 18).hold(16).to(0, 18).to(0, 26);
+  const bay = { from: b.x, to: b.x + 17 };
+  b.to(0, 52);
+  return new Route('windmill-ridge', 'Windmill Ridge', b, bay.from + 5, { yard: { from: -17, to: -3.6 }, bay, par: 56, stars: [250, 550, 875] });
+}
+
+/** Rough, stepped and rude. Rewards suspension, tyres and straps. */
+export function createQuarryRoad(): Route {
+  const b = new RouteBuilder(-44).to(0, 70);
+  b.mark('Loose slabs').washboard(30, 5.2, 0.24).to(0, 8);
+  b.mark('First step').to(7, 14).hold(4).ledge(0.55, -3).to(0, 14).to(8, 14).hold(4).ledge(0.75, -4).to(0, 20);
+  b.mark('The pit').to(-16, 16).hold(10).to(0, 12).washboard(26, 3.6, 0.17).to(17, 16).hold(14).to(0, 14).to(0, 8);
+  b.mark('Haul road').to(8, 11).to(-8, 13).to(9, 13).to(-9, 14).to(8, 12).to(0, 10);
+  b.mark('Last blast').to(12, 14).hold(3).ledge(0.9, -8).to(-6, 12).to(0, 18).washboard(22, 4.4, 0.18).to(0, 26);
+  const bay = { from: b.x, to: b.x + 17 };
+  b.to(0, 52);
+  return new Route('quarry-road', 'Quarry Road', b, bay.from + 5, { yard: { from: -17, to: -3.6 }, bay, par: 52, stars: [250, 550, 875] });
+}
+
+/** Every delivery road, easiest first. */
+export const createDeliveryRoutes = (): readonly Route[] => [createMillLane(), createWindmillRidge(), createQuarryRoad()];

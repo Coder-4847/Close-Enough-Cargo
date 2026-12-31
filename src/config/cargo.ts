@@ -135,7 +135,7 @@ export const CARGO: Record<CargoKind, CargoDef> = {
   },
 };
 
-/** What the pickup is rated for, in kg. */
+/** The haulage tariff, in kg: heavier than `safe` starts to pay extra. The truck's own rating is in the tuning. */
 export const LOAD_LIMITS = { safe: 350, serious: 600, max: 900 } as const;
 
 /** One item waiting in the yard. `on` stacks it on the item at that index. */
@@ -159,3 +159,32 @@ export const YARD: readonly YardItem[] = [
   { kind: 'watermelon', x: 10.55 },
   { kind: 'watermelon', x: 11.3 },
 ];
+
+/** Lines items up from the left, small things stacked on a twin where the yard gets full. */
+export function layOut(kinds: readonly CargoKind[], length = 12.9): YardItem[] {
+  const width = (k: CargoKind): number => CARGO[k].size[0];
+  const stackable = (k: CargoKind): boolean => k === 'crate' || k === 'tyres';
+  const out: YardItem[] = [];
+  let used = kinds.reduce((s, k) => s + width(k), 0) + (kinds.length - 1) * 0.28;
+  // Pair up stackable items until everything fits.
+  const riders = new Map<number, number>();
+  kinds.forEach((k, i) => {
+    const under = i - 1;
+    if (used <= length || !stackable(k) || kinds[under] !== k || riders.has(under)) return;
+    riders.set(i, under);
+    used -= width(k) + 0.28;
+  });
+  const gap = Math.min(0.28 + Math.max(length - used, 0) / Math.max(kinds.length - riders.size, 1), 0.75);
+  let x = 0.15;
+  kinds.forEach((kind, i) => {
+    const on = riders.get(i);
+    if (on !== undefined) {
+      out.push({ kind, x: out[on]?.x ?? x, on });
+      return;
+    }
+    x += width(kind) / 2;
+    out.push({ kind, x });
+    x += width(kind) / 2 + gap;
+  });
+  return out;
+}

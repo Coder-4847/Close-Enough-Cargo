@@ -1,10 +1,10 @@
-import { CARGO, YARD } from '../config/cargo';
+import { CARGO, YARD, type YardItem } from '../config/cargo';
 import { PICKUP, STEP_DT, type Tuning } from '../config/tuning';
 import { LAYER, PhysicsWorld } from '../physics/PhysicsWorld';
 import { CargoItem, type CargoSpawn } from './Cargo';
 import { Crane, NO_CRANE, type CraneInput } from './Crane';
 import type { Route } from './Route';
-import { cargoPay, payslip, type Payslip, type StyleId } from './scoring';
+import { cargoPay, payslip, type Deal, type Payslip, type StyleId } from './scoring';
 import { NO_INPUT, Truck, type DriveInput, type TruckPose } from './Truck';
 
 export interface LandingEvent {
@@ -27,6 +27,12 @@ export interface Departure {
   readonly cargo: readonly CargoSpawn[];
 }
 
+/** The contract, as far as physics and pay care. */
+export interface Job extends Deal {
+  readonly yard: readonly YardItem[];
+  readonly stars: readonly [number, number, number];
+}
+
 export type Phase = 'loading' | 'driving';
 
 /** One attempt at a route. Restarting means making a new one, so nothing can leak between runs. */
@@ -43,6 +49,7 @@ export class Simulation {
   /** Called with the percent of condition lost in one hit. */
   onDamage: ((item: CargoItem, percent: number) => void) | null = null;
   onStyle: ((id: StyleId) => void) | null = null;
+  onSnap: ((item: CargoItem) => void) | null = null;
   phase: Phase = 'driving';
   readonly cargo: CargoItem[] = [];
   readonly crane: Crane | null = null;
@@ -59,6 +66,7 @@ export class Simulation {
     readonly route: Route,
     readonly tuning: Tuning,
     departure: Departure | null = null,
+    readonly job: Job | null = null,
   ) {
     this.physics = new PhysicsWorld(tuning.world.gravity);
     this.physics.addGround(route.points(), tuning.world.groundFriction);
@@ -79,7 +87,7 @@ export class Simulation {
     } else {
       this.phase = 'loading';
       const tops: number[] = [];
-      YARD.forEach((y, i) => {
+      (this.job?.yard ?? YARD).forEach((y, i) => {
         const h = CARGO[y.kind].size[1];
         const base = y.on === undefined ? floor : (tops[y.on] ?? floor);
         tops[i] = base + h;
@@ -123,7 +131,7 @@ export class Simulation {
   }
 
   payNow(): number {
-    const { base, multiplier } = cargoPay(this.load.map((c) => ({ ...c.def, condition: c.condition })));
+    const { base, multiplier } = cargoPay(this.load.map((c) => ({ ...c.def, condition: c.condition })), this.job?.rate);
     return Math.round(base * multiplier);
   }
 
@@ -143,8 +151,13 @@ export class Simulation {
   private beginTrip(): void {
     this.phase = 'driving';
     for (const item of this.cargo) {
-      if (item.aboard) item.restY = item.localTo(this.truck).y;
-      else item.spill();
+      if (!item.aboard) {
+        item.spill();
+        continue;
+      }
+      const { x, y } = item.localTo(this.truck);
+      item.restY = y;
+      if (this.tuning.cargo.strapPull > 0) item.strap = { x, y, angle: item.body.getAngle() - this.truck.chassis.body.getAngle() };
     }
   }
 
@@ -170,6 +183,8 @@ export class Simulation {
     }
     // Past the line the truck parks itself.
     truck.drive(this.finished ? { ...NO_INPUT, brake: truck.forwardSpeed > 0.6 ? 0.7 : 0 } : input, this.cargo.length ? this.frontShare : 1, this.route.angleAt(truck.chassis.body.getPosition().x, 3));
+    const { strapPull, strapGive } = this.tuning.cargo;
+    for (const item of this.cargo) if (item.holdDown(truck, strapPull, strapGive)) this.onSnap?.(item);
     const before = truck.chassis.body.getLinearVelocity().clone();
     this.physics.step();
     truck.sense();
@@ -258,8 +273,9 @@ export class Simulation {
       load.map((c) => ({ ...c.def, condition: c.condition })),
       this.stats.time,
       delivery.par,
-      delivery.stars,
+      this.job?.stars ?? delivery.stars,
       this.styles,
+      this.job ?? undefined,
     );
   }
 
