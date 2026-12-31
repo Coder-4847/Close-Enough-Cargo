@@ -437,7 +437,7 @@ if (wants('company')) {
         check('the test drive comes back to the same truck', await page.evaluate(() => window.__game.sim.vehicle === 'flatbed'));
       }
       if (screen === 'map') {
-        for (const region of ['coral', 'storm']) {
+        for (const region of ['coral', 'storm', 'cloud', 'peaks']) {
           await press(`[data-arg=${region}]`);
           await look('map');
           await shot(page, `75-${name.replace(' ', '-')}-map-${region}`);

@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 6 (Boats). Waiting for the owner to say "next" before starting Phase 7.
+**Current phase:** 7 (Planes). Waiting for the owner to say "next" before starting Phase 8.
 
 ## Decisions
 - Layers: `sim` and `physics` never import rendering, UI or the DOM. `render` reads the simulation and never writes to it.
@@ -22,6 +22,17 @@
 - `chassis.wheelie` is a deliberate cheat: true physics alone never lifted the nose with a tail-heavy load.
 - Stars are pay targets, worked out per contract from what a sensible load is worth.
 - Save version 2 adds `deliveries`. Version 1 saves migrate.
+
+## How flying works (Phase 7)
+- `sim/Plane.ts` holds lift, drag, stall, balance, wheels, damage and ice. `sim/lift.ts` is the lift curve, shared with the workshop's numbers. `tailHeavy` comes from where the cargo really is at that moment.
+- `sim/Air.ts` gives wind and gusts, `sim/Skies.ts` runs birds, oncoming planes, storms and icing. Traffic is only released with its warning, and always leaves a way round.
+- Weight at the back makes the plane climb by itself, weight at the front makes it dive. The stick can hold a modest imbalance, and cannot hold a bad one.
+- Cargo nets are soft springs over a low-friction floor (`cargo.strapSlack`), so loads sway when the nose moves and come back. Truck straps stay stiff.
+- Damage goes in steps: cargo door lost, engine out, wrecked. Any flat, right-way-up stop away from the runway counts as an emergency landing for 45% of the cargo pay.
+- The far wing folds near the base and in the bay (`TUCK`), because the crane has to reach the hold from above.
+- `sim/autopilot.ts` flies planes too. `window.__game.autopilot` tells the playtest what a pilot would do, and the playtest does it with real keys, fingers or a stick.
+- With touch, the camera keeps the plane clear of the stick (`CameraRig.thumbs`).
+- Save version 7 marks the arrival of planes. Nothing is converted.
 
 ## How the sea works (Phase 6)
 - `sim/Sea.ts` is the only wave system. Height depends on place and time alone, so the same moment always gives the same wave. Physics reads it directly, and `render/sea/Water.ts` samples it into a line texture every frame.
@@ -73,6 +84,12 @@
 - `?quality=ultra` forces a preset for one visit. `?fast` draws small and only every tenth frame, for the automated playtest.
 - Run playtest scenarios at most two at a time here. More, and they starve each other and fail.
 
+## Tuning notes (Phase 7)
+- Planes cost $22,000 (prop, level 7 at 60 stars) and $48,000 (heavy, level 8 at 80 stars). Flights pay about $2,000 to $7,500. Judge pacing in Phase 10.
+- Take-off needs 45 to 90 m with a sensible load. Six simulated beginner styles all got airborne first try.
+- Hands off for five seconds from 24 m: a level load stays roughly level, a rear load climbs over 12 m and then may stall, a front load loses over 12 m.
+- A held load can bump the plane's tail on the way to the hold, and gets damaged. Lift it over.
+
 ## Tuning notes (Phase 6)
 - Boats cost $5,000 (coaster, level 4) and $14,000 (barge, level 6).
 - A sensible run finishes all six crossings with a full load. Full throttle all the way sinks the boat on five of the six; Lagoon Run only costs an item.
@@ -101,7 +118,7 @@
 - Proving Ground times: about 55 s careful, 44 s normal, 36 s fast with air control. Holding the gas flips the truck.
 
 ## Known issues
-- Tags can't be pushed from the cloud session (HTTP 403). `phase-1` belongs on `187eeed`. `phase-2` belongs on the deployed Phase 2 commit, `8335dc1`. `phase-3` belongs on `f697398`. `phase-4` belongs on `d9bc37f`. `phase-5` belongs on `beed0e4`.
+- Tags can't be pushed from the cloud session (HTTP 403). `phase-1` belongs on `187eeed`. `phase-2` belongs on the deployed Phase 2 commit, `8335dc1`. `phase-3` belongs on `f697398`. `phase-4` belongs on `d9bc37f`. `phase-5` belongs on `beed0e4`. `phase-6` belongs on `cfb6d87`.
 - The horn from the controls table isn't built yet. It needs a phase: suggest Phase 9 with the other sounds.
 - Real frame rates are unmeasured: the cloud machine has no graphics card.
 - No gameplay bugs confirmed. Real phones, real controllers, rumble, Firefox and Safari are untested.
