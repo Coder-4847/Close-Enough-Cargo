@@ -1,5 +1,5 @@
 // Plays the built game in a real browser: node scripts/playtest.mjs [url] [outDir] [scenario,...]
-// Scenarios: keyboard, route, phone, controller, debug, delivery, company, phoneload, padload, graphics, flatbed, lorry, phonelorry. Run them as separate processes to save time.
+// Scenarios: keyboard, route, phone, controller, debug, delivery, company, phoneload, padload, graphics, flatbed, lorry, phonelorry, coaster, barge, phoneboat, padboat. Run them as separate processes to save time.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -232,11 +232,11 @@ const driveKeys = async (page, down, up, shots, top = 11.5) => {
       const { bay } = sim.route.delivery;
       const { reach, axles } = sim.truck;
       const x = sim.truck.chassis.body.getPosition().x;
-      return { screen, x, big: axles.length > 2, v: sim.truck.forwardSpeed, left: (bay.from + bay.to) / 2 - (reach.back + reach.front) / 2 - x, flipped: sim.flippedFor };
+      return { screen, x, slow: sim.boat ? 0.55 : axles.length > 2 ? 2 : 3, v: sim.truck.forwardSpeed, left: (bay.from + bay.to) / 2 - (reach.back + reach.front) / 2 - x, flipped: sim.flippedFor };
     });
     if (s.screen === 'delivered') break;
     if (s.flipped > 2) throw new Error('Flipped');
-    const want = s.left < 0 ? 0 : Math.min(top, Math.sqrt((s.big ? 2 : 3) * s.left));
+    const want = s.left < 0 ? 0 : Math.min(top, Math.sqrt(s.slow * s.left));
     // Overshot: hold the brake to back up.
     if (s.left < -1 && Math.abs(s.v) < 3) await set(false, s.v > -1.2);
     else await set(s.v < want - 0.7 && s.left > 1, s.v > want + 1 || (s.left < 2 && s.v > 0.3));
@@ -270,6 +270,9 @@ const mouseCrane = (page) => {
   return async (index, x, name) => {
     const item = (await yard(page)).items[index];
     const top = item.y + item.h / 2;
+    await point(item.x, top + 1.6, 4);
+    // In a wide yard the view follows the pointer, so aim again once it has caught up.
+    await settled(page);
     await point(item.x, top + 1.6, 4);
     await until(page, (q) => Math.abs(q.hook.x - item.x) < 0.12 && q.swing < 0.3);
     await point(item.x, top, 3);
@@ -597,7 +600,7 @@ if (wants('padload')) {
 
 // The two trucks, from a save that can afford them: buy one, take its job, load it, drive it there.
 const fleetSave = (stars, money, owned) => ({
-  version: 5, settings: { sound: false, quality: 'low' }, bestTimes: {}, deliveries: {},
+  version: 6, settings: { sound: false, quality: 'low' }, bestTimes: {}, deliveries: {},
   company: { name: 'Bump & Sons', named: true, money, stars, reputation: 60, trips: 0, vehicle: 'pickup', fleet: Object.fromEntries(owned.map((v) => [v, { engine: 0, suspension: 0, grip: 0, brakes: 0, capacity: 0, straps: 0 }])) },
 });
 const openWith = async (save, options) => {
@@ -611,6 +614,8 @@ const openWith = async (save, options) => {
 const haul = [
   { name: 'flatbed', stars: 9, money: 2600, owned: ['pickup'], kind: 'log', at: [2.4, 2.4], road: 'timber-line', top: 11, shots: [[120, 'mud'], [320, 'bog'], [500, 'nearly']] },
   { name: 'lorry', id: 'artic', stars: 30, money: 9100, owned: ['pickup', 'flatbed'], kind: 'container', at: [2, 5.4], road: 'rattle-pass', top: 9, shots: [[170, 'rocks'], [300, 'middle'], [440, 'nearly']] },
+  { name: 'coaster', price: 5000, stars: 18, money: 5400, owned: ['pickup', 'flatbed'], kind: 'barrel', at: [2.6, 4], job: 'beach-bar', road: 'lagoon-run', top: 8, shots: [[60, 'swell'], [185, 'big'], [330, 'nearly']] },
+  { name: 'barge', price: 14000, stars: 60, money: 14100, owned: ['pickup', 'flatbed', 'artic', 'coaster'], kind: 'container', at: [2.6, 6], job: 'boxes-again', road: null, top: 7, shots: [[90, 'early'], [220, 'middle'], [380, 'nearly']] },
 ];
 for (const h of haul) {
   if (!wants(h.name)) continue;
@@ -625,22 +630,24 @@ for (const h of haul) {
   await shot(page, `100-${h.name}-sale`);
   await page.click('.screen.on [data-do=buyVehicle]');
   await page.waitForTimeout(300);
-  check(`${h.name} is bought`, await page.evaluate(([v, left]) => !!window.__game.company.fleet[v] && window.__game.company.money === left, [id, h.money - (id === 'artic' ? 9000 : 2500)]));
+  check(`${h.name} is bought`, await page.evaluate(([v, left]) => !!window.__game.company.fleet[v] && window.__game.company.money === left, [id, h.money - (h.price ?? (id === 'artic' ? 9000 : 2500))]));
   await page.keyboard.press('Escape');
   await arrive(page, 'base');
   await page.click('.screen.on [data-do=openBoard]');
   await arrive(page, 'board');
-  await page.keyboard.press('Enter');
+  await shot(page, `100-${h.name}-board`);
+  if (h.job) await page.click(`.screen.on .job[data-arg=${h.job}]`);
+  else await page.keyboard.press('Enter');
   await arrive(page, 'load');
-  check(`its first job is on ${h.road}`, await page.evaluate(() => window.__game.sim.route.id) === h.road);
+  if (h.road) check(`its first job is on ${h.road}`, await page.evaluate(() => window.__game.sim.route.id) === h.road);
   await settled(page);
   await shot(page, `101-${h.name}-yard`);
   const put = mouseCrane(page);
-  const front = await page.evaluate(() => window.__game.sim.truck.spec.bed.to);
+  const { from, to: front } = await page.evaluate(() => window.__game.sim.truck.spec.bed);
   for (const [n, x] of h.at.entries()) {
     // Whatever lies on top, nearest the truck.
     const { items } = await yard(page);
-    const next = items.map((it, i) => ({ ...it, i })).filter((it) => it.kind === h.kind && it.x < -4.5).sort((a, b) => b.y - a.y || b.x - a.x)[0];
+    const next = items.map((it, i) => ({ ...it, i })).filter((it) => it.kind === h.kind && it.x < Math.min(-4.5, from)).sort((a, b) => b.y - a.y || b.x - a.x)[0];
     await put(next.i, front - x, n ? undefined : `102-${h.name}`);
   }
   const s = await yard(page);
@@ -685,6 +692,95 @@ if (wants('phonelorry')) {
   await page.waitForTimeout(900);
   await shot(page, '113-phone-lorry-off');
   check('the lorry drives off by touch', (await yard(page)).screen === 'drive');
+  await page.context().close();
+}
+
+// A boat by touch, on the smallest phone, all the way across.
+if (wants('phoneboat')) {
+  const page = await openWith(fleetSave(24, 0, ['pickup', 'flatbed', 'coaster']), { viewport: { width: 667, height: 375 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  for (const [button, screen] of [['[data-do=work]', 'base'], ['[data-do=openBoard]', 'board'], ['.job[data-arg=beach-bar]', 'load']]) {
+    await page.locator(`.screen.on ${button}`).first().scrollIntoViewIfNeeded();
+    await page.tap(`.screen.on ${button} >> nth=0`);
+    await arrive(page, screen);
+  }
+  await settled(page);
+  await shot(page, '120-phone-boat-yard');
+  const dragTo = await touchCrane(page);
+  const { items } = await yard(page);
+  const i = items.findIndex((it) => it.kind === 'barrel');
+  await dragTo('over the barrel', (s) => ({ x: items[i].x - s.hook.x, y: items[i].y + items[i].h / 2 + 1.5 - s.hook.y }));
+  await dragTo('barrel', (s) => ({ x: items[i].x - s.hook.x, y: items[i].y + items[i].h / 2 + 0.1 - s.hook.y }));
+  await page.tap('[data-action=grab]');
+  await until(page, (s) => s.held === 'barrel');
+  await dragTo('up', (s) => ({ x: 0, y: 4.6 - s.items[i].y }));
+  await dragTo('hold', (s) => ({ x: -1.6 - s.items[i].x, y: 0 }));
+  await shot(page, '121-phone-boat-hang');
+  await dragTo('deck', (s) => ({ x: 0, y: s.landing ? s.landing.y + 0.04 - s.items[i].y : 0 }));
+  await page.tap('[data-action=grab]');
+  await until(page, (s) => s.held === null);
+  await page.waitForTimeout(500);
+  check('touch loads the boat', (await yard(page)).load.length === 1, (await yard(page)).load.join());
+  await page.tap('.depart');
+  await page.waitForTimeout(900);
+  check('the boat casts off by touch', (await yard(page)).screen === 'drive');
+  const cdp = await page.context().newCDPSession(page);
+  const at = {};
+  for (const name of ['gas', 'brake']) {
+    const b = await page.locator(`[data-action=${name}]`).boundingBox();
+    at[name] = { x: b.x + b.width / 2, y: b.y + b.height / 2, id: name === 'gas' ? 1 : 2 };
+    check(`${name} is big enough to hold`, Math.min(b.width, b.height) >= 48);
+  }
+  const held = new Set();
+  const send = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...held].map((k) => at[k]) });
+  await driveKeys(page, async (k) => { held.add(k); await send('touchStart'); }, async (k) => { held.delete(k); await send('touchEnd'); }, [[60, '122-phone-boat-sea'], [330, '123-phone-boat-nearly']], 8);
+  await page.waitForTimeout(1900);
+  await shot(page, '124-phone-boat-paid');
+  const done = await yard(page);
+  check('the crossing is paid', done.screen === 'delivered' && done.result?.total > 0, JSON.stringify(done.result));
+  await page.context().close();
+}
+
+// A boat by controller: cast off, full ahead into the big ones, go down, start again.
+if (wants('padboat')) {
+  const page = await openWith(fleetSave(60, 0, ['pickup', 'flatbed', 'artic', 'coaster', 'barge']), desktop);
+  await page.evaluate(() => {
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
+    const pad = { index: 0, id: 'test', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons };
+    window.__pad = (i, value) => Object.assign(buttons[i], { pressed: value > 0.1, value });
+    navigator.getGamepads = () => [pad];
+    window.dispatchEvent(new Event('gamepadconnected'));
+  });
+  const press = async (i, ms = 120) => {
+    await page.evaluate((b) => window.__pad(b, 1), i);
+    await page.waitForTimeout(ms);
+    await page.evaluate((b) => window.__pad(b, 0), i);
+    await page.waitForTimeout(250);
+  };
+  await press(0);
+  await arrive(page, 'base');
+  await page.click('.screen.on [data-do=openWorkshop]');
+  await arrive(page, 'workshop');
+  await page.click('.screen.on [data-arg=coaster]');
+  await page.waitForTimeout(300);
+  await page.click('.screen.on [data-do=testDrive]');
+  await arrive(page, 'drive');
+  check('the sea trial is afloat', await page.evaluate(() => !!window.__game.sim.boat && window.__game.sim.vehicle === 'coaster'));
+  await page.evaluate(() => window.__pad(7, 1));
+  await page.waitForFunction(() => window.__game.sim.truck.forwardSpeed > 5, null, { timeout: 25000 }).catch(() => {});
+  const fast = await state(page);
+  check('the trigger sails', fast.v > 5, `${fast.v.toFixed(1)} m/s`);
+  await shot(page, '130-pad-boat-trial');
+  await page.evaluate(() => window.__pad(7, 0));
+  // Sink it, and see that the way out works.
+  await page.evaluate(() => { const { boat } = window.__game.sim; boat.bilge = boat.capacity; });
+  await page.waitForFunction(() => window.__game.sim.boat.sunk, null, { timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(1200);
+  check('a full boat sinks', await page.evaluate(() => window.__game.sim.boat.sunk));
+  check('and says how to start again', /restart/i.test(await page.textContent('.hint')), await page.textContent('.hint'));
+  await shot(page, '131-pad-boat-sunk');
+  await press(8, 1500);
+  await page.waitForTimeout(500);
+  check('holding View starts again, afloat', await page.evaluate(() => window.__game.sim.boat.bilge === 0 && !window.__game.sim.boat.sunk));
   await page.context().close();
 }
 

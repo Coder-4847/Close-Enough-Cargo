@@ -412,6 +412,12 @@ body:not([data-device='touch']) .touch { display: none; }
   .pin span { white-space: nowrap; }
   .pin b { font-size: 14px; }
   .road tr:nth-child(3) { display: none; }
+  .cargo > span:not(:first-child, .water) .label, .route .label { display: none; }
+  .route { width: auto; }
+  .route .track { flex: none; width: 56px; }
+  .ticket { padding: 0 10px; }
+  .scale.afloat { width: 46vw; }
+  .scale.afloat .balance [data-id='balance'] { min-width: 100px; }
 }
 
 /* Debug */

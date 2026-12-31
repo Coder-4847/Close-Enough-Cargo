@@ -3,7 +3,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import type { Route } from '../../sim/Route';
 import type { Sea, SeaInfo } from '../../sim/Sea';
 import { DRIFT, type Drifter } from '../../sim/Waters';
-import { Baker, hash, rbox, scatter, tube } from '../Baker';
+import { Baker, hash, rbox, scatter, slabOf, tube } from '../Baker';
 import { PALETTE } from '../palette';
 import { lamp, paint, patch, plain, shared } from '../shading';
 import { lettering } from '../textures';
@@ -261,7 +261,7 @@ export class Shore {
     const rise = (_x: number, _z: number, r: number): number => -4 + 5.4 * Math.max(1 - r, 0) ** 0.5;
     this.group.add(this.mound(lx, lz, 10, 7, rise));
     this.lighthouse(b, lx, 1.2, lz);
-    if (this.route.id === 'reef-road' || this.stormy) this.wreck(b, start + (end - start) * 0.62, -15);
+    if (this.route.id === 'reef-road' || this.stormy) this.wreck(start + (end - start) * 0.62, -17);
     if (!this.stormy) for (const [k, f] of [0.12, 0.46, 0.83].entries()) this.sailing(start + (end - start) * f, -21 - k * 6, k);
     this.group.add(b.build());
     if (trees.length) this.trees(trees);
@@ -328,13 +328,26 @@ export class Shore {
   }
 
   /** Somebody else's bad day. */
-  private wreck(b: Baker, x: number, z: number): void {
-    const rust = paint('#7a4a34', { wear: 1, dirt: 0.6, dirtTop: 3, scale: 0.7 });
-    const hull = new THREE.CylinderGeometry(2.3, 1.5, 15, 20, 6, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(Math.PI);
-    b.add(hull, rust, [x, 0.4, z], [0.25, 0.25, 0.3]);
-    b.add(rbox(2.8, 2.6, 2.4, 0.08), rust, [x - 3.6, 1.2, z], [0.25, 0.25, 0.3]);
-    b.add(tube(0.5, 2.4, 'y', 18), rust, [x - 4.6, 3.1, z], [0.25, 0.25, 0.3]);
-    b.add(tube(0.09, 6, 'y', 10), this.dark, [x + 2.4, 4.3, z], [0.25, 0.25, 0.5]);
+  private wreck(x: number, z: number): void {
+    const rust = paint('#8a5138', { wear: 1, dirt: 0.5, dirtTop: 0.4, scale: 0.7 });
+    const pale = paint('#a9a08c', { wear: 1, dirt: 0.5, dirtTop: 0, scale: 0.8 });
+    const b = new Baker();
+    const side = new THREE.Shape();
+    side.moveTo(-8, 1.5).lineTo(-7.4, -1.2).lineTo(5.6, -1.2).quadraticCurveTo(7.6, 0.2, 8.6, 2.6).quadraticCurveTo(4, 1.3, 0, 1.3).closePath();
+    b.add(slabOf(side, 3.8, 0.35), rust);
+    b.add(rbox(16, 0.16, 3.86, 0.05), pale, [-0.1, 0.85, 0]);
+    b.add(rbox(3.4, 2, 2.7, 0.08), pale, [-4.6, 2.3, 0]);
+    b.add(rbox(3.8, 0.16, 3.1, 0.05), rust, [-4.6, 3.35, 0]);
+    for (const dx of [-5.6, -4.6, -3.6]) b.add(rbox(0.6, 0.6, 0.06, 0.02), this.dark, [dx, 2.5, 1.37]);
+    b.add(tube(0.52, 2.2, 'y', 20), rust, [-5, 4.4, 0]);
+    b.add(tube(0.54, 0.4, 'y', 20), this.red, [-5, 5, 0]);
+    b.add(tube(0.08, 5.4, 'y', 10), this.dark, [2.2, 3.9, 0]);
+    b.add(tube(0.06, 4.6, 'x', 10), this.dark, [3.6, 3.6, 0], [0, 0, 0.7]);
+    for (const [hx, hy, r] of [[2.6, -0.2, 0.55], [3.5, 0.15, 0.32], [-1.4, 0.1, 0.28]] as const) b.add(new THREE.CylinderGeometry(r, r * 0.8, 0.05, 9).rotateX(Math.PI / 2), this.dark, [hx, hy, 1.93]);
+    const root = b.build();
+    root.position.set(x, -0.9, z);
+    root.rotation.set(0.24, 0.3, 0.27);
+    this.group.add(root);
   }
 
   private float(root: THREE.Object3D, x: number, z: number, lean = 0.8, lift = 0): void {

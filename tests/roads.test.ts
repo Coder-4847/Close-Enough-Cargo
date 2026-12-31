@@ -1,61 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { CONTRACTS, toJob, vehicleFor, type Contract } from '../src/company/contracts';
-import { fit, UPGRADE_IDS, type Upgrades } from '../src/company/upgrades';
-import { createTuning, STEP_HZ, type Tuning } from '../src/config/tuning';
-import { VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from '../src/config/vehicles';
-import { createDeliveryRoutes, createHaulLoop, createRoute, ROUTE_IDS, type RouteId } from '../src/sim/routes';
+import { CONTRACTS, toJob } from '../src/company/contracts';
+import { STEP_HZ } from '../src/config/tuning';
+import { isBoat, VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from '../src/config/vehicles';
+import { createDeliveryRoutes, createHaulLoop, createRoute, ROAD_IDS, type RouteId } from '../src/sim/routes';
 import type { HazardEvent } from '../src/sim/Hazards';
 import { NO_CRANE } from '../src/sim/Crane';
 import { NO_INPUT } from '../src/sim/Truck';
-import { Simulation, type Departure } from '../src/sim/Simulation';
+import { Simulation } from '../src/sim/Simulation';
+import { deliver, first, pack } from './haul';
 import { driveTrip, loadWithCrane, type Plan } from './robot';
-
-const first = (id: RouteId): Contract => CONTRACTS.find((c) => c.route === id)!;
-const all = (n: number): Upgrades => Object.fromEntries(UPGRADE_IDS.map((id) => [id, n])) as Upgrades;
-
-/** Heaviest first, from the headboard back, in one layer. */
-function pack(c: Contract, t: Tuning, share = 1.1): Departure {
-  const { bed } = VEHICLES[vehicleFor(c)];
-  const s = new Simulation(createRoute(c.route), t, null, toJob(c, 40));
-  const plan: [number, number, number][] = [];
-  // On the steep one the weight belongs over the driven wheels.
-  let x = bed.to - (c.route === 'big-grade' ? 1.9 : 0.1);
-  let kg = 0;
-  let layers = 0;
-  let under = 0;
-  // Later items in the list are on top of the pile, so they come off first.
-  for (const [n, item] of [...s.cargo.entries()].sort((a, b) => b[1].def.mass - a[1].def.mass || b[0] - a[0])) {
-    // Under low bridges the tall things travel lying down.
-    const lay = c.route === 'lowbridge-canyon' && item.def.size[1] > 1.2;
-    const w = item.def.size[lay ? 1 : 0];
-    // Long flat things go three deep.
-    if ((item.kind === 'log' || item.kind === 'girder') && layers > 0 && layers < 3 && kg + item.def.mass <= t.cargo.rated * share) {
-      plan.push([n, under, 0]);
-      layers++;
-      kg += item.def.mass;
-      continue;
-    }
-    if (x - w < bed.from + 0.15 || kg + item.def.mass > t.cargo.rated * share) continue;
-    plan.push([n, x - w / 2, lay ? 2 : 0]);
-    if (item.kind === 'log' || item.kind === 'girder') [layers, under] = [1, x - w / 2];
-    x -= w + 0.08;
-    kg += item.def.mass;
-  }
-  loadWithCrane(s, plan as Plan);
-  const d = s.depart();
-  if (!d) throw new Error('Nothing was loaded');
-  return d;
-}
-
-function deliver(id: RouteId, t: Tuning = vehicleTuning(createRoute(id).delivery!.vehicle), cruise?: number): { s: Simulation; events: HazardEvent[]; seconds: number } {
-  const c = first(id);
-  const route = createRoute(id);
-  const s = new Simulation(route, t, pack(c, t), toJob(c, 40));
-  const events: HazardEvent[] = [];
-  s.hazards.onEvent = (e) => events.push(e);
-  const { seconds } = driveTrip(s, cruise ?? route.delivery!.cruise, 1, 220);
-  return { s, events, seconds };
-}
 
 /** Nothing on board, already rolling out of the yard. */
 function empty(v: VehicleId, id: RouteId | 'loop' = 'loop'): Simulation {
@@ -65,7 +18,7 @@ function empty(v: VehicleId, id: RouteId | 'loop' = 'loop'): Simulation {
 }
 
 describe('the twelve roads', () => {
-  it.each(ROUTE_IDS)('%s can be delivered by a stock vehicle', (id) => {
+  it.each(ROAD_IDS)('%s can be delivered by a stock vehicle', (id) => {
     const { s } = deliver(id);
     expect(s.finished, `stopped at ${s.truck.chassis.body.getPosition().x.toFixed(0)}`).toBe(true);
     expect(s.result!.total).toBeGreaterThan(0);
@@ -73,7 +26,7 @@ describe('the twelve roads', () => {
   }, 60000);
 
   it('splits evenly between pickup and trucks, and each has its own lesson and shape', () => {
-    const roads = createDeliveryRoutes();
+    const roads = createDeliveryRoutes().filter((r) => !r.sea);
     expect(roads.filter((r) => r.delivery!.vehicle === 'pickup')).toHaveLength(6);
     expect(new Set(roads.map((r) => r.delivery!.idea)).size).toBe(12);
     expect(new Set(roads.flatMap((r) => r.features.map((f) => f.name))).size).toBe(roads.flatMap((r) => r.features).length);
@@ -105,7 +58,7 @@ describe('trucks', () => {
     for (const v of ['flatbed', 'artic'] as const) expect(stopping(v)).toBeGreaterThan(stopping('pickup') * 1.2);
   });
 
-  it.each(VEHICLE_IDS)('the %s stands still and level when parked', (v) => {
+  it.each(VEHICLE_IDS.filter((v) => !isBoat(v)))('the %s stands still and level when parked', (v) => {
     const s = empty(v);
     for (let i = 0; i < 4 * STEP_HZ; i++) s.step({ gas: 0, brake: 0, tilt: 0 });
     expect(Math.abs(s.truck.forwardSpeed)).toBeLessThan(0.02);
@@ -224,17 +177,6 @@ describe('hazards', () => {
   });
 });
 
-describe('every contract', () => {
-  it.each(CONTRACTS.filter((c) => vehicleFor(c) !== 'pickup' || c.level >= 4).map((c) => [c.id, c] as const))('%s can be packed and delivered with some parts fitted', (_, c) => {
-    const v = vehicleFor(c);
-    const t = fit(vehicleTuning(v), all(2), createTuning(), v);
-    const route = createRoute(c.route);
-    const s = new Simulation(route, t, pack(c, t), toJob(c, 40));
-    driveTrip(s, route.delivery!.cruise, 1, 220);
-    expect(s.finished, `stopped at ${s.truck.chassis.body.getPosition().x.toFixed(0)}`).toBe(true);
-    expect(s.result!.stars).toBeGreaterThan(0);
-  }, 60000);
-});
 
 describe('the landing guide', () => {
   it('does not promise a log a gap it would snag in', () => {

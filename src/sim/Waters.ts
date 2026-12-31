@@ -30,7 +30,7 @@ export interface Drifter {
 }
 
 /** Closing speed a hull shrugs off, in m/s, and how much each one beyond that lets in, in kg/s. */
-const TOUGH = 1.25;
+const TOUGH = 1.1;
 const GASH = 110;
 
 /** The sea with everything in it that isn't cargo. */

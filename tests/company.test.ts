@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buy, buyVehicle, cleanName, DEFAULT_NAME, LEVELS, levelOf, newCompany, nextLevel, reputationBonus, saleState, settle, upgradeCost } from '../src/company/company';
 import { CONTRACTS, offers, ROUTE_LEVEL, starTargets, toJob, vehicleFor } from '../src/company/contracts';
 import { fit, NO_UPGRADES, stats, UPGRADE_COST, UPGRADE_IDS, type UpgradeId, type Upgrades } from '../src/company/upgrades';
-import { VEHICLES, vehicleTuning } from '../src/config/vehicles';
+import { VEHICLES, vehicleTuning, type VehicleId } from '../src/config/vehicles';
 import { CARGO } from '../src/config/cargo';
 import { createTuning, STEP_HZ, type Tuning } from '../src/config/tuning';
 import { createDeliveryRoutes, createRoute } from '../src/sim/routes';
@@ -242,5 +242,19 @@ describe('roads', () => {
     settle(c, s.result!.total, s.result!.stars);
     expect(c.money * 2).toBeGreaterThan(UPGRADE_COST[0]);
     expect(c.money).toBeGreaterThan(UPGRADE_COST[0]);
+  });
+});
+
+describe('the board with a whole fleet', () => {
+  const fleet: readonly VehicleId[] = ['pickup', 'flatbed', 'artic', 'coaster', 'barge'];
+  it('shows three tickets, always one for the newest, and gives everyone a turn', () => {
+    const seen = new Set<VehicleId>();
+    for (let trips = 0; trips < 4; trips++) {
+      const board = offers(6, trips, fleet);
+      expect(new Set(board).size).toBe(3);
+      expect(vehicleFor(board[0]!)).toBe('barge');
+      for (const c of board) seen.add(vehicleFor(c));
+    }
+    expect(seen.size).toBe(fleet.length);
   });
 });

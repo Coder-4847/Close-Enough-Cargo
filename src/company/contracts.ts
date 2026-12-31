@@ -250,8 +250,10 @@ export function offers(level: number, trips: number, owned: readonly VehicleId[]
   const pick = (list: readonly Contract[], n: number, turn: number): Contract[] =>
     Array.from({ length: Math.min(n, list.length) }, (_, i) => list[(turn + i) % list.length] as Contract);
   if (owned.length > 1) {
-    // Something for every vehicle, biggest first, so none of them sits idle.
-    const board = [...owned].reverse().flatMap((v) => {
+    // The newest vehicle always has work. The others take turns, so three tickets cover any fleet.
+    const [newest, ...others] = [...owned].reverse() as [VehicleId, ...VehicleId[]];
+    const turn = Array.from({ length: Math.min(2, others.length) }, (_, i) => others[(trips * 2 + i) % others.length] as VehicleId);
+    const board = [newest, ...others.filter((v) => turn.includes(v))].flatMap((v) => {
       const mine = open.filter((c) => vehicleFor(c) === v);
       const best = mine.filter((c) => c.level >= level - 1);
       // Every third time round, an older job comes back.

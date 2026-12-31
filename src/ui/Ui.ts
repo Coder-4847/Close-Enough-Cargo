@@ -233,6 +233,8 @@ export class Ui {
     root.addEventListener('click', (e) => {
       const button = (e.target as Element).closest<HTMLElement>('[data-do]');
       if (!button) return;
+      // A finger still working the brake must not land on the payslip that has just come up.
+      if (this.screen === 'delivered' && performance.now() - this.shownAt < 700) return;
       const { do: name, arg = '' } = button.dataset;
       if (name === 'nameIdea') return this.suggestName();
       (this.actions[name as keyof typeof this.actions] as (arg: string) => void)(arg);
@@ -274,7 +276,9 @@ export class Ui {
     if (el && el.textContent !== value) el.textContent = value;
   }
 
+  private shownAt = 0;
   show(screen: Screen): void {
+    if (screen !== this.screen) this.shownAt = performance.now();
     this.screen = screen;
     document.body.dataset.screen = screen;
     this.root.querySelectorAll<HTMLElement>('[data-for]').forEach((el) => {

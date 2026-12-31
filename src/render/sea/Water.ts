@@ -164,7 +164,7 @@ export class Water {
           vec2 from = vAt.xy - uPose.xy;
           vec2 own = vec2(dot(from, uPose.zw), dot(from, vec2(-uPose.w, uPose.z)));
           float bow = clamp((own.x - mix(uHull.x, uHull.y, 0.7)) / ((uHull.y - uHull.x) * 0.3), 0.0, 1.0);
-          if (own.x > uHull.x + 0.05 && own.x < uHull.y - 0.05 && own.y < uHull.w + bow * bow * 0.7 && abs(p.y) < uHull.z * sqrt(1.0 - bow * bow) - 0.06) discard;
+          if (own.x > uHull.x + 0.05 && own.x < uHull.y - 0.05 && own.y < uHull.w + bow * bow * 0.7 && own.y > -1.4 && abs(p.y) < uHull.z * sqrt(1.0 - bow * bow) - 0.06) discard;
           vec3 view = normalize(cameraPosition - vAt);
           float near = exp(-max(-p.y, 0.0) * 0.016);
           // Big shape from the simulation, small shape from noise.
@@ -202,7 +202,7 @@ export class Water {
 
           // A path of sun, broken up by the ripples.
           // The boat shades the water beside it.
-          c *= 1.0 - 0.42 * smoothstep(uBoat.y + 1.0, uBoat.y - 1.0, abs(p.x - uBoat.x - 0.5)) * smoothstep(uBoat.z + 1.9, uBoat.z, abs(p.y + 0.5));
+          c *= 1.0 - 0.42 * smoothstep(1.0, -1.0, abs(p.x - uBoat.x - 0.5) - uBoat.y * abs(uPose.z)) * smoothstep(uBoat.z + 1.9, uBoat.z, abs(p.y + 0.5));
           vec3 h = normalize(view + normalize(vec3(-0.24, 0.24, -1.0)));
           float spark = pow(max(dot(normalize(vec3(-slope.x * 1.4, 1.0, -slope.y * 1.4)), h), 0.0), 220.0);
           c += sunColour * spark * sunPower * 0.75;
@@ -211,10 +211,10 @@ export class Water {
 
           // Foam: tips of steep crests, the trail astern, around the hull, at the walls and over shallow ground.
           float lace = cecNoise(vec3(p * vec2(1.3, 2.2) + vec2(uTime * 0.35, 0.0), uTime * 0.25)) * 0.55 + cecNoise(vec3(p * vec2(4.0, 6.0), uTime * 0.4 + 5.0)) * 0.45;
-          float white = smoothstep(0.55, 1.5, rise + abs(big.x) * 1.4 + (lace - 0.5) * 1.3) * uChop * 1.25;
+          float white = smoothstep(0.55, 1.5, rise + abs(big.x) * 1.4 + (lace - 0.5) * 1.3) * uChop * 0.95;
           float trail = line.g * smoothstep(line.b, line.b * 0.45, abs(p.y));
           trail += line.g * smoothstep(0.5, 0.0, abs(abs(p.y) - line.b)) * 0.8;
-          float along = smoothstep(uBoat.y + 0.7, uBoat.y - 0.6, abs(p.x - uBoat.x));
+          float along = smoothstep(0.7, -0.6, abs(p.x - uBoat.x) - uBoat.y * abs(uPose.z));
           float hull = along * smoothstep(0.55, 0.0, abs(abs(p.y) - uBoat.z)) * (0.35 + uBoat.w * 0.8);
           float walls = p.x < uQuay.x + 26.0 || p.x > uQuay.y - 38.0 ? smoothstep(0.5, 0.0, abs(p.y + 3.15)) * 0.7 : 0.0;
           float shoal = smoothstep(1.0, 0.1, vAt.y - line.a) * step(abs(p.y), 12.0);
@@ -228,8 +228,11 @@ export class Water {
             c *= 1.0 - smoothstep(0.75, 0.0, r) * 0.55;
           }
           float foam = clamp(max(max(white, trail), max(max(hull, walls), max(shoal, swirl))), 0.0, 1.0);
-          foam *= smoothstep(0.2, 0.62, lace + foam * 0.42);
+          // Torn into streaks, so a breaking crest never turns into a plain white sheet.
+          float torn = cecNoise(vec3(p.x * 0.55 + uTime * 0.5, p.y * 2.6, uTime * 0.3)) * 0.5 + lace * 0.5;
+          foam *= smoothstep(0.40, 0.64, torn + foam * 0.2);
           vec3 lit = foamColour * mix(vec3(1.0), sunColour, 0.4) * (0.26 + sunPower * 0.125);
+          lit *= 0.66 + 0.55 * torn;
           c = mix(c, lit, clamp(foam, 0.0, 1.0) * 0.92);
           c += uFlash * 0.35 * (0.3 + fresnel);
           c = mix(c, mix(haze, skyLow, 0.35), smoothstep(60.0, 400.0, vBack) * 0.92);

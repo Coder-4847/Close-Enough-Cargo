@@ -225,7 +225,7 @@ const SEAS: Record<SeaRouteId, SeaPlan> = {
     },
   },
   'driftwood-strait': {
-    name: 'Driftwood Strait', vehicle: 'coaster', biome: 'storm', cruise: 8, par: 58, water: 'Chop and driftwood',
+    name: 'Driftwood Strait', vehicle: 'coaster', biome: 'storm', cruise: 8, par: 72, water: 'Chop and driftwood',
     idea: 'Nudge the driftwood aside. Ram it and it comes through the hull',
     trains: [{ height: 0.75, length: 24, way: -1, phase: 0 }, { height: 0.2, length: 11, way: -1, phase: 1.4 }],
     lay: (b) => {
@@ -279,7 +279,8 @@ function createCrossing(id: SeaRouteId): Route {
 
 export const routeVehicle = (id: RouteId): VehicleId => planOf(id).vehicle;
 export const routeYard = (id: RouteId): { from: number; to: number } => ROOM[planOf(id).vehicle].yard;
-export const ROUTE_IDS: readonly RouteId[] = [...(Object.keys(PLANS) as RoadId[]), ...SEA_IDS];
+export const ROAD_IDS = Object.keys(PLANS) as RoadId[];
+export const ROUTE_IDS: readonly RouteId[] = [...ROAD_IDS, ...SEA_IDS];
 
 export function createRoute(id: RouteId): Route {
   if (isSea(id)) return createCrossing(id);

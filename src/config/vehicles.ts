@@ -172,7 +172,7 @@ export const VEHICLES: Record<VehicleId, VehicleSpec> = {
     crane: { height: 8.4, strength: 1600 },
     tune: (t) => {
       Object.assign(t.engine, { powerKw: 95, throttleRise: 0.5 });
-      Object.assign(t.chassis, { mass: 2200, inertia: 15000, comX: 0.05, comY: -0.55 });
+      Object.assign(t.chassis, { mass: 2200, inertia: 15000, comX: 0, comY: -0.55 });
       Object.assign(t.cargo, { rated: 1200, strapPull: 6 });
       Object.assign(t.crane, { trolleySpeed: 8 });
       Object.assign(t.camera, { distance: 31, lookAheadMax: 10, followY: 2.2 });
@@ -196,7 +196,7 @@ export const VEHICLES: Record<VehicleId, VehicleSpec> = {
     crane: { height: 10, strength: 5500 },
     tune: (t) => {
       Object.assign(t.engine, { powerKw: 420, throttleRise: 1.1 });
-      Object.assign(t.chassis, { mass: 9000, inertia: 270000, comX: -0.45, comY: -0.6 });
+      Object.assign(t.chassis, { mass: 9000, inertia: 270000, comX: -0.85, comY: -0.6 });
       Object.assign(t.boat, { lift: 780, thrust: 42000, drag: 0.03, heave: 2, trim: 1.1, pump: 260, astern: 0.7 });
       Object.assign(t.cargo, { rated: 5600, strapPull: 6 });
       Object.assign(t.crane, { trolleySpeed: 10 });
