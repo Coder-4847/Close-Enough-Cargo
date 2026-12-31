@@ -11,7 +11,8 @@ export class Weather {
   private readonly bolt: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private struck = -1;
 
-  constructor() {
+  /** `wide` stretches the rain for a camera further back. */
+  constructor(wide = 1) {
     const position: number[] = [];
     const tip: number[] = [];
     for (let i = 0; i < DROPS; i++) {
@@ -23,15 +24,15 @@ export class Weather {
     g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
     g.setAttribute('tip', new THREE.Float32BufferAttribute(tip, 1));
     this.rain = new THREE.LineSegments(g, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { uTime: shared.time, uAt: { value: new THREE.Vector3() }, uStrength: { value: 0 }, uLevel: { value: 0 } },
+      transparent: true, depthWrite: false, uniforms: { uTime: shared.time, uAt: { value: new THREE.Vector3() }, uStrength: { value: 0 }, uLevel: { value: 0 }, uWide: { value: wide } },
       vertexShader: /* glsl */ `
-        attribute float tip; uniform float uTime, uLevel; uniform vec3 uAt; varying float vTip; varying float vDry;
+        attribute float tip; uniform float uTime, uLevel, uWide; uniform vec3 uAt; varying float vTip; varying float vDry;
         void main() {
           vTip = tip;
           vec3 fall = vec3(-13.0, -27.0, 0.0);
-          vec3 box = vec3(44.0, 26.0, 22.0);
-          vec3 p = mod(position + fall * uTime - uAt, box) - box * 0.5 + uAt;
-          p -= normalize(fall) * tip * 1.05;
+          vec3 box = vec3(44.0, 26.0, 22.0) * uWide;
+          vec3 p = mod(position * uWide + fall * uTime - uAt, box) - box * 0.5 + uAt;
+          p -= normalize(fall) * tip * 1.05 * uWide;
           // None in front of the water's cut face.
           vDry = smoothstep(-0.2, 1.2, p.y - uLevel);
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);

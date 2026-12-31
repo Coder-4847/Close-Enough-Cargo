@@ -1,5 +1,5 @@
 import { partsOf, saleState, upgradeCost, type Company } from '../company/company';
-import { isBoat, VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
+import { isBoat, isPlane, VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
 import { ROUTE_IDS, routeVehicle } from '../sim/routes';
 import { LEVELS, levelOf, MAX_NAME, nextLevel, reputationBonus, reputationWord } from '../company/company';
 import { newRoutesAt, newVehicleAt, ROUTE_LEVEL, starTargets, summary, vehicleFor, type Contract, type RouteId } from '../company/contracts';
@@ -106,6 +106,8 @@ export const ROAD_NAME: Record<RouteId, string> = {
   'sled-run': 'Sled Run', 'big-grade': 'Big Grade', 'crumble-causeway': 'Crumble Causeway', 'long-white': 'The Long White',
   'lagoon-run': 'Lagoon Run', 'tidewater-flats': 'Tidewater Flats', 'reef-road': 'Reef Road',
   'driftwood-strait': 'Driftwood Strait', 'the-corkscrews': 'The Corkscrews', 'cape-calamity': 'Cape Calamity',
+  'cumulus-hop': 'Cumulus Hop', 'goose-alley': 'Goose Alley', jetstream: 'Jetstream',
+  'saddle-pass': 'Saddle Pass', 'icebox-col': 'Icebox Col', thunderhead: 'Thunderhead',
 };
 
 function goods(cargo: readonly CargoKind[]): string {
@@ -150,7 +152,7 @@ export function upgradeLines(c: Company, chosen: UpgradeId, v: VehicleId): strin
   if (!c.fleet[v]) {
     // Not yours yet, so show what it's for.
     const roads = ROUTE_IDS.filter((r) => routeVehicle(r) === v).map((r) => `<li><b>${ROAD_NAME[r]}</b><span>Level ${ROUTE_LEVEL[r]}, ${REGION_NAME[regionOf(r)]}</span></li>`);
-    return `<div class="opens"><p class="label">${isBoat(v) ? 'Crossings' : 'Roads'} it opens</p><ul>${roads.join('')}</ul></div>`;
+    return `<div class="opens"><p class="label">${isPlane(v) ? 'Flights' : isBoat(v) ? 'Crossings' : 'Roads'} it opens</p><ul>${roads.join('')}</ul></div>`;
   }
   return UPGRADE_IDS.map((id) => {
     const level = partsOf(c, v)[id];
@@ -170,7 +172,7 @@ export function saleCard(c: Company, v: VehicleId): string {
   const rows: [string, string][] = [
     ['Safe load', `${t.cargo.rated.toLocaleString('en-GB')} kg`],
     ['Weight, empty', `${(kg / 1000).toFixed(1)} t`],
-    [spec.hull ? 'Deck length' : 'Bed length', `${(spec.bed.to - spec.bed.from).toFixed(1)} m`],
+    [spec.wing ? 'Hold' : spec.hull ? 'Deck length' : 'Bed length', spec.wing ? `${(spec.bed.to - spec.bed.from).toFixed(1)} × ${spec.wing.roof.toFixed(1)} m` : `${(spec.bed.to - spec.bed.from).toFixed(1)} m`],
     ['Power', `${t.engine.powerKw} kW`],
   ];
   const label = state === 'ready' ? `Buy it for ${money(spec.price)}` : state === 'short' ? `${money(spec.price - c.money)} short` : `Sold from level ${spec.level}`;
@@ -199,11 +201,11 @@ export function partCard(c: Company, id: UpgradeId, v: VehicleId, now: readonly 
 <table><tbody>${rows}</tbody></table>
 <div class="menu">
   ${next ? `<button class="buy${short > 0 ? ' short' : ''}" data-do="buy" ${short > 0 ? 'aria-disabled="true"' : 'data-strong'}>${short > 0 ? `${money(short)} short` : `Fit it for ${money(cost ?? 0)}`}</button>` : ''}
-  <button data-do="testDrive">${isBoat(v) ? 'Sea trial' : 'Test drive'}</button>
+  <button data-do="testDrive">${isPlane(v) ? 'Test flight' : isBoat(v) ? 'Sea trial' : 'Test drive'}</button>
 </div>`;
 }
 
-const REGION_NAME: Record<BiomeId, string> = { valley: 'Green Valley', desert: 'Red Desert', frost: 'Frost Pass', coral: 'Coral Coast', storm: 'Storm Sea' };
+const REGION_NAME: Record<BiomeId, string> = { valley: 'Green Valley', desert: 'Red Desert', frost: 'Frost Pass', coral: 'Coral Coast', storm: 'Storm Sea', cloud: 'Cloud Line', peaks: 'High Peaks' };
 interface Region {
   readonly roads: readonly RouteId[];
   readonly home: readonly [number, number];
@@ -239,6 +241,17 @@ const REGIONS: Record<BiomeId, Region> = {
     roads: ['driftwood-strait', 'the-corkscrews', 'cape-calamity'], home: [100, 152], lineClass: 'river',
     land: 'M0 180C70 176 140 150 150 96S130 20 120 0M0 152C54 150 112 130 122 90S108 22 98 0M640 116C580 130 552 186 566 242S610 330 640 340M640 146C602 156 582 196 592 238S620 296 640 306M250 40l14-20 12 14 12-18 14 26zM420 96l12-18 12 12 10-14 12 22zM330 330l14-22 12 14 14-20 14 30zM470 356l12-18 12 12 12-16 12 24z',
     line: 'M170 24C230 70 330 40 400 60S500 130 490 200 540 340 520 400',
+  },
+  // From up here the outlines are clouds, and the line is the wind.
+  cloud: {
+    roads: ['cumulus-hop', 'goose-alley', 'jetstream'], home: [90, 290], lineClass: 'river ice',
+    land: 'M170 96a24 24 0 0 1 40-18 32 32 0 0 1 58 6 22 22 0 0 1 12 42H188a20 20 0 0 1-18-30zM420 74a20 20 0 0 1 34-14 28 28 0 0 1 50 6 19 19 0 0 1 10 36H436a17 17 0 0 1-16-28zM500 330a22 22 0 0 1 38-16 30 30 0 0 1 54 6 20 20 0 0 1 12 38H516a18 18 0 0 1-16-28zM200 350a17 17 0 0 1 28-12 23 23 0 0 1 42 5 15 15 0 0 1 8 29H212a14 14 0 0 1-12-22zM30 180a16 16 0 0 1 27-11 21 21 0 0 1 38 4 14 14 0 0 1 8 27H42a13 13 0 0 1-12-20z',
+    line: 'M0 210C90 170 160 230 260 200S420 170 500 200 600 220 640 190',
+  },
+  peaks: {
+    roads: ['saddle-pass', 'icebox-col', 'thunderhead'], home: [84, 318], lineClass: 'river ice',
+    land: 'M130 120l58-78 34 44 20-24 48 58M172 64l16 12 14-14M330 96l50-62 28 34 18-20 40 48M366 52l14 10 12-12M470 210l54-72 32 40 16-18 40 50M510 158l14 10 14-12M190 300l44-56 40 56M218 264l16 10 14-10M380 384l50-64 28 34 16-18 40 48M416 338l14 10 12-10M20 210l36-46 34 46M42 182l14 8 12-8',
+    line: 'M0 372C80 350 130 380 200 352S300 330 340 300 420 270 470 280 580 300 640 262',
   },
 };
 export const REGION_IDS = Object.keys(REGIONS) as BiomeId[];
@@ -318,12 +331,38 @@ const PLACE: Record<RouteId, { readonly path: string; readonly x: number; readon
     path: 'M100 152 C90 240 130 310 230 316 S400 300 450 306 520 312 544 298', x: 544, y: 298,
     art: '<path d="M590 246l4-30h10l4 30zM594 216v-8h10v8M592 208l7-6 7 6M586 204l-10-4M612 204l10-4"/>',
   },
+  'cumulus-hop': {
+    path: 'M90 290 C130 200 230 176 316 236', x: 316, y: 236,
+    art: '<path d="M340 224a11 11 0 0 1 19-8 15 15 0 0 1 27 3 10 10 0 0 1 5 19H346a9 9 0 0 1-6-14z"/>',
+  },
+  'goose-alley': {
+    path: 'M90 290 C160 110 320 90 412 150', x: 412, y: 150,
+    art: '<path d="M440 138c6-6 11-4 16 3 5-7 10-9 16-3M470 124c4-4 8-3 11 2 4-5 7-6 11-2M470 156c4-4 8-3 11 2 4-5 7-6 11-2"/>',
+  },
+  jetstream: {
+    path: 'M90 290 C200 400 420 390 540 262', x: 540, y: 262,
+    art: '<path d="M562 240h36a8 8 0 1 0-8-8M562 250h50a8 8 0 1 1-8 8M562 260h24"/>',
+  },
+  'saddle-pass': {
+    path: 'M84 318 C120 200 200 170 290 214', x: 290, y: 214,
+    art: '<path d="M316 210l20-30 12 16c5 4 9 4 13 0l10-14 18 28M330 190l6 4 6-4"/>',
+  },
+  'icebox-col': {
+    path: 'M84 318 C190 400 330 340 402 258', x: 402, y: 258,
+    art: '<path d="M428 226h30v32h-30zM428 238h30M434 230v5M434 243v8M446 243v9M452 243v5"/>',
+  },
+  thunderhead: {
+    path: 'M84 318 C130 60 400 40 540 122', x: 540, y: 122,
+    art: '<path d="M566 98a11 11 0 0 1 19-8 15 15 0 0 1 27 3 10 10 0 0 1 5 19H572a9 9 0 0 1-6-14zM594 104l-8 12h9l-6 11"/>',
+  },
 };
+/** What a way through this place is called. */
+const WAYS: Partial<Record<BiomeId, string>> = { coral: 'crossings', storm: 'crossings', cloud: 'flights', peaks: 'flights' };
 
 export const regionTabs = (c: Company, chosen: BiomeId): string => REGION_IDS.map((r) => {
   const open = REGIONS[r].roads.filter((id) => levelOf(c.stars) >= ROUTE_LEVEL[id]).length;
   const first = Math.min(...REGIONS[r].roads.map((id) => ROUTE_LEVEL[id]));
-  return tab('chooseRegion', r, REGION_NAME[r], open ? `${open} of ${REGIONS[r].roads.length} ${r === 'coral' || r === 'storm' ? 'crossings' : 'roads'}` : `Level ${first}`, r === chosen, open === 0);
+  return tab('chooseRegion', r, REGION_NAME[r], open ? `${open} of ${REGIONS[r].roads.length} ${WAYS[r] ?? 'roads'}` : `Level ${first}`, r === chosen, open === 0);
 }).join('');
 
 export function chart(c: Company, chosen: RouteId, jobs: readonly Contract[]): string {
@@ -360,7 +399,7 @@ export function roadCard(c: Company, id: RouteId, route: Route, record: Delivery
   const low = Math.min(...cut);
   const high = Math.max(...cut);
   // Same scale on every road, so a hill looks like a hill.
-  const span = Math.max(high - low, 16);
+  const span = Math.max(high - low, route.air ? 60 : 16);
   const points = cut.filter((_, i) => i % 8 === 0).map((y, i, all) => `${((i / (all.length - 1)) * 300).toFixed(1)},${(74 - ((y - low) / span) * 62).toFixed(1)}`);
   let climb = 0;
   for (let i = 1; i < cut.length; i++) climb += Math.max((cut[i] ?? 0) - (cut[i - 1] ?? 0), 0);
@@ -373,8 +412,8 @@ export function roadCard(c: Company, id: RouteId, route: Route, record: Delivery
 <table><tbody>
   <tr><th>Vehicle</th><td>${VEHICLES[routeVehicle(id)].name}</td></tr>
   <tr><th>Length</th><td>${route.finishX.toFixed(0)} m</td></tr>
-  <tr><th>${sea ? 'Biggest wave' : 'Climb'}</th><td>${sea ? `${(sea.trains.reduce((n, t) => n + t.height, 0) * Math.max(...sea.rough) * 2).toFixed(1)} m` : `${climb.toFixed(0)} m`}</td></tr>
-  <tr><th>${sea ? 'Water' : 'Surface'}</th><td>${route.delivery?.surface.name}</td></tr>
+  <tr><th>${sea ? 'Biggest wave' : route.air ? 'Highest ground' : 'Climb'}</th><td>${sea ? `${(sea.trains.reduce((n, t) => n + t.height, 0) * Math.max(...sea.rough) * 2).toFixed(1)} m` : route.air ? `${Math.max(high, 0).toFixed(0)} m` : `${climb.toFixed(0)} m`}</td></tr>
+  <tr><th>${sea ? 'Water' : route.air ? 'Sky' : 'Surface'}</th><td>${route.delivery?.surface.name}</td></tr>
   <tr><th>Best pay</th><td>${best}</td></tr>
   ${record ? `<tr><th>Best stars</th><td class="won-stars">${STAR.repeat(record.stars) || 'None'}</td></tr>` : ''}
 </tbody></table>

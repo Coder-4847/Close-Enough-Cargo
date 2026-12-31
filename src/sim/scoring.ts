@@ -1,12 +1,13 @@
 import { LOAD_LIMITS } from '../config/cargo';
 
-export type StyleId = 'air' | 'clean' | 'near' | 'brakes' | 'intact';
+export type StyleId = 'air' | 'clean' | 'near' | 'brakes' | 'intact' | 'smooth';
 export const STYLE: Record<StyleId, { readonly name: string; readonly pay: number; readonly max: number }> = {
   air: { name: 'Big air', pay: 25, max: 2 },
   clean: { name: 'Clean landing', pay: 15, max: 3 },
   near: { name: 'Near miss', pay: 20, max: 2 },
   brakes: { name: 'No brakes', pay: 30, max: 1 },
   intact: { name: 'Nothing lost', pay: 40, max: 1 },
+  smooth: { name: 'Smooth landing', pay: 90, max: 1 },
 };
 
 export type LoadZone = 'safe' | 'overloaded' | 'serious';
@@ -82,7 +83,12 @@ export interface Payslip {
   readonly total: number;
   /** 0 to 3. */
   readonly stars: number;
+  /** Came down somewhere else. Only part of the cargo money was paid. */
+  readonly emergency?: boolean;
 }
+
+/** Share of the cargo money paid for getting it down in one piece in the wrong place. */
+export const EMERGENCY_SHARE = 0.45;
 
 /** Cargo pay only. The multiplier uses the weight still aboard, so spilled ballast earns nothing. */
 export function cargoPay(items: readonly PayItem[], rate = 1, tariff?: number): { base: number; multiplier: number } {
@@ -97,8 +103,16 @@ export function payslip(
   stars: readonly number[],
   styles: Partial<Record<StyleId, number>>,
   deal: Deal = PLAIN,
+  emergency = false,
 ): Payslip {
-  const { base, multiplier } = cargoPay(items, deal.rate, deal.tariff);
+  const { base: full, multiplier } = cargoPay(items, deal.rate, deal.tariff);
+  if (emergency) {
+    const base = Math.round(full * EMERGENCY_SHARE);
+    const overload = Math.round(full * multiplier * EMERGENCY_SHARE) - base;
+    const total = base + overload;
+    return { cargo: base, multiplier, overload, time: 0, style: 0, styles: [], clause: 0, reputation: 0, total, stars: Math.min(stars.filter((s) => total >= s).length, 1), emergency };
+  }
+  const base = full;
   const overload = Math.round(base * multiplier) - base;
   // Turning up with nothing worth having earns nothing, however stylishly.
   const paid = base > 0;

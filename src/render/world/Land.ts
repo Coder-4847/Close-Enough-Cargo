@@ -40,9 +40,12 @@ export class Land {
   /** Flat ground wanted for buildings: 1 inside the yard and bay, fading to 0. */
   private flat(x: number, z: number): number {
     const d = this.route.delivery;
-    if (!d || z < -24) return 0;
+    const deep = this.route.air ? 16 : 0;
+    if (!d || z < -24 - deep) return 0;
     const near = (a: number, b: number): number => ease(a - 16, a - 5, x) * (1 - ease(b + 5, b + 16, x));
-    return Math.max(near(d.yard.from, d.pad + 8.8), near(d.bay.from, d.bay.to)) * (1 - ease(-12, -24, z));
+    const { air } = this.route;
+    const strips = air ? [air.runway, air.strip, ...air.fields].map((s) => near(s.from + 5, s.to - 5)) : [];
+    return Math.max(near(d.yard.from, d.pad + 8.8), near(d.bay.from, d.bay.to), ...strips) * (1 - ease(-12 - deep, -24 - deep, z));
   }
 
   /** Rock beside tunnels and under loose stones: a wall right behind the road, running back into a hill. */
@@ -81,6 +84,8 @@ export class Land {
     const hills =
       // The valley falls away, then rolls up again, leaving the top of the frame for sky.
       -5.5 * ease(-24, -80, z) +
+      // Up here it simply stops, and the clouds begin.
+      (this.route.air ? -42 * ease(-46, -90, z) : 0) +
       ease(-62, -165, z) *
       (0.5 + 4.6 * Math.sin(x * 0.017 + z * 0.011 + 1) + 2.8 * Math.sin(x * 0.041 - z * 0.03) + 1.2 * Math.sin(x * 0.09 + z * 0.05));
     return base + (roll + hills) * (1 - this.flat(x, z)) + this.mound(x, z);
@@ -88,7 +93,19 @@ export class Land {
 
   get biome(): LandBiome {
     const biome = this.route.delivery?.biome ?? 'valley';
-    return biome === 'coral' || biome === 'storm' ? 'valley' : biome;
+    return biome === 'desert' ? 'desert' : biome === 'frost' || biome === 'peaks' ? 'frost' : 'valley';
+  }
+
+  /** On or beside a runway, or a field kept clear for emergencies. */
+  airfield(x: number, margin = 0): boolean {
+    const { air } = this.route;
+    return !!air && [air.runway, air.strip, ...air.fields].some((s) => x > s.from - margin && x < s.to + margin);
+  }
+
+  /** Tarmac here: everywhere on a road, only at the ends of a flight. */
+  paved(x: number): boolean {
+    const { air } = this.route;
+    return !air || (x >= air.runway.from && x <= air.runway.to) || (x >= air.strip.from && x <= air.strip.to);
   }
 
   /** Room to put scenery here without hitting a building. */
@@ -97,7 +114,9 @@ export class Land {
     if (this.route.crossings.some((c) => Math.abs(x - c) < 4 + margin)) return false;
     if (z > -15 && this.route.spans.some((s) => x > s.from - margin && x < s.to + margin)) return false;
     if (z > -7 && this.mounds.some((m) => x > m.from - margin && x < m.to + margin)) return false;
-    if (!d || z < -15) return true;
+    // Room for a wing to pass.
+    if (z > -24 && this.airfield(x, margin + 4)) return false;
+    if (!d || z < (this.route.air ? -24 : -15)) return true;
     const inside = (a: number, b: number): boolean => x > a - margin && x < b + margin;
     return !inside(d.yard.from - 2, d.pad + (z > -4 ? -0.2 : 7.8)) && !inside(d.bay.from, d.bay.to);
   }

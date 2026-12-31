@@ -1,11 +1,14 @@
 import { CROSSING_TIME } from './Hazards';
 import type { Boat } from './Boat';
+import type { Plane } from './Plane';
+import { BULK } from './Skies';
 import type { Simulation } from './Simulation';
 import type { DriveInput } from './Truck';
 
 /** A sensible driver, used by the soak tests and by `?autopilot`. */
 export function autopilot(sim: Simulation, cruise = 17): DriveInput {
   const { truck, route } = sim;
+  if (sim.plane) return pilot(sim, sim.plane);
   if (sim.boat) return helm(sim, sim.boat, cruise);
   const body = truck.chassis.body;
   const p = body.getPosition();
@@ -82,3 +85,69 @@ function helm(sim: Simulation, boat: Boat, cruise: number): DriveInput {
   const error = want - speed;
   return { gas: Math.min(Math.max(error * 0.6, 0), 1), brake: error < -1.5 ? Math.min(-error * 0.3, 0.8) : 0, tilt };
 }
+
+/** A sensible pilot: clears the hills, picks a side when something's coming, and flares. */
+export function pilot(sim: Simulation, plane: Plane): DriveInput {
+  const { route, skies } = sim;
+  const { air } = route;
+  const { body } = plane.chassis;
+  const p = body.getPosition();
+  const v = body.getLinearVelocity();
+  const angle = body.getAngle();
+  if (!air) return { gas: 0, brake: 0, tilt: 0 };
+  const slowest = plane.stallSpeed;
+  const height = plane.altitude;
+  const { strip } = air;
+  // Lean on the stick as hard as the load needs.
+  const { balance, lopsided, climb: up, dive, tailSpeed } = sim.tuning.plane;
+  const say = Math.min((plane.airspeed / tailSpeed) ** 2, 1);
+  const lean = (-clamp(plane.tailHeavy / balance, -1.4, 1.4) * lopsided * (0.35 + 0.65 * say)) / Math.max(say, 0.3);
+  const trim = plane.groundedCount > 0 ? 0 : lean / (lean > 0 ? up : dive);
+  const down = plane.groundedCount > 0;
+  const lift = p.y - route.heightAt(p.x) - height;
+  if (down && p.x > strip.from - 30) {
+    // Rolling out: brake for the bay, or taxi up to it.
+    const bay = route.delivery?.bay;
+    const left = bay ? (bay.from + bay.to) / 2 - (plane.spec.rear + plane.spec.nose) / 2 - p.x : 0;
+    if (sim.inBay || !bay || left < 0) return { gas: 0, brake: 1, tilt: 0, lever: -1 };
+    const safe = Math.sqrt(2 * 2.2 * left);
+    return { gas: 0, brake: 0, tilt: 0, lever: v.x > safe ? -1 : v.x < Math.min(safe - 2, 9) ? 0.45 : 0 };
+  }
+  if (down && !sim.flown) return { gas: 1, brake: 0, tilt: v.x > slowest * 1.12 ? 0.75 : 0 };
+  if (plane.engineOut) return { gas: 0, brake: 0, tilt: clamp((height < 4 ? 0.12 : -0.06) - angle, -0.3, 0.3) * 3 };
+
+  // The approach: a line down to just past the edge of the strip.
+  const touch = strip.from + 18;
+  const floor = route.heightAt(touch) + lift;
+  const slope = plane.spec.id === 'heavy' ? 0.085 : 0.1;
+  const line = floor + (touch - p.x) * slope;
+  let want = -Infinity;
+  for (let x = p.x - 5; x < p.x + 150; x += 5) want = Math.max(want, route.heightAt(x) + lift + (x > strip.from ? 0 : route.delivery?.biome === 'peaks' ? 23 : 17));
+  // Stay under a headwind, get up into a tailwind, and out of anything freezing.
+  for (const j of air.jets) if (p.x > j.from - 60 && p.x < j.to - 30) want = j.speed > 0 ? Math.max(want, j.above + 7) : Math.min(want, Math.max(j.above - 7, want - 6));
+  if (plane.ice > 0.45) want = Math.min(want, Math.max(want - 8, route.heightAt(p.x) + lift + 9));
+  const landing = p.x > strip.from - 420 && line < Math.max(want, p.y + 2);
+  if (landing) want = Math.max(line, p.x > strip.from - 60 ? floor : route.heightAt(p.x + 30) + lift + 7);
+  for (const t of skies?.traffic ?? []) {
+    if (t.state !== 'coming' || t.x < p.x + plane.spec.rear - 4) continue;
+    const tall = (plane.wing.roof + 1.4) + BULK[t.kind];
+    const over = t.y + tall + 1.5;
+    const under = t.y - tall - 2.5;
+    // Whichever way is shorter, if there's room for it.
+    let ground = -Infinity;
+    for (let x = p.x; x < t.x + 20; x += 5) ground = Math.max(ground, route.heightAt(x) + lift);
+    want = under > ground + 4 && p.y < t.y + 1 ? Math.min(want, under) : Math.max(want, over);
+  }
+  const speed = landing ? slowest * 1.42 : Math.max(slowest * 1.75, 27);
+  if (landing && height < 7 && p.x > strip.from - 40) {
+    // Flare: trade the last of the speed for a soft arrival.
+    const sink = -0.7 - height * 0.32;
+    return { gas: 0, brake: 0, lever: p.y > line + 2.5 && plane.airspeed > slowest * 1.25 ? -1 : height < 3.5 ? 0 : 0.18, tilt: clamp(trim + (sink - v.y) * 0.4 + (0.06 - angle) * 0.6, -0.8, 1) };
+  }
+  const climb = clamp((want - p.y) * 0.55 + (landing ? -slope * v.x : 0), landing ? -5.5 : -7, 7.5);
+  const tilt = clamp(trim + (climb - v.y) * 0.16 - body.getAngularVelocity() * 0.3, plane.attack > plane.stallAngle * 0.8 ? -0.6 : -1, plane.airspeed < slowest * 1.15 ? -0.1 : 1);
+  if (landing && p.y > line + 5 && plane.airspeed > slowest * 1.3) return { gas: 0, brake: 0, tilt, lever: -1 };
+  return { gas: 0, brake: 0, tilt, lever: clamp(0.55 + (speed - plane.airspeed) * 0.13 + climb * 0.05, 0, 1) };
+}
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(Math.max(v, lo), hi);

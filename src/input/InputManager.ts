@@ -39,6 +39,9 @@ const DEAD_ZONE = 0.18;
 const TURN_DELAY = 42;
 const TURN_REPEAT = 20;
 
+/** The bottom of the throttle lever's slot is the brake. */
+export const LEVER_BRAKE = 0.2;
+
 const deadZone = (v: number): number =>
   Math.abs(v) < DEAD_ZONE ? 0 : (v - Math.sign(v) * DEAD_ZONE) / (1 - DEAD_ZONE);
 
@@ -61,6 +64,11 @@ export class InputManager {
 
   private readonly keys = new Set<string>();
   private readonly touch = new Map<number, Action>();
+  /** Fingers on a lever or a stick, by pointer. */
+  private readonly slides = new Map<number, HTMLElement>();
+  /** Where a finger is holding the throttle, 0 to 1, or -1 on the brake. */
+  private lever: number | null = null;
+  private pitch = 0;
   private padHeld = new Set<string>();
   private padIndex = -1;
 
@@ -222,6 +230,48 @@ export class InputManager {
     root.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
+  /** A lever that stays put, or a stick that springs back. Dragging works from anywhere on it. */
+  bindSlides(root: HTMLElement): void {
+    const track = (e: PointerEvent, el: HTMLElement): void => {
+      const r = el.getBoundingClientRect();
+      const up = Math.min(Math.max((r.bottom - e.clientY) / r.height, 0), 1);
+      if (el.dataset.slide === 'throttle') this.lever = up < LEVER_BRAKE ? -1 : Math.min((up - LEVER_BRAKE) / (0.94 - LEVER_BRAKE), 1);
+      else {
+        const v = Math.min(Math.max((up - 0.5) / 0.38, -1), 1);
+        this.pitch = Math.abs(v) < 0.08 ? 0 : v;
+        el.style.setProperty('--at', this.pitch.toFixed(3));
+      }
+    };
+    root.querySelectorAll<HTMLElement>('[data-slide]').forEach((el) =>
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        this.slides.set(e.pointerId, el);
+        el.classList.add('held');
+        track(e, el);
+      }),
+    );
+    window.addEventListener('pointermove', (e) => {
+      const el = this.slides.get(e.pointerId);
+      if (el) track(e, el);
+    });
+    const end = (e: PointerEvent): void => {
+      const el = this.slides.get(e.pointerId);
+      if (el) this.letGo(e.pointerId, el);
+    };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  }
+
+  private letGo(id: number, el: HTMLElement): void {
+    this.slides.delete(id);
+    el.classList.remove('held');
+    if (el.dataset.slide === 'throttle') this.lever = null;
+    else {
+      this.pitch = 0;
+      el.style.setProperty('--at', '0');
+    }
+  }
+
   private paintTouch(root: HTMLElement): void {
     const active = new Set(this.touch.values());
     root.querySelectorAll<HTMLElement>('[data-action]').forEach((el) => {
@@ -232,6 +282,7 @@ export class InputManager {
   release(): void {
     this.keys.clear();
     this.touch.clear();
+    for (const [id, el] of this.slides) this.letGo(id, el);
     this.mouse = null;
     this.drag = null;
     this.nudge = { x: 0, y: 0 };
@@ -305,7 +356,8 @@ export class InputManager {
     return {
       gas: Math.max(this.held('gas') ? 1 : 0, trigger(PAD.rt)),
       brake: Math.max(this.held('brake') ? 1 : 0, trigger(PAD.lt)),
-      tilt: keys !== 0 ? keys : stick,
+      tilt: keys !== 0 ? keys : this.pitch !== 0 ? this.pitch : stick,
+      lever: this.lever,
     };
   }
 

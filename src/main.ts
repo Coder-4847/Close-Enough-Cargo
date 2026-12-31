@@ -4,7 +4,7 @@ import { buy, buyVehicle, cleanName, DEFAULT_NAME, levelOf, newCompany, ownedBy,
 import { CONTRACTS, offers, ROUTE_LEVEL, tariffFor, toJob, vehicleFor, type Contract, type RouteId } from './company/contracts';
 import { fit, MAX_LEVEL, stats, UPGRADE_IDS, type UpgradeId } from './company/upgrades';
 import { createTuning, STEP_DT, type Tuning } from './config/tuning';
-import { isBoat, VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from './config/vehicles';
+import { isBoat, isPlane, VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from './config/vehicles';
 import { InputManager, type Device } from './input/InputManager';
 import { FixedStepper } from './physics/FixedStepper';
 import { GameRenderer } from './render/GameRenderer';
@@ -13,18 +13,20 @@ import { loadSave, writeSave } from './save/save';
 import { autopilot } from './sim/autopilot';
 import type { CargoItem } from './sim/Cargo';
 import { createProvingGround, type Route } from './sim/Route';
-import { createDeliveryRoutes, createHaulLoop, createSeaTrial } from './sim/routes';
+import { createDeliveryRoutes, createHaulLoop, createSeaTrial, createTestFlight } from './sim/routes';
 import { STYLE } from './sim/scoring';
 import { Simulation, type Departure, type Job, type LandingEvent } from './sim/Simulation';
+import type { Plane } from './sim/Plane';
 import { NO_INPUT } from './sim/Truck';
 import type { HazardEvent } from './sim/Hazards';
+import { WARNING, type AirEvent } from './sim/Skies';
 import type { SeaEvent } from './sim/Waters';
 import { firstRoadIn } from './ui/companyScreens';
 import { DebugPanel } from './ui/DebugPanel';
 import { money, Ui, type Screen, type UiActions } from './ui/Ui';
 
 declare const __COMMIT__: string;
-const PHASE = 6;
+const PHASE = 7;
 const BUILD = `Phase ${PHASE} · ${__COMMIT__}`;
 const RESTART_HOLD = 0.4;
 
@@ -45,6 +47,22 @@ const SAIL_HOW: Record<Device, string> = {
   touch: 'Hold Gas to sail',
 };
 
+const FLY_HOW: Record<Device, string> = {
+  keyboard: 'Hold D to open the throttle',
+  gamepad: 'Hold RT to open the throttle',
+  touch: 'Push the throttle lever up',
+};
+const PULL_HOW: Record<Device, string> = {
+  keyboard: 'Hold W to lift off',
+  gamepad: 'Pull the stick back to lift off',
+  touch: 'Slide the stick up to lift off',
+};
+const STOP_HOW: Record<Device, string> = {
+  keyboard: 'Throttle shut. Hold A to brake',
+  gamepad: 'Throttle shut. Hold LT to brake',
+  touch: 'Pull the lever down to Brake',
+};
+
 /** A truck parked in a yard laid out for something else: nothing to load. */
 const NO_JOB: Job = { yard: [], stars: [0, 0, 0], rate: 1, clause: null, reputation: 0 };
 
@@ -59,13 +77,15 @@ function start(): void {
   const provingGround = createProvingGround();
   const haulLoop = createHaulLoop();
   const seaTrial = createSeaTrial();
+  const testFlight = createTestFlight();
   const roads = createDeliveryRoutes();
   const road = (id: RouteId): Route => roads.find((r) => r.id === id) ?? (roads[0] as Route);
-  /** A base this vehicle can park at. Any truck fits any yard, but boats need water, and room for all of it. */
+  const special = (v: VehicleId): boolean => isBoat(v) || isPlane(v);
+  /** A base this vehicle can park at. Any truck fits any yard, but boats need water, planes need a runway, and both need room for all of it. */
   const yardFor = (v: VehicleId, now: Route | null = null): Route => {
     const { delivery } = now ?? {};
-    if (now && delivery && (isBoat(v) ? delivery.vehicle === v : !now.sea)) return now;
-    return isBoat(v) ? (roads.find((r) => r.delivery?.vehicle === v) as Route) : road('mill-lane');
+    if (now && delivery && (special(v) ? delivery.vehicle === v : !now.sea && !now.air)) return now;
+    return special(v) ? (roads.find((r) => r.delivery?.vehicle === v) as Route) : road('mill-lane');
   };
   const save = loadSave();
   const { company } = save;
@@ -112,6 +132,8 @@ function start(): void {
   let resultsDelay = 0;
   /** Seconds until the next wave may be heard. */
   let slap = 0;
+  /** Seconds until the next warning beep. */
+  let beep = 0;
   let restartHold = 0;
   let timeScale = 1;
   let quietUntil = 0;
@@ -156,13 +178,31 @@ function start(): void {
     input.rumble(power, 180);
   };
 
+  const fly = (e: AirEvent, x: number, y: number): void => {
+    renderer.airEvent(e, x, y, sim);
+    const words: Partial<Record<AirEvent, string>> = { planeHit: 'Clipped the mail plane', miss: 'Near miss', stall: 'Stalling', ice: 'Ice on the wings', door: 'The cargo door is gone', engine: 'Engine out', wrecked: 'Wrecked', around: 'Overshot. Here is the runway again', hard: 'Hard landing', high: 'Too high. The air is thin' };
+    const text = words[e];
+    if (text) ui.toast(text, e !== 'around' && e !== 'miss' && e !== 'high');
+    if (e === 'birds' || e === 'plane') beep = 0;
+    if (e === 'thunder') return thud.thunder();
+    const power: Partial<Record<AirEvent, number>> = { birdHit: 0.35, planeHit: 1, door: 0.6, engine: 0.7, wrecked: 1, scrape: 0.35, hard: 0.6 };
+    if (e === 'birdHit') thud.honk();
+    const p = power[e];
+    if (!p) return;
+    thud.play(p);
+    input.rumble(p, 180);
+  };
+  const craft = (): 'plane' | 'boat' | 'truck' => (sim.plane ? 'plane' : sim.boat ? 'boat' : 'truck');
+
   const run = (route: Route, load: Departure | null, vehicle: VehicleId = contract ? vehicleFor(contract) : (sim?.vehicle ?? company.vehicle)): void => {
     departure = load;
     look(vehicle);
     sim = new Simulation(route, setups[vehicle], load, route.delivery && contract ? toJob(contract, company.reputation) : vehicle === 'pickup' && route.delivery?.vehicle === 'pickup' ? null : NO_JOB, vehicle);
     sim.hazards.onEvent = happen;
     if (sim.waters) sim.waters.onEvent = wash;
+    if (sim.skies) sim.skies.onEvent = fly;
     slap = 0;
+    ui.warn(null);
     sim.onLanding = land;
     sim.onDamage = (item, percent) => {
       if (percent > 2) renderer.hurt(item, percent);
@@ -189,7 +229,7 @@ function start(): void {
     renderer.restart(sim);
     resultsDelay = 0;
     ui.hint('');
-    ui.trip(route.delivery !== null, sim.phase === 'loading', sim.boat !== null);
+    ui.trip(route.delivery !== null, sim.phase === 'loading', craft());
     if (route.delivery) ui.job(contract?.title ?? route.name, sim.job?.stars ?? route.delivery.stars);
   };
 
@@ -236,7 +276,7 @@ function start(): void {
       run(yard, null, v);
       aim();
       after();
-    }, isBoat(v) ? 'The docks' : 'The yard');
+    }, isPlane(v) ? 'The airfield' : isBoat(v) ? 'The docks' : 'The yard');
   };
   const showMap = (focus: 'pin' | 'tab' | null): void => ui.map(company, place, road(place), save.deliveries[place], jobs(), focus);
 
@@ -268,10 +308,11 @@ function start(): void {
   const depart = (): void => {
     if (screen !== 'load') return;
     if (sim.crane?.held) return ui.toast('Let go of that first');
+    if (sim.blocked) return ui.toast(sim.blocked === 'tall' ? 'The hatch won\'t shut. Something is too tall' : 'Something is sticking out of the hold');
     const load = sim.depart();
-    if (!load) return ui.toast(`The ${sim.boat ? 'boat' : 'truck'} is empty`);
+    if (!load) return ui.toast(`The ${craft()} is empty`);
     departure = load;
-    ui.trip(true, false, sim.boat !== null);
+    ui.trip(true, false, craft());
     ui.hint('');
     go('drive');
   };
@@ -302,7 +343,7 @@ function start(): void {
       thud.play(0.7);
       const ground = yard.yardY;
       // Dust where the new part of the base went up.
-      const spot = [0, 0, -9.7, -2.1, -2.1, 10.5, -12][level] ?? -8;
+      const spot = [0, 0, -9.7, -2.1, -2.1, 10.5, -12, -18.8, 4.2][level] ?? -8;
       renderer.celebrate([-2.6, -1.2, 0, 1.2, 2.6].map((dx) => ({ x: spot + dx, y: ground + (level === 6 ? 6 : level === 4 ? 4 : 0.2), z: -4 })), 0.9);
     });
   };
@@ -414,7 +455,7 @@ function start(): void {
     testDrive: () => {
       home = screen === 'workshop' ? 'workshop' : 'menu';
       const vehicle = home === 'workshop' ? shown : company.vehicle;
-      const track = isBoat(vehicle) ? seaTrial : vehicle === 'pickup' ? provingGround : haulLoop;
+      const track = isPlane(vehicle) ? testFlight : isBoat(vehicle) ? seaTrial : vehicle === 'pickup' ? provingGround : haulLoop;
       travel(track, home === 'workshop' ? 'Proving the new parts' : 'No cargo, no customers', () => {
         contract = null;
         run(track, null, vehicle);
@@ -450,7 +491,10 @@ function start(): void {
   };
   const ui: Ui = new Ui(document.querySelector('#ui') as HTMLElement, actions, BUILD);
 
-  ui.touchRoots.forEach((root) => input.bindTouch(root));
+  ui.touchRoots.forEach((root) => {
+    input.bindTouch(root);
+    input.bindSlides(root);
+  });
   input.onDevice = (d) => {
     renderer.followHook = d !== 'keyboard';
     ui.device(d);
@@ -546,12 +590,75 @@ function start(): void {
     const at = renderer.toScreen(hook.x, hook.y);
     const state = crane.held ? 'drop' : crane.candidate ? 'grab' : null;
     ui.tag(input.device === 'touch' || drops < 3 ? state : null, at.x, at.y);
-    ui.hint(load.length === 0 && !crane.held ? `Pick something up and put it on the ${sim.boat ? 'boat' : 'truck'}` : '');
+    ui.hint(load.length === 0 && !crane.held ? sim.plane ? 'Load the hold. Keep the weight over the wing' : `Pick something up and put it on the ${craft()}` : '');
+  };
+
+  const flyHint = (plane: Plane): string => {
+    const again = RESTART_HOW[input.device];
+    const { air, delivery } = sim.route;
+    if (!air) return '';
+    if (plane.wrecked) return `That was the plane. ${again}`;
+    if (sim.flippedFor > 0.8) return `Wrong way up. ${again}`;
+    if (delivery && sim.load.length === 0) return `Nothing left to deliver. ${again}`;
+    const { x } = plane.chassis.body.getPosition();
+    const down = plane.groundedCount > 0;
+    const speed = plane.airspeed;
+    if (!sim.flown) {
+      if (!down) return '';
+      if (plane.lever < 0.5) return FLY_HOW[input.device];
+      if (speed > plane.stallSpeed * 1.08) return PULL_HOW[input.device];
+      return x > air.runway.to - 60 ? PULL_HOW[input.device] : 'Let it build up speed';
+    }
+    if (sim.givingUp > 0) return 'Calling it an emergency landing';
+    const over = x > air.strip.from && x < air.strip.to + 20;
+    if (down) {
+      if (Math.abs(plane.forwardSpeed) > 1) return plane.lever > 0.05 ? 'Shut the throttle' : delivery && x > delivery.bay.from - 90 && x < delivery.bay.to ? 'Stop in the bay' : STOP_HOW[input.device];
+      if (!delivery || sim.inBay) return '';
+      if (over) return x < delivery.bay.from ? 'Taxi to the bay' : 'Too far. Back up into the bay';
+      return plane.engineOut ? '' : { keyboard: 'Hold A to land here for part pay, or take off again', gamepad: 'Hold LT to land here for part pay, or take off again', touch: 'Hold the lever on Brake for part pay, or take off again' }[input.device];
+    }
+    if (plane.stall > 0.35) return 'Nose down, throttle up';
+    if (plane.engineOut) return over ? 'Hold it off, then let it settle' : 'Engine out. Glide to somewhere flat';
+    if (plane.ice > 0.3) return 'Ice. Get out of the cloud';
+    if (x > air.strip.from - 260) {
+      if (!over) return plane.lever > 0.6 ? 'Runway ahead. Ease the throttle back' : 'Runway ahead. Come down gently';
+      return plane.altitude < 5 ? 'Shut the throttle and hold the nose just up' : 'Down a little';
+    }
+    if (speed < plane.stallSpeed * 1.12) return 'Too slow. More throttle';
+    return '';
+  };
+
+  /** Points at whatever is coming, for as long as there is time to do something about it. */
+  const updateFlight = (plane: Plane, dt: number): void => {
+    const { skies } = sim;
+    const slow = plane.groundedCount > 0 ? 0 : Math.max(plane.stall, plane.airspeed < plane.stallSpeed * 1.1 ? 0.6 : 0);
+    ui.flight(Math.max(plane.altitude, 0), plane.lever, plane.hull, plane.ice, slow);
+    beep -= dt;
+    const live = screen === 'drive' && !sim.finished;
+    const next = live ? skies?.traffic.find((t) => t.state === 'coming' && t.hit < 0 && skies.eta(t, plane) > 0) : undefined;
+    if (!next || !skies) {
+      ui.warn(null);
+      if (live && slow > 0.5 && beep <= 0) {
+        beep = 0.42;
+        thud.reed();
+      }
+      return;
+    }
+    const eta = skies.eta(next, plane);
+    const at = renderer.toScreen(next.x, next.y);
+    ui.warn(next.kind, Math.min(at.x - 14, window.innerWidth - 16), Math.min(Math.max(at.y, 96), window.innerHeight - 120), eta);
+    if (beep > 0) return;
+    const near = 1 - Math.min(eta / WARNING[next.kind], 1);
+    beep = 0.62 - near * 0.4;
+    if (next.kind === 'birds') thud.honk();
+    else thud.alarm(near);
+    input.rumble(0.12 + near * 0.15, 50);
   };
 
   const driveHint = (): string => {
     if (sim.finished) return '';
     if (sim.hazards.fallen) return `The road won. ${RESTART_HOW[input.device]}`;
+    if (sim.plane) return flyHint(sim.plane);
     const { boat, waters } = sim;
     if (boat?.sunk) return `Gone. ${RESTART_HOW[input.device]}`;
     if (boat && Math.cos(boat.chassis.body.getAngle()) < 0) return `Wrong way up. ${RESTART_HOW[input.device]}`;
@@ -593,6 +700,7 @@ function start(): void {
         input.rumble(Math.min(hit, 1) * 0.6, 140);
       }
     }
+    if (sim.plane) updateFlight(sim.plane, dt);
     if (sim.route.delivery) {
       const { load } = sim;
       ui.cargo(averageCondition(load), load.length, sim.cargo.filter((c) => c.aboard).length, sim.payNow());
@@ -646,6 +754,7 @@ function start(): void {
           `spring  ${t.axles.map((a) => a.compression.toFixed(2)).join('  ')}`,
           `slip    ${t.axles.map((a) => a.slip.toFixed(1)).join('  ')}`,
           sim.boat ? `water   ${sim.boat.bilge.toFixed(0)} kg   leak ${sim.boat.leak.toFixed(0)}` : '',
+          sim.plane ? `air     ${sim.plane.airspeed.toFixed(1)} m/s   stall ${sim.plane.stall.toFixed(2)}   ice ${sim.plane.ice.toFixed(2)}   ${sim.plane.altitude.toFixed(1)} m` : '',
           `${sim.vehicle}   fold ${((t.fold * 180) / Math.PI).toFixed(0)}°`,
           `front weight ${(sim.frontShare * 100).toFixed(0)}%`,
         ].join('\n'),
@@ -668,6 +777,7 @@ function start(): void {
         toScreen: (x: number, y: number) => renderer.toScreen(x, y),
         renderer,
         company,
+        autopilot,
         BUILD,
       },
     });

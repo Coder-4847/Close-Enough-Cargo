@@ -13,12 +13,15 @@ import { ContactShadows, SkidMarks } from './GroundMarks';
 import { Mood } from './mood';
 import { Particles } from './Particles';
 import { Post } from './Post';
+import { PALETTE } from './palette';
 import { QUALITY, type Quality, type QualityName } from './quality';
 import { installGrade, shared } from './shading';
 import type { HazardEvent } from '../sim/Hazards';
 import { HeavyView } from './HeavyView';
 import { TruckView, type VehicleView } from './TruckView';
 import { disposeAll } from './dispose';
+import type { AirEvent } from '../sim/Skies';
+import { PlaneView } from './air/PlaneView';
 import { BoatView } from './sea/BoatView';
 import { SeaWorld } from './sea/SeaWorld';
 import { MIRROR } from './sea/Water';
@@ -29,6 +32,8 @@ import type { Upgrades } from '../company/upgrades';
 
 const FOV = 30;
 const SHADOW_SPAN = 30;
+/** Planes are watched from further back. */
+const AIR_SPAN = 48;
 
 /** Reads the simulation and draws it. Never writes to it. */
 export class GameRenderer {
@@ -68,6 +73,7 @@ export class GameRenderer {
   /** Extra pixel scale, lowered by the automated playtest. */
   scale = 1;
   private shift = 0;
+  private span = SHADOW_SPAN;
   private colliders: THREE.LineSegments | null = null;
 
   constructor(
@@ -164,8 +170,11 @@ export class GameRenderer {
   private showVehicle(id: VehicleId): void {
     if (id === this.driving) return;
     this.driving = id;
+    this.span = VEHICLES[id].wing ? AIR_SPAN : SHADOW_SPAN;
+    Object.assign(this.sun.shadow.camera, { left: -this.span, right: this.span, top: this.span, bottom: -this.span });
+    this.sun.shadow.camera.updateProjectionMatrix();
     let next = this.vehicles.get(id);
-    if (!next) this.vehicles.set(id, (next = VEHICLES[id].hull ? new BoatView(VEHICLES[id]) : new HeavyView(VEHICLES[id])));
+    if (!next) this.vehicles.set(id, (next = VEHICLES[id].wing ? new PlaneView(VEHICLES[id]) : VEHICLES[id].hull ? new BoatView(VEHICLES[id]) : new HeavyView(VEHICLES[id])));
     this.scene.remove(this.truck.group);
     this.truck = next;
     this.scene.add(next.group);
@@ -238,7 +247,10 @@ export class GameRenderer {
     this.showVehicle(sim.vehicle);
     this.showRoute(sim.route);
     if (this.world instanceof SeaWorld) this.world.reset();
-    else this.world?.hazards.reset();
+    else {
+      this.world?.hazards.reset();
+      this.world?.heavens?.reset();
+    }
     this.mood.biome = sim.route.delivery?.biome ?? (sim.route.sea ? 'coral' : 'valley');
     this.cargo.reset(sim.cargo);
     this.rig.snap(sim);
@@ -298,6 +310,56 @@ export class GameRenderer {
       if (e === 'holed') this.chunks.throw({ colours: ['#a07d54', '#8f2a1e', '#c9a878'], size: [0.34, 0.06, 0.1] }, at, sim.surfaceAt(at) + 0.2, boat.forwardSpeed * 0.3, 3, Math.round(14 * this.quality.particles));
     }
     if (e === 'capsized' || e === 'sunk') for (const k of [-0.7, 0, 0.7]) this.particles.splash(x + k * boat.spec.nose, sim.surfaceAt(x + k * boat.spec.nose), 0.9, 0, 1.6);
+  }
+
+  /** Feathers, sparks and bits for whatever the sky just did. */
+  airEvent(e: AirEvent, x: number, y: number, sim: Simulation): void {
+    const { plane } = sim;
+    if (!plane) return;
+    const v = plane.chassis.body.getLinearVelocity();
+    const n = this.quality.particles;
+    if (e === 'birdHit') {
+      this.chunks.throw({ colours: ['#fdf8ea', '#efe6d2', '#33383a'], size: [0.22, 0.03, 0.09] }, x, y, v.x * 0.35, 1.5, Math.round(16 * n));
+      this.rig.land(3, sim);
+    }
+    if (e === 'planeHit') {
+      this.particles.sparks(x, y, v.x * 0.4, 40);
+      this.particles.burst(x, y, 0.9);
+      this.chunks.throw({ colours: [PALETTE.paint, PALETTE.cream, PALETTE.teal], size: [0.4, 0.07, 0.3] }, x, y, v.x * 0.4, 3, Math.round(18 * n));
+      this.rig.land(13, sim);
+    }
+    if (e === 'scrape' || e === 'hard') {
+      this.rig.land(e === 'hard' ? 8 : 3, sim);
+      const ground = sim.route.heightAt(x);
+      for (const k of [plane.spec.rear, plane.spec.nose]) this.particles.sparks(x + k * 0.8, ground + 0.1, v.x * 0.6, 12);
+    }
+    if (e === 'door') this.chunks.throw({ colours: [PALETTE.paint, PALETTE.teal, '#b9b596'], size: [0.6, 0.06, 0.5] }, x + plane.spec.bed.from, y, v.x * 0.4, 1, Math.round(14 * n));
+    if (e === 'engine') this.particles.burst(x + plane.spec.nose, y + 0.6, 1);
+    if (e === 'wrecked') for (const k of [-0.6, 0, 0.6]) this.particles.burst(x + k * plane.spec.nose, sim.route.heightAt(x), 1);
+  }
+
+  /** Smoke from a sick engine, dust in the propeller wash and rubber on the runway. */
+  private stepPlane(sim: Simulation): void {
+    const { plane, skies } = sim;
+    if (!plane) return;
+    const { body } = plane.chassis;
+    const amount = this.quality.particles;
+    const v = body.getLinearVelocity();
+    const p = body.getPosition();
+    const sick = Math.min(Math.max((62 - plane.hull) / 50, 0), 1);
+    if (sick > 0 && Math.random() < (0.12 + sick * 0.55) * amount) {
+      const at = body.getWorldPoint({ x: this.truck.exhaust.x + 0.4, y: this.truck.exhaust.y + 0.9 });
+      this.particles.puff('smoke', at.x, at.y, v.x * 0.3, v.y * 0.3 + 0.6, 0.35 + sick * 0.6, 0.35 + sick * 0.45, 0.8);
+    }
+    if (plane.altitude < 2.5 && plane.throttle > 0.35 && Math.random() < plane.throttle * 0.28 * amount) {
+      const x = p.x + plane.spec.rear * (0.3 + Math.random() * 0.8);
+      this.particles.puff('dust', x, sim.route.heightAt(x) + 0.1, -5 * plane.throttle, 0.7 + Math.random(), 0.7, 0.22, -2 + Math.random() * 3.5);
+    }
+    // Vapour off the wing when pulling hard
+    if (skies && plane.altitude > 4 && Math.abs(plane.attack) > plane.stallAngle * 0.72 && Math.random() < 0.5 * amount) {
+      const at = body.getWorldPoint({ x: plane.wing.at[0] - plane.wing.chord * 0.5, y: plane.wing.at[1] + 0.2 });
+      this.particles.puff('mist', at.x, at.y, v.x * 0.5, v.y * 0.5, 0.55, 0.3, 1.5);
+    }
   }
 
   /** Wake, bow spray and water pouring over the sides. */
@@ -360,6 +422,7 @@ export class GameRenderer {
       this.particles.puff('smoke', p.x, p.y, v.x * 0.55 - Math.cos(a) * (0.8 + work * 1.6), v.y * 0.3 - Math.sin(a) + 0.2, 0.13 + work * 0.14, 0.16 + work * 0.26, z);
     }
     if (sim.boat) this.stepBoat(sim);
+    if (sim.plane && driving) this.stepPlane(sim);
     if (!driving) return;
     truck.axles.forEach((axle, i) => {
       const p = axle.tracked.body.getPosition();
@@ -399,7 +462,12 @@ export class GameRenderer {
     const { spec } = sim.truck;
     const heavy = spec.id !== 'pickup';
     const c = sim.truck.chassis.pose(alpha);
-    if (!sim.boat) add(c.x + (spec.rear + spec.nose) / 2, c.y - (heavy ? 1.3 : 0.95), 0, (spec.nose - spec.rear) * 1.29, heavy ? 3.6 : 3, 0.62);
+    if (sim.plane) {
+      // Its shadow on the ground is the best altimeter there is.
+      const y = sim.route.heightAt(c.x);
+      const k = Math.max(1 - (c.y - y) / 60, 0);
+      add(c.x + (spec.rear + spec.nose) / 2, y, 0, (spec.nose - spec.rear) * (1.1 + (1 - k) * 0.3), 4 + (1 - k) * 2, 0.6 * k);
+    } else if (!sim.boat) add(c.x + (spec.rear + spec.nose) / 2, c.y - (heavy ? 1.3 : 0.95), 0, (spec.nose - spec.rear) * 1.29, heavy ? 3.6 : 3, 0.62);
     const t = sim.truck.trailer?.pose(alpha);
     if (t) add(t.x + (spec.bed.from + spec.bed.to) / 2 - 0.6, t.y - 1.3, 0, (spec.bed.to - spec.bed.from) * 1.05, 3.6, 0.55);
     for (const axle of sim.truck.axles) {
@@ -419,6 +487,7 @@ export class GameRenderer {
   private light(sim: Simulation, dt: number): void {
     const target = this.hourOf(sim);
     this.mood.set(this.mood.hour + (target - this.mood.hour) * (1 - Math.exp(-1.6 * dt)));
+    this.mood.gloom = this.world instanceof WorldView ? (this.world.heavens?.gloom ?? 0) : 0;
     const m = this.mood;
     shared.time.value = this.time;
     shared.lamps.value = m.lamps;
@@ -481,6 +550,10 @@ export class GameRenderer {
     this.camera.lookAt(lookX, lookY, 0);
     this.world?.update(this.mood, this.time, this.camera.position, crane, alpha);
     if (this.world instanceof SeaWorld) this.world.live(sim, this.mood, this.time, alpha, dt, this.camera.position, new THREE.Vector3(lookX, lookY, 0));
+    if (this.world instanceof WorldView && this.world.heavens && sim.skies) {
+      this.world.heavens.update(sim.skies, this.mood, this.time, dt, this.camera.position, new THREE.Vector3(lookX, lookY, 0));
+      this.scene.environmentIntensity *= 1 + this.world.heavens.flash * 2;
+    }
     this.placeSun(view.x, view.y);
     for (const c of this.world?.chimneys ?? []) {
       if (Math.abs(c.x - view.x) < 60 && Math.random() < dt * 2.2 * this.quality.particles) this.particles.puff('haze', c.x, c.y, 0.5, 0.75, 0.6, 0.3, c.z);
@@ -505,7 +578,7 @@ export class GameRenderer {
   private placeSun(x: number, y: number): void {
     const offset = this.mood.sun.clone().multiplyScalar(75);
     const basis = new THREE.Matrix4().lookAt(offset, new THREE.Vector3(), new THREE.Vector3(0, 1, 0));
-    const texel = (SHADOW_SPAN * 2) / this.sun.shadow.mapSize.x;
+    const texel = (this.span * 2) / this.sun.shadow.mapSize.x;
     const p = new THREE.Vector3(x, y, -7).applyMatrix4(basis.clone().transpose());
     p.x = Math.round(p.x / texel) * texel;
     p.y = Math.round(p.y / texel) * texel;

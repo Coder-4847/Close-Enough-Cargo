@@ -52,6 +52,7 @@ export class Sky {
     this.group.add(this.dome);
     this.buildHills(base);
     this.buildClouds(base);
+    if (biome === 'cloud' || biome === 'peaks') this.buildCloudSea(base);
     this.birds = this.buildBirds(base);
     this.group.add(this.birds);
   }
@@ -76,7 +77,7 @@ export class Sky {
         const mesa = (Math.min(Math.max((wave - 0.15) * 3.4, 0), 1) * 0.95 + Math.min(Math.max((wave - 0.95) * 5, 0), 1) * 0.35) * (0.85 + 0.12 * Math.sin(u * 0.009 + k)) + Math.sin(u * 0.19) * 0.012;
         const tooth = (v: number): number => 1 - Math.abs(((((v % 2) + 2) % 2) - 1) * 1);
         const peak = tooth(u * 0.0135 + k * 0.6) * 0.95 + tooth(u * 0.037 + k) * 0.34 + tooth(u * 0.093) * 0.12;
-        const y = base + l.y + (this.biome === 'desert' ? mesa * 0.95 : this.biome === 'frost' ? peak * 1.25 : this.biome === 'coral' ? Math.max(ridge - 0.42, -0.3) * 1.25 : this.biome === 'storm' ? Math.max(peak * 1.1 - 0.3, -0.2) : ridge) * l.amp;
+        const y = base + l.y + (this.biome === 'desert' ? mesa * 0.95 : this.biome === 'frost' ? peak * 1.25 : this.biome === 'peaks' ? peak * 1.75 + 0.1 : this.biome === 'coral' ? Math.max(ridge - 0.42, -0.3) * 1.25 : this.biome === 'storm' ? Math.max(peak * 1.1 - 0.3, -0.2) : ridge) * l.amp;
         position.push(x, y, 0, x, base - 70, 0);
         top.push(0, y - base + 70);
         if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1);
@@ -89,7 +90,7 @@ export class Sky {
         g,
         new THREE.ShaderMaterial({
           side: THREE.DoubleSide,
-          uniforms: { snow: { value: this.biome === 'frost' ? 1 : 0 }, strata: { value: this.biome === 'desert' ? 1 : 0 }, tint: { value: new THREE.Color() }, haze: { value: new THREE.Color() }, rim: { value: new THREE.Color() } },
+          uniforms: { snow: { value: this.biome === 'frost' || this.biome === 'peaks' ? 1 : 0 }, strata: { value: this.biome === 'desert' ? 1 : 0 }, tint: { value: new THREE.Color() }, haze: { value: new THREE.Color() }, rim: { value: new THREE.Color() } },
           vertexShader: 'attribute float below; varying float vBelow; varying float vX; void main() { vBelow = below; vX = position.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
           fragmentShader: /* glsl */ `
             uniform vec3 tint, haze, rim; uniform float snow, strata; varying float vBelow, vX;
@@ -181,6 +182,21 @@ export class Sky {
     }
   }
 
+  /** A sea of cloud where the land falls away, and bigger ones drifting by closer to. */
+  private buildCloudSea(base: number): void {
+    const add = (x: number, y: number, z: number, s: number, k: number, squash = 0.44): void => {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(s, s * squash), this.cloudMaterial[k % 4]);
+      mesh.position.set(x, y, z);
+      mesh.renderOrder = -4 + (z + 400) / 400;
+      this.group.add(mesh);
+    };
+    for (const [row, z] of [-330, -240, -170, -120, -84].entries()) {
+      const s = 150 - row * 16;
+      for (let x = this.from - 260 + row * 23, i = 0; x < this.to + 320; x += s * 0.46, i++) add(x + hash(i + row * 9) * 14, base - 17 - row * 2.2 + hash(i * 3 + row) * 7, z, s * (0.85 + hash(i + row) * 0.4), i + row, 0.36);
+    }
+    for (let x = this.from - 40, i = 0; x < this.to + 120; x += 110 + hash(i) * 90, i++) add(x, base + 34 + hash(i + 0.6) * 34, -60 - hash(i + 0.3) * 50, 34 + hash(i + 0.1) * 26, i);
+  }
+
   private buildBirds(base: number): THREE.InstancedMesh {
     const g = new THREE.BufferGeometry();
     // Two bent wings. The y of the tips is moved in the shader.
@@ -199,6 +215,11 @@ export class Sky {
     mesh.frustumCulled = false;
     for (let f = 0; f < 3; f++) this.flocks.push({ x: this.from + 60 + f * 190, y: base + 12 + f * 3.5, z: -46 - f * 17, speed: 3.4 + f * 0.7 });
     return mesh;
+  }
+
+  /** 0 to 1: heavy weather. */
+  set veil(v: number) {
+    this.dome.material.uniforms.veil!.value = Math.max(v, this.biome === 'storm' ? 1 : 0);
   }
 
   update(mood: Mood, time: number, eye: THREE.Vector3): void {

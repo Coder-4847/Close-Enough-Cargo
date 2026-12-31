@@ -102,6 +102,35 @@ export const TUNING_DEFS = {
     /** Metres out of the water at which the propeller still bites. */
     grab: d(0.15, 0, 1, 0.05),
   },
+  plane: {
+    /** Lift in newtons per (m/s)² with the wing at a lift coefficient of 1. Sets the stall speed. */
+    lift: d(145, 40, 900, 5),
+    /** Drag of the empty shape, as a share of that. */
+    drag: d(0.055, 0.02, 0.2, 0.005),
+    /** Most pull from the propellers, in newtons, and the power that limits it at speed. */
+    thrust: d(19500, 2000, 120000, 500),
+    /** Angle to the airflow at which the wing lets go, in radians. */
+    stallAt: d(0.29, 0.15, 0.5, 0.01),
+    /** Speed at which the tail has its full say, m/s. */
+    tailSpeed: d(25, 10, 40, 0.5),
+    /** How firmly the tail holds the nose where it's asked to be. Heavy ends fight this. */
+    steady: d(6.5, 1, 20, 0.5),
+    damping: d(4.6, 0, 12, 0.1),
+    /** Exaggerates a lopsided load: how far the nose wanders at the end of the balance guide, in radians. */
+    lopsided: d(0.24, 0, 1, 0.01),
+    /** Metres the weight can sit from the wing before the balance guide runs out. */
+    balance: d(0.6, 0.2, 3, 0.05),
+    /** Nose up and nose down at full stick, in radians. */
+    climb: d(0.36, 0.1, 0.7, 0.01),
+    dive: d(0.3, 0.1, 0.7, 0.01),
+    /** Extra drag from the air brakes. */
+    airbrake: d(0.13, 0, 0.5, 0.01),
+    /** Divides damage to the airframe. */
+    tough: d(1, 0.3, 4, 0.1),
+    /** Metres above the ground where air caught under the wing starts to help. */
+    gear: d(3.4, 1, 8, 0.1),
+    cushion: d(5, 0, 12, 0.5),
+  },
   crane: {
     trolleySpeed: d(7.5, 1, 15, 0.25),
     trolleyAccel: d(14, 2, 60, 1),

@@ -358,7 +358,7 @@ export class Plants {
     blob.computeVertexNormals();
     const { biome } = this.land;
     const far = { valley: '#56783a', desert: '#7d7a45', frost: '#3f6a62' }[biome];
-    const n = biome === 'desert' ? 260 : 560;
+    const n = Math.round((biome === 'desert' ? 260 : 560) * Math.max((route.endX - route.startX) / 900, 1));
     const from = route.startX - 150;
     const span = route.endX - route.startX + 300;
     const places = Array.from({ length: n }, (_, i) => {
@@ -444,8 +444,10 @@ export class Plants {
       const y = this.land.at(x, z) - (z < -6.2 && z > -7 ? 0.05 : 0.01);
       mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, y, z), q.setFromEuler(euler), new THREE.Vector3(s, s, s)));
     };
-    const paved = (x: number): boolean => !this.land.clear(x, -3, 0.2);
+    const paved = (x: number): boolean => !route.air && !this.land.clear(x, -3, 0.2);
     for (let x0 = route.startX + 2, k = 0; x0 < route.endX; x0 += chunk, k++) {
+      // Nobody can see grass from up there.
+      if (route.air && !this.land.airfield(x0, 60)) continue;
       const n = biome === 'valley' ? 1150 : 700;
       const mesh = new THREE.InstancedMesh(blades, material, n);
       const nf = biome === 'valley' ? 70 : biome === 'desert' ? 14 : 1;

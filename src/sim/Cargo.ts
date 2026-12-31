@@ -108,6 +108,15 @@ export class CargoItem {
     return truck.deck.body.getLocalPoint(this.body.getWorldCenter());
   }
 
+  /** Height of its highest corner above the bed floor. */
+  topOn(truck: Craft): number {
+    const { y } = truck.deck.body.getLocalPoint(this.body.getPosition());
+    const a = this.body.getAngle() - truck.deck.body.getAngle();
+    const { shape } = this.def;
+    if (shape.type === 'circle') return y + shape.radius;
+    return y + Math.max(...shape.parts.flatMap((part) => part.map(([px, py]) => px * Math.sin(a) + py * Math.cos(a))));
+  }
+
   /** True when the item is somewhere on top of the truck, bonnet and roof included. */
   isOn(truck: Craft): boolean {
     const p = this.localTo(truck);

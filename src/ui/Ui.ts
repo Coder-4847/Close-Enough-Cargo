@@ -7,7 +7,7 @@ import type { VehicleId } from '../config/vehicles';
 import { LOAD_LIMITS } from '../config/cargo';
 import type { DeliveryRecord } from '../save/save';
 import type { Route } from '../sim/Route';
-import { clauseText, loadZone, overloadMultiplier, seriousFor, type Clause, type LoadZone, type Payslip } from '../sim/scoring';
+import { clauseText, EMERGENCY_SHARE, loadZone, overloadMultiplier, seriousFor, type Clause, type LoadZone, type Payslip } from '../sim/scoring';
 import type { TripStats } from '../sim/Simulation';
 import { baseNotes, chart, COMPANY_TEMPLATE, fleetTabs, jobCards, money, partCard, regionOf, regionTabs, roadCard, saleCard, upgradeLines } from './companyScreens';
 import { line as CHEVRON, STAR } from './icons';
@@ -67,6 +67,36 @@ const PROMPTS: Record<Device, readonly (readonly [string, string])[]> = {
   ],
 };
 
+const FLY_PROMPTS: Record<Device, readonly (readonly [string, string])[]> = {
+  keyboard: [
+    ['D', 'More throttle'],
+    ['A', 'Less, then brake'],
+    ['W S', 'Nose up, down'],
+    ['Hold R', 'Restart'],
+    ['Esc', 'Pause'],
+  ],
+  gamepad: [
+    ['RT', 'More throttle'],
+    ['LT', 'Less, then brake'],
+    ['Left stick', 'Nose up, down'],
+    ['Hold View', 'Restart'],
+    ['Menu', 'Pause'],
+  ],
+  touch: [
+    ['Right lever', 'Throttle, brake'],
+    ['Left stick', 'Nose up, down'],
+    ['Pause', 'Restart or quit'],
+  ],
+};
+
+/** What kind of thing is being driven, for the words and dials that go with it. */
+export type Craft = 'truck' | 'boat' | 'plane';
+const CRAFT: Record<Craft, { readonly again: string; readonly depart: string; readonly ends: readonly [string, string]; readonly empty: string }> = {
+  truck: { again: 'Drive again', depart: 'Drive off', ends: ['Tail', 'Nose'], empty: 'Empty the truck' },
+  boat: { again: 'Sail again', depart: 'Cast off', ends: ['Stern', 'Bow'], empty: 'Empty the boat' },
+  plane: { again: 'Fly again', depart: 'Shut the hatch', ends: ['Tail', 'Nose'], empty: 'Empty the plane' },
+};
+
 export function formatTime(seconds: number): string {
   // Round first, so 59.96 becomes 1:00.0 and never 0:60.0.
   const tenths = Math.round(seconds * 10);
@@ -108,15 +138,19 @@ const TEMPLATE = `
       <span><span class="label">Condition</span> <span class="value" data-id="condition"></span></span>
       <span><span class="label">Items</span> <span class="value" data-id="items"></span></span>
       <span><span class="label">Pay</span> <span class="value" data-id="pay"></span></span>
+      <span class="water" data-id="hullBox" hidden><span class="label">Plane</span> <span class="value" data-id="hull"></span></span>
+      <span class="water high" data-id="iceBox" hidden><span class="label">Ice</span> <span class="value" data-id="ice"></span></span>
       <span class="water" data-id="waterBox" hidden><span class="label">Water</span> <span class="value" data-id="water"></span></span>
     </div>
     <div class="gap"></div>
+    <div class="ticket speed height" data-in="drive" data-id="heightBox"><span class="value" data-id="height">0</span><span class="label">m up</span></div>
     <div class="ticket speed" data-in="drive finished delivered"><span class="value" data-id="speed">0</span><span class="label">km/h</span></div>
     <button class="depart" data-in="load" data-do="depart"><span data-id="departLabel">Drive off</span><kbd data-id="departKey"></kbd></button>
     <button class="icon pause" data-in="load drive" data-do="pause" aria-label="Pause">${CHEVRON('M8 5v14M16 5v14')}</button>
   </div>
   <div class="notes"><p class="hint" role="status"></p><div class="toasts" aria-live="polite"></div></div>
   <div class="tag" data-in="load"></div>
+  <div class="warning" data-in="drive" role="alert"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="birds" d="M2 10c3-3 6-2 10 3 4-5 7-6 10-3-4 0-7 3-10 8-3-5-6-8-10-8z"/><path class="plane" d="M2 12.500l6-1.500 5-7h2.200l-2 7H20l2-2.500h1.500L22.200 13l1.300 4.500H22L20 15h-6.800l2 7H13l-5-7-6-1z"/></svg><b></b></div>
   <div class="scale" data-in="load">
     <div class="row"><span class="value" data-id="kg"></span><span class="zone" data-id="zone"></span><span class="value right" data-id="worth"></span></div>
     <div class="meter"><i></i><i class="over"></i><i class="serious"></i><b></b></div>
@@ -124,7 +158,12 @@ const TEMPLATE = `
   </div>
   <dl class="keys" data-in="load"></dl>
 </div>
-<div class="touch" data-for="drive">
+<div class="gauge" data-for="drive"><span class="label">Throttle</span><i></i><b></b></div>
+<div class="touch flight" data-for="drive">
+  <div class="cluster left"><div class="slide stick" data-slide="pitch" role="slider" aria-label="Nose up or down" aria-valuemin="-1" aria-valuemax="1" aria-valuenow="0">${CHEVRON('M5 15l7-7 7 7')}<b></b>${CHEVRON('M5 9l7 7 7-7')}</div></div>
+  <div class="cluster right"><div class="slide lever" data-slide="throttle" role="slider" aria-label="Throttle" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><span>Throttle</span><i></i><b></b><em>Brake</em></div></div>
+</div>
+<div class="touch ground" data-for="drive">
   <div class="cluster left">
     <div class="pad small" data-action="noseUp" role="button" aria-label="Lift the nose">${CHEVRON('M5 15l7-7 7 7')}</div>
     <div class="pad small" data-action="noseDown" role="button" aria-label="Drop the nose">${CHEVRON('M5 9l7 7 7-7')}</div>
@@ -215,7 +254,7 @@ export class Ui {
   private readonly root: HTMLElement;
   private screen: Screen = 'menu';
   private hintText = '';
-  private afloat = false;
+  private craft: Craft = 'truck';
   private current: Device = 'keyboard';
 
   private get toastBox(): HTMLElement {
@@ -344,26 +383,30 @@ export class Ui {
     this.loading = loading;
     const html = (list: readonly (readonly [string, string])[]): string =>
       list.map(([key, what]) => `<div><dt>${key}</dt><dd>${what}</dd></div>`).join('');
-    const list = html((loading ? LOAD_PROMPTS : PROMPTS)[this.current].map(([key, what]) => [key, this.afloat && what === 'Tilt in the air' ? 'Lift, dip the bow' : what] as const));
+    const list = html((loading ? LOAD_PROMPTS : this.craft === 'plane' ? FLY_PROMPTS : PROMPTS)[this.current].map(([key, what]) => [key, this.craft === 'boat' && what === 'Tilt in the air' ? 'Lift, dip the bow' : what] as const));
     this.root.querySelectorAll('.prompts').forEach((el) => (el.innerHTML = list));
     const keys = this.root.querySelector('.keys');
     if (keys) keys.innerHTML = html(LOAD_PROMPTS[this.current]);
   }
 
   /** Sets up the parts of the HUD that differ between a delivery and a test drive. */
-  trip(delivery: boolean, loading: boolean, afloat = false): void {
-    this.afloat = afloat;
-    this.text('againLabel', afloat ? 'Sail again' : 'Drive again');
-    this.text('departLabel', afloat ? 'Cast off' : 'Drive off');
-    this.text('tailLabel', afloat ? 'Stern' : 'Tail');
-    this.text('noseLabel', afloat ? 'Bow' : 'Nose');
-    (this.root.querySelector('.scale') as HTMLElement).classList.toggle('afloat', afloat);
-    (this.root.querySelector('[data-id="waterBox"]') as HTMLElement).hidden = !afloat;
+  trip(delivery: boolean, loading: boolean, craft: Craft = 'truck'): void {
+    this.craft = craft;
+    const words = CRAFT[craft];
+    this.text('againLabel', words.again);
+    this.text('departLabel', words.depart);
+    this.text('tailLabel', words.ends[0]);
+    this.text('noseLabel', words.ends[1]);
+    (this.root.querySelector('.scale') as HTMLElement).classList.toggle('level', craft !== 'truck');
+    (this.root.querySelector('[data-id="waterBox"]') as HTMLElement).hidden = craft !== 'boat';
+    (this.root.querySelector('[data-id="hullBox"]') as HTMLElement).hidden = craft !== 'plane';
+    (this.root.querySelector('[data-id="iceBox"]') as HTMLElement).hidden = true;
+    document.body.dataset.craft = craft;
     document.body.dataset.trip = delivery ? 'delivery' : 'test';
     const button = (id: string): HTMLElement => this.root.querySelector(`[data-id="${id}"]`) as HTMLElement;
     button('reloadLabel').hidden = !delivery || loading;
     button('quitLabel').textContent = delivery ? 'Back to base' : 'Back';
-    button('restartLabel').textContent = !delivery ? 'Restart' : loading ? `Empty the ${afloat ? 'boat' : 'truck'}` : 'Restart with this load';
+    button('restartLabel').textContent = !delivery ? 'Restart' : loading ? words.empty : 'Restart with this load';
     this.prompts(loading);
   }
 
@@ -390,13 +433,16 @@ export class Ui {
     const box = this.root.querySelector('.scale') as HTMLElement;
     box.dataset.zone = zoneNow;
     box.style.setProperty('--kg', String(Math.min(kg / full, 1)));
-    if (this.afloat) {
-      // 0.5 is level. The ends are where the deck goes under.
+    if (this.craft !== 'truck') {
+      // 0.5 is level. The ends are where the deck goes under, or the plane stops listening.
       const off = Math.abs(frontShare - 0.5);
-      const end = frontShare < 0.5 ? 'Stern' : 'Bow';
+      const back = frontShare < 0.5;
+      const end = CRAFT[this.craft].ends[back ? 0 : 1];
+      const worst = this.craft === 'boat' ? `${end} going under` : back ? 'Will rear up' : 'Will dive';
+      const [some, lots] = this.craft === 'boat' ? [0.17, 0.34] : [0.2, 0.38];
       box.style.setProperty('--front', String(Math.min(Math.max(frontShare, 0.02), 0.98)));
-      this.text('balance', off < 0.17 ? 'Level' : off < 0.34 ? `${end} heavy` : `${end} going under`);
-      box.classList.toggle('tail', off >= 0.17);
+      this.text('balance', off < some ? (this.craft === 'boat' ? 'Level' : 'Balanced') : off < lots ? `${end} heavy` : worst);
+      box.classList.toggle('tail', off >= some);
       this.root.querySelector('.depart')?.classList.toggle('ready', ready);
       return;
     }
@@ -430,6 +476,29 @@ export class Ui {
     this.root.querySelector('.water')?.classList.toggle('high', share > 0.3);
   }
 
+  /** The dials only a plane has. `slow` is how close the wing is to letting go, 0 to 1. */
+  flight(height: number, lever: number, hull: number, ice: number, slow: number): void {
+    this.text('height', String(Math.round(height)));
+    this.text('hull', `${Math.ceil(hull)}%`);
+    this.root.querySelector('[data-id="hullBox"]')?.classList.toggle('high', hull < 60);
+    (this.root.querySelector('[data-id="iceBox"]') as HTMLElement).hidden = ice < 0.05;
+    this.text('ice', `${Math.round(ice * 100)}%`);
+    document.body.style.setProperty('--lever', lever.toFixed(3));
+    this.root.querySelector('[data-id="speed"]')?.parentElement?.classList.toggle('stall', slow > 0.5);
+  }
+
+  /** Points at something coming the other way. `y` is where on the screen it is, and `x` too once it's in view. */
+  warn(kind: 'birds' | 'plane' | null, x = 0, y = 0, seconds = 0): void {
+    const el = this.root.querySelector('.warning') as HTMLElement;
+    el.classList.toggle('on', kind !== null);
+    if (!kind) return;
+    el.dataset.kind = kind;
+    const text = seconds.toFixed(1);
+    const b = el.querySelector('b') as HTMLElement;
+    if (b.textContent !== text) b.textContent = text;
+    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-100%, -50%)`;
+  }
+
   toast(text: string, bad = false): void {
     const el = document.createElement('p');
     el.textContent = text;
@@ -441,10 +510,12 @@ export class Ui {
   }
 
   payslip(p: Payslip, arrived: number, sent: number, condition: number, record: boolean, clause: Clause | null): void {
-    this.text('slipTitle', p.cargo === 0 ? 'Well, you arrived' : 'Delivered');
+    this.text('slipTitle', p.emergency ? 'Emergency landing' : p.cargo === 0 ? 'Well, you arrived' : 'Delivered');
     const lost = sent - arrived;
     const note =
-      p.cargo === 0
+      p.emergency
+        ? 'Wrong place, right way up. Part of the pay.'
+        : p.cargo === 0
         ? 'The customer had hoped for cargo.'
         : lost === 0
           ? condition > 97
@@ -455,11 +526,11 @@ export class Ui {
     const stars = this.root.querySelector('.stars') as HTMLElement;
     stars.setAttribute('aria-label', `${p.stars} of 3 stars`);
     stars.querySelectorAll('.star').forEach((el, i) => el.classList.toggle('won', i < p.stars));
-    const rows: [string, string, string?][] = [[`Cargo at ${Math.round(condition)}%`, money(p.cargo)]];
+    const rows: [string, string, string?][] = [p.emergency ? [`Cargo at ${Math.round(condition)}%`, money(p.cargo), `${Math.round(EMERGENCY_SHARE * 100)}% paid, as it's in a field`] : [`Cargo at ${Math.round(condition)}%`, money(p.cargo)]];
     if (p.overload > 0) rows.push([`Heavy load ×${p.multiplier.toFixed(2)}`, `+${money(p.overload)}`]);
     if (p.time > 0) rows.push(['Early arrival', `+${money(p.time)}`]);
     if (p.style > 0) rows.push(['Style', `+${money(p.style)}`, p.styles.join(', ')]);
-    if (clause) rows.push(p.clause > 0 ? ['Extra earned', `+${money(p.clause)}`, clauseText(clause)] : ['Extra missed', '-', clauseText(clause)]);
+    if (clause && !p.emergency) rows.push(p.clause > 0 ? ['Extra earned', `+${money(p.clause)}`, clauseText(clause)] : ['Extra missed', '-', clauseText(clause)]);
     if (p.reputation > 0) rows.push(['Good name', `+${money(p.reputation)}`]);
     rows.push(['Total', money(p.total)]);
     const body = this.root.querySelector('[data-id="slip"]') as HTMLElement;

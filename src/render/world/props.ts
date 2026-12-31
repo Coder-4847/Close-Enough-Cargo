@@ -34,10 +34,10 @@ export class Props {
   constructor(readonly land: Land) {
     const { route } = land;
     this.signs();
-    this.poles();
-    if (land.biome !== 'desert') this.fences();
-    this.verge();
-    if (!route.delivery) this.finish();
+    if (!route.air) this.poles();
+    if (land.biome !== 'desert' && !route.air) this.fences();
+    if (!route.air) this.verge();
+    if (!route.delivery && !route.air) this.finish();
     this.barriers();
     // Landmarks spaced along the route so there is always something to pass.
     const span = route.endX - route.startX;
@@ -48,12 +48,14 @@ export class Props {
       this.farm(at(0.24), -33, 1);
       this.windmill(at(0.41), -43);
       this.farm(at(0.68), -39, 2);
-      this.church(at(0.86), -92);
-      this.tower(at(0.12), -84);
-      this.bales();
+      if (!route.air) {
+        this.church(at(0.86), -92);
+        this.tower(at(0.12), -84);
+        this.bales();
+      }
     }
     this.group.add(this.baker.build());
-    this.buildTraffic();
+    if (!route.air) this.buildTraffic();
   }
 
   y(x: number, z: number): number {
@@ -79,7 +81,7 @@ export class Props {
   private signs(): void {
     const { route } = this.land;
     const z = ROAD_FAR - 1.15;
-    for (let m = 50; m < route.finishX - 14; m += 50) {
+    for (let m = 50; m < route.finishX - 14 && !route.air; m += 50) {
       if (!this.land.clear(m, z, 0.6)) continue;
       const y = this.y(m, z);
       // Round-topped milestones.
@@ -95,7 +97,7 @@ export class Props {
     if (route.delivery) {
       const { bay } = route.delivery;
       this.board('DELIVERIES 100 m', bay.from - 100, z - 0.3, 3.6, 0.8, 1.6, PALETTE.teal, PALETTE.cream, 0.012);
-      this.board({ valley: 'GREEN VALLEY', desert: 'RED DESERT', frost: 'FROST PASS' }[this.land.biome], route.delivery.pad + 13.8, z - 0.6, 3.6, 0.95, 1.1, PALETTE.teal, PALETTE.cream, -0.01);
+      this.board(route.air ? (this.land.biome === 'frost' ? 'HIGH PEAKS' : 'CLOUD LINE') : { valley: 'GREEN VALLEY', desert: 'RED DESERT', frost: 'FROST PASS' }[this.land.biome], route.delivery.pad + 13.8, z - 0.6, 3.6, 0.95, 1.1, PALETTE.teal, PALETTE.cream, -0.01);
     }
   }
 

@@ -66,6 +66,16 @@ const REGIONS: Record<BiomeId, Three> = {
     { sun: [-0.6, 0.55, 0.58], sunColour: '#e8d3ae', sunPower: 2.7, skyTop: '#34474f', skyMid: '#6b7d80', skyLow: '#d5b985', haze: '#93a0a0', hillTint: '#43545c', bounce: '#6c7068', envPower: 0.44, cloud: '#9aa3a2', cloudShade: '#3a4850', lamps: 0.5, exposure: 1 },
     { sunColour: '#d09a86', sunPower: 1.6, skyTop: '#1a2836', skyMid: '#465262', skyLow: '#a8746a', haze: '#5f6874', hillTint: '#2c3846', envPower: 0.3, cloud: '#6c7078', cloudShade: '#28323e', lamps: 1, exposure: 1.08 },
   ],
+  cloud: [
+    { sunColour: '#fff0d0', sunPower: 5.4, skyTop: '#2a7fc0', skyMid: '#8fd0e8', skyLow: '#fdf0dc', haze: '#dcecf0', hillTint: '#5f9ab4', bounce: '#b8c0b0', envPower: 0.66, cloud: '#ffffff', cloudShade: '#b4cfe0' },
+    { sunColour: '#ffc684', sunPower: 6.2, skyTop: '#3a8cba', skyMid: '#ffd8a8', skyLow: '#ffb884', haze: '#f8dcc0', hillTint: '#8088b4', bounce: '#c8a084', envPower: 0.6, cloud: '#fff2e0', cloudShade: '#d8a8a0' },
+    { sunColour: '#ff9470', skyTop: '#22407c', skyMid: '#b8649a', skyLow: '#ff9464', haze: '#cc92a8', hillTint: '#605c94', cloud: '#ffbca8', cloudShade: '#7a5c98' },
+  ],
+  peaks: [
+    { sunColour: '#fff2e0', sunPower: 4, skyTop: '#2f6fae', skyMid: '#8fc4e2', skyLow: '#eef0e8', haze: '#cfe0ee', hillTint: '#4a6f98', bounce: '#b0c0d6', envPower: 0.54, cloudShade: '#a4b8cc', exposure: 0.88 },
+    { sunColour: '#ffc08c', sunPower: 4.6, skyTop: '#3f74a8', skyMid: '#e8c0b0', skyLow: '#ffb090', haze: '#dfc4c4', hillTint: '#5c6a9c', bounce: '#b8a0a8', envPower: 0.48, exposure: 0.9 },
+    { sunColour: '#ff8c78', sunPower: 1.6, skyTop: '#101f4c', skyMid: '#6a4f8c', skyLow: '#e87c78', haze: '#7f789f', hillTint: '#39416e', envPower: 0.28, exposure: 1 },
+  ],
 };
 
 const COLOURS = ['sunColour', 'skyTop', 'skyMid', 'skyLow', 'haze', 'hillTint', 'bounce', 'cloud', 'cloudShade'] as const;
@@ -89,6 +99,16 @@ export class Mood {
   exposure = 1;
   hour = -1;
   private place: BiomeId = 'valley';
+  private storm = 0;
+
+  /** 0 to 1: a storm overhead, whatever the region. */
+  set gloom(k: number) {
+    if (Math.abs(k - this.storm) < 0.004 && (k > 0 || this.storm === 0)) return;
+    this.storm = k;
+    const { hour } = this;
+    this.hour = -1;
+    this.set(hour);
+  }
 
   set biome(b: BiomeId) {
     if (b === this.place) return;
@@ -112,6 +132,13 @@ export class Mood {
     const mix = new THREE.Color();
     for (const k of COLOURS) this[k].set(a[k]).lerp(mix.set(b[k]), t);
     for (const k of NUMBERS) this[k] = a[k] + (b[k] - a[k]) * t;
+    if (this.storm > 0) {
+      const c = { ...MOODS[i], ...REGIONS.storm[i] };
+      const d = { ...MOODS[next], ...REGIONS.storm[next] };
+      const dark = new THREE.Color();
+      for (const k of COLOURS) this[k].lerp(dark.set(c[k]).lerp(mix.set(d[k]), t), this.storm);
+      for (const k of NUMBERS) this[k] += (c[k] + (d[k] - c[k]) * t - this[k]) * this.storm;
+    }
     this.sun.fromArray(a.sun).lerp(new THREE.Vector3().fromArray(b.sun), t).normalize();
   }
 }

@@ -3,7 +3,7 @@ import { MAX_LEVEL, NO_UPGRADES, UPGRADE_IDS } from '../company/upgrades';
 import { VEHICLE_IDS } from '../config/vehicles';
 import { QUALITY_SETTINGS, type QualitySetting } from '../render/quality';
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 const KEY = 'close-enough-cargo';
 const BACKUP_KEY = `${KEY}.corrupt`;
 
@@ -49,6 +49,8 @@ const migrations: Record<number, (old: Record<string, unknown>) => Record<string
   },
   // Phase 6 added boats, which join the fleet like any other vehicle.
   5: (old) => old,
+  // Phase 7 added planes, the same way.
+  6: (old) => old,
 };
 
 /** Reads any JSON into a valid save. Returns null if it can't be trusted. */

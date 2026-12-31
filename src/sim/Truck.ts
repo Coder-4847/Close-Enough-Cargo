@@ -10,6 +10,8 @@ export interface DriveInput {
   brake: number;
   /** -1 to 1. Positive lifts the nose. */
   tilt: number;
+  /** Where a finger holds the throttle lever, 0 to 1. Below zero is the brake at the bottom. Planes only. */
+  lever?: number | null;
 }
 
 export const NO_INPUT: Readonly<DriveInput> = { gas: 0, brake: 0, tilt: 0 };
@@ -84,8 +86,8 @@ export class Truck implements Craft {
   private strain = 0;
 
   constructor(
-    private readonly physics: PhysicsWorld,
-    private readonly tuning: Tuning,
+    protected readonly physics: PhysicsWorld,
+    protected readonly tuning: Tuning,
     readonly spec: VehicleSpec,
     x: number,
     groundY: number,
@@ -133,7 +135,7 @@ export class Truck implements Craft {
     return Math.min((this.massOf(a) * world.gravity * a.carries) / suspension.stiffness, suspension.travel);
   }
 
-  private solid(on: TrackedBody, shape: Polygon | Box): void {
+  protected solid(on: TrackedBody, shape: Polygon | Box): void {
     on.body.createFixture({ shape, friction: 0.45, restitution: 0.08, density: 1, ...vehicleFilter });
   }
 
@@ -258,7 +260,7 @@ export class Truck implements Craft {
    * `frontShare` is the share of weight on the front wheels, `slope` the ground angle.
    */
   drive(input: DriveInput, frontShare = 1, slope = 0): void {
-    const { engine, brakes, suspension, chassis } = this.tuning;
+    const { engine, brakes, chassis } = this.tuning;
     const body = this.chassis.body;
     const speed = this.forwardSpeed;
     const gas = clamp01(input.gas);
@@ -300,7 +302,29 @@ export class Truck implements Craft {
         joint.setMotorSpeed(0);
         joint.setMaxMotorTorque(engine.coastTorque / this.axles.length);
       }
+    }
+    this.springs();
 
+    if (push > 0 && !this.reversing && this.rear.grounded) {
+      const light = Math.max(chassis.wheelieBelow - frontShare, 0);
+      // Fades out by about 20 degrees, so it lifts the nose but never flips the truck by itself.
+      const room = Math.min(Math.max(1 - (body.getAngle() - slope) / 0.36, 0), 1);
+      if (light > 0) body.applyTorque(light * chassis.wheelie * this.throttle * room, false);
+    }
+
+    this.applyAirControl(input.tilt, gas - brake);
+    this.applyShove();
+
+    const v = body.getLinearVelocity();
+    const drag = chassis.drag * v.length();
+    if (drag > 0.01) body.applyForce(new Vec2(-v.x * drag, -v.y * drag), body.getWorldCenter(), false);
+  }
+
+  /** Overload leaves and bump stops, on top of Planck's own springs. */
+  protected springs(): void {
+    const { suspension } = this.tuning;
+    for (const axle of this.axles) {
+      const { joint, spec } = axle;
       // Overload leaves: they only touch once the truck sags below its empty height.
       const frame = axle.parent.body;
       const loaded = joint.getJointTranslation() - this.staticSag(spec);
@@ -327,20 +351,6 @@ export class Truck implements Craft {
         wheel.applyForce(Vec2.mul(axis, -force), at, false);
       }
     }
-
-    if (push > 0 && !this.reversing && this.rear.grounded) {
-      const light = Math.max(chassis.wheelieBelow - frontShare, 0);
-      // Fades out by about 20 degrees, so it lifts the nose but never flips the truck by itself.
-      const room = Math.min(Math.max(1 - (body.getAngle() - slope) / 0.36, 0), 1);
-      if (light > 0) body.applyTorque(light * chassis.wheelie * this.throttle * room, false);
-    }
-
-    this.applyAirControl(input.tilt, gas - brake);
-    this.applyShove();
-
-    const v = body.getLinearVelocity();
-    const drag = chassis.drag * v.length();
-    if (drag > 0.01) body.applyForce(new Vec2(-v.x * drag, -v.y * drag), body.getWorldCenter(), false);
   }
 
   /**

@@ -3,6 +3,7 @@ import type { Route } from '../sim/Route';
 import type { Crane } from '../sim/Crane';
 import type { Mood } from './mood';
 import type { Quality } from './quality';
+import { Heavens } from './air/Heavens';
 import { HazardView } from './HazardView';
 import { buildGround } from './world/ground';
 import { Land } from './world/Land';
@@ -27,17 +28,21 @@ export class WorldView implements Scenery {
   yard: YardView | null = null;
   readonly props: Props;
   readonly hazards: HazardView;
+  /** The sky, on flights. */
+  readonly heavens: Heavens | null;
   private readonly plants: Plants;
   private readonly sky: Sky;
 
   constructor(private readonly route: Route, look: BaseLook) {
     const land = new Land(route);
     const base = route.heights.reduce((a, b) => a + b, 0) / route.heights.length;
-    this.sky = new Sky(route.startX, route.endX, base, land.biome);
+    this.sky = new Sky(route.startX, route.endX, route.air ? base - 6 : base, route.delivery?.biome ?? 'valley');
     this.plants = new Plants(land);
     this.props = new Props(land);
     this.hazards = new HazardView(land);
     this.group.add(this.sky.group, buildGround(land), this.plants.group, this.props.group, this.hazards.group);
+    this.heavens = route.air ? new Heavens(land, route, route.air) : null;
+    if (this.heavens) this.group.add(this.heavens.group);
     this.rebuildYard(look);
   }
 
@@ -57,9 +62,11 @@ export class WorldView implements Scenery {
 
   setQuality(q: Quality): void {
     this.plants.setQuality(q);
+    this.heavens?.setAmount(q.particles);
   }
 
   update(mood: Mood, time: number, eye: THREE.Vector3, crane: Crane | null, alpha: number): void {
+    this.sky.veil = this.heavens?.gloom ?? 0;
     this.sky.update(mood, time, eye);
     this.props.update(time);
     this.yard?.update(crane, alpha);

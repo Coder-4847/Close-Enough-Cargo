@@ -98,7 +98,8 @@ export class CameraRig {
     const clearance = Math.max(p.y - sim.surfaceAt(p.x) - 1, 0);
 
     const lead = Math.min(Math.max(v.x * t.lookAhead, -t.lookAheadMax * 0.6), t.lookAheadMax);
-    const airborne = sim.airTime > 0.15 ? Math.min(clearance / 4, 1) : 0;
+    const { plane } = sim;
+    const airborne = plane ? Math.min(clearance / 24, 1) : sim.airTime > 0.15 ? Math.min(clearance / 4, 1) : 0;
     const distance = t.distance + Math.abs(v.x) * t.speedZoom + airborne * t.airZoom;
 
     const s = this.now;
@@ -108,7 +109,7 @@ export class CameraRig {
     this.settled = Math.min(this.settled + STEP_DT / 1.6, 1);
     s.x = approach(s.x + v.x * STEP_DT, p.x, 1.5 + (t.followX - 1.5) * this.settled);
     // In the air, watch the space between the truck and the ground below it.
-    s.y = approach(s.y, p.y - Math.min(clearance * 0.35, 3), t.followY);
+    s.y = approach(s.y, p.y - (plane ? Math.min(clearance * 0.3 - 4.2, 4.2) : Math.min(clearance * 0.35, 3)), t.followY);
     s.distance = approach(s.distance, distance, distance > s.distance ? 2.2 : 1.3);
 
     this.dipVelocity += (-s.dip * 190 - this.dipVelocity * 17) * STEP_DT;

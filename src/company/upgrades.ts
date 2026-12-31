@@ -1,5 +1,6 @@
 import type { Tuning } from '../config/tuning';
-import { isBoat, VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
+import { liftAt } from '../sim/lift';
+import { isBoat, isPlane, VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
 
 export type UpgradeId = 'engine' | 'suspension' | 'grip' | 'brakes' | 'capacity' | 'straps';
 export type Upgrades = Record<UpgradeId, number>;
@@ -18,10 +19,12 @@ export interface UpgradeDef {
   readonly truckParts: readonly [string, string, string, string, string];
   readonly apply: (t: Tuning, level: number) => void;
   /** The same slot on a boat, where it means something else. */
-  readonly boat: BoatPart;
+  readonly boat: OtherPart;
+  /** And on a plane. */
+  readonly plane: OtherPart;
 }
 
-export interface BoatPart {
+export interface OtherPart {
   readonly name: string;
   readonly about: string;
   readonly parts: readonly [string, string, string, string, string];
@@ -47,6 +50,14 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
         t.engine.powerKw *= 1 + n * 0.22;
       },
     },
+    plane: {
+      name: 'Engine', about: 'Shorter take-off, quicker climb. The first cure for tall mountains.',
+      parts: ['Cleaned carburettor', 'Three-blade propeller', 'Tuned exhausts', 'Supercharger', 'Four-blade propeller'],
+      apply: (t, n) => {
+        t.plane.thrust *= 1 + n * 0.1;
+        t.engine.powerKw *= 1 + n * 0.13;
+      },
+    },
   },
   suspension: {
     name: 'Suspension',
@@ -68,6 +79,15 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
         t.boat.trim *= 1 + n * 0.08;
       },
     },
+    plane: {
+      name: 'Landing gear', about: 'Forgives a firmer arrival, and passes less of it on to the cargo.',
+      parts: ['Fresh oil', 'Fat tyres', 'Long struts', 'Double struts', 'Bush gear'],
+      apply: (t, n) => {
+        t.plane.gear += n * 0.3;
+        t.suspension.damping *= 1 + n * 0.08;
+        t.suspension.travel += n * 0.02;
+      },
+    },
   },
   grip: {
     name: 'Tyres',
@@ -85,6 +105,15 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
         t.boat.grab += n * 0.08;
       },
     },
+    plane: {
+      name: 'Controls', about: 'Answers sooner, and puts up with a more lopsided load.',
+      parts: ['Oiled cables', 'Bigger elevator', 'Trim tab', 'Balanced tail', 'Powered controls'],
+      apply: (t, n) => {
+        t.plane.tailSpeed -= n * 0.8;
+        t.plane.steady += n * 0.4;
+        t.plane.balance *= 1 + n * 0.1;
+      },
+    },
   },
   brakes: {
     name: 'Brakes',
@@ -99,6 +128,15 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
       parts: ['Oiled gearbox', 'Quick clutch', 'Reversing buckets', 'Bow thruster', 'Emergency astern'],
       apply: (t, n) => {
         t.boat.astern += n * 0.13;
+      },
+    },
+    plane: {
+      name: 'Flaps', about: 'Flies slower without falling out of the sky, and slows down harder.',
+      parts: ['Rigged flaps', 'Slotted flaps', 'Leading-edge slats', 'Double-slotted flaps', 'Drag parachute'],
+      apply: (t, n) => {
+        t.plane.lift *= 1 + n * 0.035;
+        t.plane.airbrake += n * 0.022;
+        t.brakes.maxTorque *= 1 + n * 0.08;
       },
     },
   },
@@ -124,6 +162,15 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
         t.chassis.tailgate += n * 0.04;
       },
     },
+    plane: {
+      name: 'Airframe', about: 'Carries more, and shrugs off more geese.',
+      parts: ['New rivets', 'Doubled ribs', 'Steel spar', 'Armoured nose', 'Bridge-grade frame'],
+      apply: (t, n) => {
+        t.cargo.rated += n * Math.round(t.cargo.rated * 0.0257) * 10;
+        t.plane.lift *= 1 + n * 0.02;
+        t.plane.tough *= 1 + n * 0.14;
+      },
+    },
   },
   straps: {
     name: 'Cargo straps',
@@ -140,11 +187,17 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
       parts: ['Better rope', 'Webbing', 'Ratchet straps', 'Double ratchets', 'Freight chains'],
       apply: (t, n) => UPGRADES.straps.apply(t, n),
     },
+    plane: {
+      name: 'Cargo nets', about: 'Holds the load where you left it, even nose down. Pull hard enough and they snap.',
+      parts: ['Newer nets', 'Webbing', 'Ratchet straps', 'Double ratchets', 'Freight chains'],
+      apply: (t, n) => UPGRADES.straps.apply(t, n),
+    },
   },
 };
 /** What an upgrade is called, says and fits on this vehicle. */
 export function partInfo(id: UpgradeId, v: VehicleId): { readonly name: string; readonly about: string; readonly parts: readonly string[] } {
   const def = UPGRADES[id];
+  if (isPlane(v)) return def.plane;
   return isBoat(v) ? def.boat : { name: def.name, about: def.about, parts: v === 'pickup' ? def.parts : def.truckParts };
 }
 export const UPGRADE_IDS = Object.keys(UPGRADES) as UpgradeId[];
@@ -152,7 +205,7 @@ export const UPGRADE_IDS = Object.keys(UPGRADES) as UpgradeId[];
 /** Copies the base tuning into `out`, then fits the upgrades. */
 export function fit(base: Tuning, levels: Readonly<Upgrades>, out: Tuning, vehicle: VehicleId = 'pickup'): Tuning {
   for (const group of Object.keys(base) as (keyof Tuning)[]) Object.assign(out[group], base[group]);
-  for (const id of UPGRADE_IDS) (isBoat(vehicle) ? UPGRADES[id].boat : UPGRADES[id]).apply(out, levels[id]);
+  for (const id of UPGRADE_IDS) (isBoat(vehicle) ? UPGRADES[id].boat : isPlane(vehicle) ? UPGRADES[id].plane : UPGRADES[id]).apply(out, levels[id]);
   return out;
 }
 
@@ -208,6 +261,7 @@ const sag = (t: Tuning, v: VehicleId): number => {
 export function stats(id: UpgradeId, t: Tuning, vehicle: VehicleId = 'pickup'): readonly Stat[] {
   const { wheelRadius, bed, droopY } = VEHICLES[vehicle];
   if (isBoat(vehicle)) return boatStats(id, t, vehicle);
+  if (isPlane(vehicle)) return planeStats(id, t, vehicle);
   switch (id) {
     case 'engine':
       return [
@@ -292,5 +346,53 @@ function boatStats(id: UpgradeId, t: Tuning, v: VehicleId): readonly Stat[] {
     }
     case 'straps':
       return stats(id, t);
+  }
+}
+
+/** Slowest flying speed with the rated load, m/s. The same sum the plane uses. */
+const slowest = (t: Tuning, m: number): number => Math.sqrt((m * t.world.gravity) / (t.plane.lift * liftAt(t.plane.stallAt)));
+
+function planeStats(id: UpgradeId, t: Tuning, v: VehicleId): readonly Stat[] {
+  const m = totalMass(t, v) + ratedNew(v);
+  const { gravity } = t.world;
+  switch (id) {
+    case 'engine': {
+      const off = slowest(t, m) * 1.15;
+      let run = 0;
+      for (let s = 0; s < off; s += 0.1) run += (s * 0.1 * m) / Math.max(Math.min(t.plane.thrust, (t.engine.powerKw * 1000) / Math.max(s, 1)) - t.plane.lift * t.plane.drag * s * s, 1);
+      const cruise = off * 1.5;
+      const need = (m * gravity) / (t.plane.lift * cruise * cruise);
+      const spare = Math.min(t.plane.thrust * cruise, t.engine.powerKw * 1000) - t.plane.lift * cruise ** 3 * (t.plane.drag + 0.05 * need * need);
+      return [
+        { name: 'Take-off run, loaded', value: run, unit: 'm', digits: 0, less: true },
+        { name: 'Climb', value: spare / (m * gravity), unit: 'm/s', digits: 1 },
+        { name: 'Power', value: t.engine.powerKw, unit: 'kW', digits: 0 },
+      ];
+    }
+    case 'suspension':
+      return [
+        { name: 'Shrugs off', value: t.plane.gear, unit: 'm/s', digits: 1 },
+        { name: 'Wheel travel', value: t.suspension.travel * 100, unit: 'cm', digits: 0 },
+      ];
+    case 'grip':
+      return [
+        { name: 'Forgives off-balance by', value: t.plane.balance * 100, unit: 'cm', digits: 0 },
+        { name: 'Response', value: t.plane.steady * 10, unit: '', digits: 0 },
+      ];
+    case 'brakes':
+      return [
+        { name: 'Stalls below, loaded', value: slowest(t, m) * 3.6, unit: 'km/h', digits: 0, less: true },
+        { name: 'Air brakes', value: t.plane.airbrake * 1000, unit: '', digits: 0 },
+      ];
+    case 'capacity':
+      return [
+        { name: 'Safe load', value: t.cargo.rated, unit: 'kg', digits: 0 },
+        { name: 'Geese it can take', value: Math.ceil((78 * t.plane.tough) / 8), unit: '', digits: 0 },
+      ];
+    case 'straps':
+      return [
+        { name: 'Holding pull', value: t.cargo.strapPull / gravity, unit: 'g', digits: 1 },
+        { name: 'Shift before it snaps', value: t.cargo.strapGive * 100, unit: 'cm', digits: 0 },
+      ];
   }
 }

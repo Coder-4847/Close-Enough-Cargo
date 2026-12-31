@@ -108,7 +108,7 @@ function meadow(biome: LandBiome): THREE.MeshStandardMaterial {
 }
 
 /** Country tarmac: worn paint, wheel tracks, patches and cracks. Slippery roads look it: damp patches, or loose gravel. */
-function tarmac(surface: string, biome: LandBiome): THREE.MeshStandardMaterial {
+function tarmac(surface: string, biome: LandBiome, runway: boolean): THREE.MeshStandardMaterial {
   const map = texture('asphalt_02_diff');
   const m = new THREE.MeshStandardMaterial({ map, normalMap: texture('asphalt_02_nor_gl'), roughness: 0.88 });
   m.normalScale.set(0.8, 0.8);
@@ -116,12 +116,13 @@ function tarmac(surface: string, biome: LandBiome): THREE.MeshStandardMaterial {
     s.uniforms.uGravel = { value: surface === 'Loose gravel' || surface === 'Forest track' ? 1 : 0 };
     s.uniforms.uBiome = { value: BIOME[biome] };
     s.uniforms.uSnow = { value: surface === 'Packed snow' ? 0.85 : biome === 'frost' ? 0.42 : 0 };
+    s.uniforms.uRunway = { value: runway ? 1 : 0 };
     s.uniforms.uDamp = { value: surface === 'Damp tarmac' ? 1 : 0 };
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 zone; varying vec2 vLane; varying vec2 vZone;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLane = uv * 3.4; vZone = zone;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vLane; varying vec2 vZone; uniform float uGravel, uDamp, uBiome, uSnow;\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vLane; varying vec2 vZone; uniform float uRunway, uGravel, uDamp, uBiome, uSnow;\n${NOISE}`)
       .replace(
         '#include <map_fragment>',
         /* glsl */ `#include <map_fragment>
@@ -139,7 +140,7 @@ function tarmac(surface: string, biome: LandBiome): THREE.MeshStandardMaterial {
         diffuseColor.rgb *= 1.0 - patchy * 0.3;
         // Paint
         float wear = smoothstep(0.30, 0.52, cecNoise(vec3(vLane * 9.0, 1.0)) * 0.6 + mottle * 0.5);
-        float centre = step(abs(across - 2.1), 0.065) * step(fract(along / 6.0), 0.5);
+        float centre = step(abs(across - 2.1), 0.065 + uRunway * 0.1) * step(fract(along / mix(6.0, 24.0, uRunway)), 0.5);
         float edges = step(abs(across - 0.2), 0.05) + step(abs(across - 4.0), 0.05);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.83, 0.77, 0.62), clamp(centre + edges, 0.0, 1.0) * wear * 0.9 * (1.0 - uGravel));
         // Rain that never quite dries: darker, and shiny in the hollows.
@@ -258,7 +259,7 @@ export function buildGround(land: Land): THREE.Group {
     const mud = amount(x, 'mud');
     zone.push(ice, mud, ice, mud);
     uv.push(along / 3.4, 0, along / 3.4, 4.2 / 3.4);
-    if (i && Math.abs(y - before) < 1 && !holed(x)) {
+    if (i && Math.abs(y - before) < 1 && !holed(x) && land.paved(x) && land.paved(x - route.spacing)) {
       const a = (i - 1) * 2;
       index.push(a, a + 2, a + 1, a + 2, a + 3, a + 1);
     }
@@ -269,7 +270,7 @@ export function buildGround(land: Land): THREE.Group {
   road.setAttribute('zone', new THREE.Float32BufferAttribute(zone, 2));
   road.setIndex(index);
   road.computeVertexNormals();
-  add(road, tarmac(route.delivery?.surface.name ?? '', biome));
+  add(road, tarmac(route.delivery?.surface.name ?? '', biome, route.air !== null));
 
   // Cut face
   const depths = [0, 0.3, 1.5, 4, 40];

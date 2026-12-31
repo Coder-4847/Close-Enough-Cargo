@@ -3,7 +3,7 @@ import type { Crane } from '../sim/Crane';
 import type { DeliveryInfo, Route } from '../sim/Route';
 import { texture } from './assets';
 import { VEHICLES } from '../config/vehicles';
-import { neglect, office, roofSign, secondBay, warehouse, type StageTools } from './baseStages';
+import { neglect, office, gateGuard, radioMast, roofSign, secondBay, warehouse, type StageTools } from './baseStages';
 import { Baker, hash, rbox, slabOf, tube } from './Baker';
 import { PALETTE } from './palette';
 import { chrome, lamp, NOISE, paint, patch, plain } from './shading';
@@ -47,6 +47,8 @@ export class YardView {
   private readonly parkedX: number;
   /** The boat sits in water, so the crane stands on piles. */
   private readonly afloat: boolean;
+  /** Wings swing through here, so the crane stands on its back legs only. */
+  private readonly airy: boolean;
   private readonly b = new Baker();
   private readonly cream = paint(PALETTE.cream, { wear: 0.25, dirt: 0.2, dirtTop: -9, scale: 1.4 });
   private readonly red = paint(PALETTE.paint, { wear: 0.45, dirt: 0.25, clearcoat: 0.4, scale: 1.4, dirtTop: -9 });
@@ -59,6 +61,7 @@ export class YardView {
   constructor(route: Route, info: DeliveryInfo, private readonly look: BaseLook) {
     const floor = route.yardY;
     this.afloat = route.sea !== null;
+    this.airy = route.air !== null;
     this.railY = floor + VEHICLES[info.vehicle].crane.height;
     this.parkedX = info.yard.from + 3;
     const bayY = route.sea ? 0 : route.heightAt(info.bay.from + 2);
@@ -230,6 +233,8 @@ export class YardView {
     if (level >= 4) office(tools, x + 8.55, y, z);
     if (level >= 5) warehouse(tools, x + 21.2, y, -9.4, name);
     if (level >= 6) this.group.add(roofSign(tools, x - 1.4, y + 6.35, z + 0.4, name));
+    if (level >= 7) radioMast(tools, x - 8.4, y, -9.6);
+    if (level >= 8) gateGuard(tools, x + 14.6, y, -11.5);
   }
 
   private rail(from: number, to: number, floor: number): void {
@@ -248,12 +253,12 @@ export class YardView {
     const ground = floor;
     const rivet = new THREE.SphereGeometry(0.03, 10, 8);
     for (const x of [from + 0.3, to - 0.3]) {
-      b.add(rbox(0.34, 0.36, 6.1, 0.03), yellow, [x, y + 0.6, 0]);
+      b.add(rbox(0.34, 0.36, this.airy ? 5 : 6.1, 0.03), yellow, [x, y + 0.6, this.airy ? -2.2 : 0]);
       const inward = x < mid ? 1 : -1;
       // Out over the water the legs run down to the bottom.
       const foot = this.afloat && x > mid ? ground - 9 : ground;
       const legs = y + 0.6 - foot;
-      for (const z of [-2.75, 2.75]) {
+      for (const z of this.airy ? [-4.4] : [-2.75, 2.75]) {
         const front = z > 0;
         b.add(rbox(0.3, legs, 0.08, 0.015), yellow, [x, foot + legs / 2, z + 0.11]);
         b.add(rbox(0.3, legs, 0.08, 0.015), yellow, [x, foot + legs / 2, z - 0.11]);
@@ -269,7 +274,7 @@ export class YardView {
     }
     this.face(lettering('SAFE LOAD: ISH', 2.8, 0.26, PALETTE.mustard, PALETTE.ink, { wear: 0.5, resolution: 200 }), 2.8, 0.26, mid, y + 0.24, 0.056);
     // Beacon
-    b.add(tube(0.1, 0.16, 'y', 20), lamp('#e8902a', '#ff9a30', 5, 0.6), [to - 0.3, y + 0.86, 2.75]);
+    b.add(tube(0.1, 0.16, 'y', 20), lamp('#e8902a', '#ff9a30', 5, 0.6), [to - 0.3, y + 0.86, this.airy ? 0 : 2.75]);
   }
 
   private buildTrolley(steel: THREE.Material): THREE.Group {

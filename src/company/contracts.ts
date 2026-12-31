@@ -11,6 +11,7 @@ export const ROUTE_LEVEL: Record<RouteId, number> = {
   'mill-lane': 1, 'windmill-ridge': 2, 'quarry-road': 3, 'lowbridge-canyon': 4, 'gulch-jump': 5, 'sled-run': 6,
   'timber-line': 3, 'cactus-crossing': 4, 'big-grade': 5, 'rattle-pass': 5, 'crumble-causeway': 6, 'long-white': 6,
   'lagoon-run': 4, 'tidewater-flats': 5, 'driftwood-strait': 5, 'the-corkscrews': 6, 'reef-road': 6, 'cape-calamity': 6,
+  'cumulus-hop': 7, 'goose-alley': 7, 'saddle-pass': 7, 'icebox-col': 8, jetstream: 8, thunderhead: 8,
 };
 
 export interface Contract {
@@ -218,6 +219,55 @@ export const CONTRACTS: readonly Contract[] = [
   {
     id: 'three-founders', client: 'The Cape Founders Society', title: 'Third time lucky', note: 'This statue faces the sea. So did the last one, briefly.',
     route: 'cape-calamity', level: 6, cargo: ['statue', 'container', 'container', 'car', 'boat', 'drum', 'log', 'log'], rate: 3.4, ask: 0.5, clause: { kind: 'careful', value: 55, pay: 1900 },
+  },
+  // Flights.
+  {
+    id: 'hilltop', client: 'St Ouse Hilltop School', title: 'Two pianos, one runway', note: 'The music teacher has not been told about the runway.',
+    route: 'cumulus-hop', level: 7, cargo: ['piano', 'crate', 'piano', 'crate', 'crate', 'sofa', 'drum', 'barrel'], rate: 3.4, ask: 0.55, clause: { kind: 'careful', value: 80, pay: 800 },
+  },
+  {
+    id: 'post', client: 'Cloud Line Post', title: 'Second class airmail', note: 'It says urgent on every single one.',
+    route: 'cumulus-hop', level: 7, cargo: ['crate', 'crate', 'crate', 'barrel', 'barrel', 'fridge', 'drum', 'drum', 'tyres', 'tyres'], rate: 3.5, ask: 0.55, clause: { kind: 'heavy', value: 1300, pay: 820 },
+  },
+  {
+    id: 'goose', client: 'Goose Alley Wildlife Trust', title: 'Nest boxes for geese', note: 'A peace offering. They have not accepted it yet.',
+    route: 'goose-alley', level: 7, cargo: ['crate', 'crate', 'crate', 'crate', 'sofa', 'barrel', 'barrel', 'drum', 'tyres'], rate: 3.8, ask: 0.55, clause: { kind: 'count', value: 6, pay: 880 },
+  },
+  {
+    id: 'gallery', client: 'The Upstairs Gallery', title: 'Art, at altitude', note: 'Vases. In a plane. With geese. You do you.',
+    route: 'goose-alley', level: 7, cargo: ['vase', 'sofa', 'vase', 'crate', 'vase', 'piano', 'crate', 'drum'], rate: 3.6, ask: 0.5, clause: { kind: 'careful', value: 70, pay: 960 },
+  },
+  {
+    id: 'hut', client: 'High Peaks Rescue', title: 'Restock the hut', note: 'Soup, blankets and one frankly unnecessary fridge.',
+    route: 'saddle-pass', level: 7, cargo: ['fridge', 'barrel', 'barrel', 'barrel', 'crate', 'crate', 'sofa', 'drum'], rate: 4, ask: 0.55, clause: { kind: 'rush', value: 84, pay: 980 },
+  },
+  {
+    id: 'chairlift', client: 'Old Baldy Ski Lift', title: 'Spare chairs', note: 'It is a chairlift. They ran out of chairs.',
+    route: 'saddle-pass', level: 7, cargo: ['sofa', 'sofa', 'sofa', 'drum', 'drum', 'crate', 'tyres'], rate: 4.2, ask: 0.55, clause: { kind: 'count', value: 5, pay: 920 },
+  },
+  {
+    id: 'icecream', client: 'Icebox Dairy', title: 'Ice cream to a glacier', note: 'They insisted. The fridges are not plugged in.',
+    route: 'icebox-col', level: 8, cargo: ['fridge', 'fridge', 'fridge', 'barrel', 'barrel', 'drum', 'crate', 'crate'], rate: 4.6, ask: 0.55, clause: { kind: 'careful', value: 75, pay: 1300 },
+  },
+  {
+    id: 'observatory', client: 'Col Observatory', title: 'One heavy telescope', note: 'It is in the drums. Some assembly required.',
+    route: 'icebox-col', level: 8, cargo: ['drum', 'drum', 'drum', 'piano', 'crate', 'crate', 'vase'], rate: 4.6, ask: 0.5, clause: { kind: 'heavy', value: 1500, pay: 1350 },
+  },
+  {
+    id: 'motors', client: 'Skyline Motors', title: 'Cars above the clouds', note: 'Zero miles on the clock. Technically still true.',
+    route: 'jetstream', level: 8, cargo: ['car', 'car', 'car', 'boat', 'drum', 'drum', 'pipe'], rate: 3.8, ask: 0.55, clause: { kind: 'careful', value: 75, pay: 2100 },
+  },
+  {
+    id: 'tower', client: 'Signal Hill Radio', title: 'A mast in pieces', note: 'Taller than it needs to be. So is the invoice.',
+    route: 'jetstream', level: 8, cargo: ['girder', 'girder', 'girder', 'girder', 'container', 'drum', 'drum', 'pipe', 'pipe'], rate: 3.8, ask: 0.55, clause: { kind: 'heavy', value: 4200, pay: 2000 },
+  },
+  {
+    id: 'dam', client: 'High Peaks Power', title: 'Parts for the dam', note: 'It leaks a bit. Everyone below is very calm.',
+    route: 'thunderhead', level: 8, cargo: ['container', 'container', 'container', 'girder', 'girder', 'drum', 'drum'], rate: 4.4, ask: 0.55, clause: { kind: 'heavy', value: 4600, pay: 2600 },
+  },
+  {
+    id: 'four-founders', client: 'The Summit Founders Society', title: 'The founder ascends', note: 'The last three are at the bottom of something. Fourth time lucky.',
+    route: 'thunderhead', level: 8, cargo: ['statue', 'container', 'container', 'drum', 'drum', 'boat'], rate: 4.4, ask: 0.5, clause: { kind: 'careful', value: 60, pay: 2900 },
   },
 ];
 

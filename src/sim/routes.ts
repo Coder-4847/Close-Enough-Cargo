@@ -1,9 +1,10 @@
 import { VEHICLES, type VehicleId } from '../config/vehicles';
-import { Route, RouteBuilder, SeaBuilder, type BiomeId } from './Route';
+import { AirBuilder, Route, RouteBuilder, SeaBuilder, type BiomeId } from './Route';
 import type { Tide, WaveTrain } from './Sea';
 
 export type SeaRouteId = 'lagoon-run' | 'tidewater-flats' | 'reef-road' | 'driftwood-strait' | 'the-corkscrews' | 'cape-calamity';
-export type RouteId = SeaRouteId | RoadId;
+export type AirRouteId = 'cumulus-hop' | 'goose-alley' | 'jetstream' | 'saddle-pass' | 'icebox-col' | 'thunderhead';
+export type RouteId = SeaRouteId | AirRouteId | RoadId;
 type RoadId =
   | 'mill-lane' | 'windmill-ridge' | 'quarry-road' | 'lowbridge-canyon' | 'gulch-jump' | 'sled-run'
   | 'timber-line' | 'cactus-crossing' | 'big-grade' | 'rattle-pass' | 'crumble-causeway' | 'long-white';
@@ -15,6 +16,8 @@ const ROOM: Record<VehicleId, { lead: number; yard: { from: number; to: number }
   artic: { lead: 74, yard: { from: -41, to: -13.6 }, bay: 29, stop: 15, pad: 6 },
   coaster: { lead: 52, yard: { from: -25, to: -5.8 }, bay: 21, stop: 9, pad: 5.2 },
   barge: { lead: 66, yard: { from: -38, to: -11.6 }, bay: 33, stop: 16, pad: 8.2 },
+  prop: { lead: 64, yard: { from: -29, to: -9.6 }, bay: 64, stop: 26, pad: 7.4 },
+  heavy: { lead: 86, yard: { from: -48, to: -18.2 }, bay: 96, stop: 46, pad: 11.4 },
 };
 
 interface Plan {
@@ -259,9 +262,113 @@ const SEAS: Record<SeaRouteId, SeaPlan> = {
     },
   },
 };
+interface AirPlan extends Omit<Plan, 'lay' | 'surface'> {
+  /** What the map card calls the air. */
+  readonly sky: string;
+  /** Metres of tarmac at each end. */
+  readonly runway: readonly [number, number];
+  readonly ceiling: number;
+  readonly lay: (b: AirBuilder) => unknown;
+}
+
+/** Every flight. Heights are measured from the first runway. */
+const SKIES: Record<AirRouteId, AirPlan> = {
+  'cumulus-hop': {
+    name: 'Cumulus Hop', vehicle: 'prop', biome: 'cloud', cruise: 26, par: 60, sky: 'Calm', runway: [190, 250], ceiling: 52,
+    idea: 'Load over the wings, or it will not fly level',
+    lay: (b) => {
+      b.mark('Edge of the world').to(-24, 34).hold(26).to(0, 34).to(5, 40).to(-3, 50);
+      b.mark('Sheep meadow').field(140);
+      b.mark('Church hill').to(16, 40).hold(38).to(0, 40).to(-14, 40).hold(24).to(0, 40);
+      b.mark('Cloudberry flats').to(4, 60).to(-4, 60).to(0, 30).field(130).to(10, 40).hold(30).to(0, 50);
+    },
+  },
+  'goose-alley': {
+    name: 'Goose Alley', vehicle: 'prop', biome: 'cloud', cruise: 27, par: 74, sky: 'Busy', runway: [180, 240], ceiling: 56,
+    idea: 'Listen for the warning, then go over or under',
+    lay: (b) => {
+      b.mark('Departures').to(-22, 34).hold(34).to(0, 40).to(4, 50).meet('birds').to(-3, 50).to(0, 30);
+      b.mark('Goose Alley').field(130).meet('birds', 1.5).to(12, 40).hold(30).to(0, 40).to(-8, 60).meet('birds', -2).to(0, 60);
+      b.mark('Rush hour').to(5, 70).to(0, 40).meet('plane').field(130).to(-6, 60).to(6, 60).meet('birds', 1).to(0, 50);
+      b.mark('Mail plane').to(9, 60).hold(30).to(0, 40).meet('plane', 1).to(0, 90).to(-4, 40).to(0, 40);
+    },
+  },
+  jetstream: {
+    name: 'Jetstream', vehicle: 'heavy', biome: 'cloud', cruise: 30, par: 84, sky: 'Strong wind aloft', runway: [300, 380], ceiling: 74,
+    idea: 'Low under the headwind, then high with the tailwind',
+    lay: (b) => {
+      b.mark('Long run').to(-18, 50).hold(50).to(0, 60);
+      b.jet(24, -15, (j) => {
+        j.mark('Against it').to(4, 80).to(-4, 90).field(190).to(5, 80).to(0, 60).meet('plane', 3).to(-3, 90).to(0, 60);
+      });
+      b.mark('Signal hill').to(14, 50).hold(50).to(0, 60);
+      b.jet(30, 13, (j) => {
+        j.mark('With it').to(-8, 90).hold(40).to(0, 60).field(190).to(3, 90).meet('birds').to(-3, 90).to(0, 60);
+      });
+      b.to(0, 80);
+    },
+  },
+  'saddle-pass': {
+    name: 'Saddle Pass', vehicle: 'prop', biome: 'peaks', cruise: 27, par: 72, sky: 'Sinking air', runway: [190, 240], ceiling: 78,
+    idea: 'Climb before the ridge. The air sinks behind it',
+    lay: (b) => {
+      b.mark('Valley floor').to(-8, 40).hold(30).to(0, 40).to(0, 40);
+      b.mark('First ridge').to(22, 34).draft(4, 45).hold(40).to(0, 34).to(-26, 30).draft(-6.5, 55).hold(28).to(0, 40).field(130);
+      b.mark('The saddle').to(28, 36).hold(20).draft(4.5, 50).hold(42).to(0, 40).to(-30, 30).draft(-8, 60).hold(40).to(0, 50).to(3, 40).field(130);
+      b.mark('Old Baldy').to(25, 34).draft(4, 40).hold(30).to(0, 34).to(-18, 34).draft(-7, 55).hold(34).to(0, 50).to(0, 60);
+    },
+  },
+  'icebox-col': {
+    name: 'Icebox Col', vehicle: 'prop', biome: 'peaks', cruise: 27, par: 80, sky: 'Icing', runway: [190, 250], ceiling: 72,
+    idea: 'Ice grows in cold cloud. Duck below to shed it',
+    lay: (b) => {
+      b.mark('Cold start').to(-14, 34).hold(34).to(0, 40).to(0, 30);
+      b.freeze(20, 58, (c) => c.mark('Freezer shelf').to(6, 70).to(-4, 80).to(4, 80).field(130).to(-3, 60).to(0, 60));
+      b.mark('The col').to(24, 36);
+      // No way under this one: be quick, and arrive without ice.
+      b.freeze(24, 64, (c) => c.hold(58).to(0, 40).to(0, 30).to(-20, 40).hold(30));
+      b.hold(16).to(0, 50).field(130).meet('plane');
+      b.freeze(12, 52, (c) => c.mark('Ice cellar').to(-5, 80).to(0, 50).to(4, 60).to(0, 60)).to(3, 60).to(0, 60);
+    },
+  },
+  thunderhead: {
+    name: 'Thunderhead', vehicle: 'heavy', biome: 'peaks', cruise: 29, par: 86, sky: 'Thunderstorm', runway: [300, 320], ceiling: 84,
+    idea: 'Hold it steady through the storm, then land it short',
+    lay: (b) => {
+      b.mark('Last blue sky').to(-10, 50).hold(40).to(0, 60).to(0, 30);
+      b.gusty(2.6, (g) => g.mark('Foothills').to(8, 70).to(0, 60).to(-6, 60).to(0, 50).field(190));
+      b.gusty(5.5, (g) => {
+        g.mark('Thunderhead').to(18, 60).draft(5, 60).hold(50).to(0, 60).draft(-6, 70).to(-15, 60).hold(40).to(0, 70).meet('plane', 2).to(4, 70).draft(5.5, 55).to(-4, 80).draft(-6, 60).to(0, 60);
+      }, true);
+      b.gusty(2.2, (g) => g.mark('Clearing up').field(190).to(-3, 90).to(0, 90));
+    },
+  },
+};
+export const AIR_IDS = Object.keys(SKIES) as AirRouteId[];
+const isAir = (id: RouteId): id is AirRouteId => id in SKIES;
 export const SEA_IDS = Object.keys(SEAS) as SeaRouteId[];
 const isSea = (id: RouteId): id is SeaRouteId => id in SEAS;
-const planOf = (id: RouteId): Plan | SeaPlan => (isSea(id) ? SEAS[id] : PLANS[id]);
+const planOf = (id: RouteId): Plan | SeaPlan | AirPlan => (isSea(id) ? SEAS[id] : isAir(id) ? SKIES[id] : PLANS[id]);
+
+/** Metres between the bay and the net at the end of the runway. */
+const OVERRUN = 14;
+
+function createFlight(id: AirRouteId): Route {
+  const plan = SKIES[id];
+  const room = ROOM[plan.vehicle];
+  const b = new AirBuilder(-room.lead).to(0, room.lead + plan.runway[0]) as AirBuilder;
+  const runway = { from: -room.lead, to: b.x };
+  plan.lay(b);
+  const from = b.x;
+  b.to(0, plan.runway[1]);
+  const bay = { from: b.x - room.bay, to: b.x };
+  b.to(0, OVERRUN);
+  const strip = { from, to: b.x };
+  b.to(0, 110);
+  return new Route(id, plan.name, b, bay.from + room.stop, {
+    pad: room.pad, cruise: plan.cruise, vehicle: plan.vehicle, biome: plan.biome, idea: plan.idea, yard: room.yard, bay, par: plan.par, surface: { name: plan.sky, friction: 1 }, stars: [250, 550, 875],
+  }, null, b.info(runway, strip, plan.ceiling));
+}
 
 function createCrossing(id: SeaRouteId): Route {
   const plan = SEAS[id];
@@ -280,10 +387,11 @@ function createCrossing(id: SeaRouteId): Route {
 export const routeVehicle = (id: RouteId): VehicleId => planOf(id).vehicle;
 export const routeYard = (id: RouteId): { from: number; to: number } => ROOM[planOf(id).vehicle].yard;
 export const ROAD_IDS = Object.keys(PLANS) as RoadId[];
-export const ROUTE_IDS: readonly RouteId[] = [...ROAD_IDS, ...SEA_IDS];
+export const ROUTE_IDS: readonly RouteId[] = [...ROAD_IDS, ...SEA_IDS, ...AIR_IDS];
 
 export function createRoute(id: RouteId): Route {
   if (isSea(id)) return createCrossing(id);
+  if (isAir(id)) return createFlight(id);
   const plan = PLANS[id];
   const room = ROOM[plan.vehicle];
   const b = new RouteBuilder(-room.lead).to(0, room.lead);
@@ -321,4 +429,18 @@ export function createSeaTrial(): Route {
   const landAt = b.x;
   b.land(46);
   return new Route('sea-trial', 'Sea Trial', b, finishX, null, b.info([{ height: 1.2, length: 34, way: -1, phase: 0 }, { height: 0.12, length: 11, way: -1, phase: 0 }], null, 0, landAt));
+}
+
+/** Where planes go for a test flight: a long runway, one of each kind of weather, and a longer one to land on. */
+export function createTestFlight(): Route {
+  const b = new AirBuilder(-86).to(0, 86 + 300) as AirBuilder;
+  const runway = { from: -86, to: b.x };
+  b.to(-12, 40).hold(40).to(0, 50);
+  b.mark('Smooth air').to(3, 80).to(-3, 80).field(190);
+  b.gusty(3, (g) => g.mark('Bumps').to(6, 80).to(-4, 90).to(0, 60)).to(0, 60);
+  const from = b.x;
+  b.mark('Runway').to(0, 400);
+  const strip = { from, to: b.x };
+  b.to(0, 110);
+  return new Route('test-flight', 'Test Flight', b, strip.to - 40, null, null, b.info(runway, strip, 74));
 }

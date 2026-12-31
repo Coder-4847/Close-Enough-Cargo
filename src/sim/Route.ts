@@ -1,4 +1,5 @@
 import type { VehicleId } from '../config/vehicles';
+import type { AirInfo, ColdCloud, Draft, Gusts, Jet, Stretch, TrafficSpec } from './Air';
 import type { DriftSpec, SeaInfo, Squall, Tide, WaveTrain, Whirl } from './Sea';
 
 const SAMPLE = 0.25;
@@ -10,9 +11,9 @@ export interface RouteFeature {
   readonly x: number;
 }
 
-export type BiomeId = 'valley' | 'desert' | 'frost' | 'coral' | 'storm';
-/** Places with roads in them. */
-export type LandBiome = Exclude<BiomeId, 'coral' | 'storm'>;
+export type BiomeId = 'valley' | 'desert' | 'frost' | 'coral' | 'storm' | 'cloud' | 'peaks';
+/** What the ground can look like. */
+export type LandBiome = 'valley' | 'desert' | 'frost';
 export type ZoneKind = 'ice' | 'mud' | 'gravel' | 'tunnel' | 'seabed';
 export interface Zone {
   readonly kind: ZoneKind;
@@ -243,6 +244,60 @@ export class SeaBuilder extends RouteBuilder {
   }
 }
 
+/** Lays the country below a flight, and says what the air above it is up to. */
+export class AirBuilder extends RouteBuilder {
+  readonly fields: Stretch[] = [];
+  readonly gusts: Gusts[] = [];
+  readonly drafts: Draft[] = [];
+  readonly jets: Jet[] = [];
+  readonly cold: ColdCloud[] = [];
+  readonly traffic: TrafficSpec[] = [];
+
+  private over(lay: (b: this) => unknown): Stretch {
+    const from = this.x;
+    lay(this);
+    return { from, to: this.x };
+  }
+
+  /** Mown grass, long enough to put it down in a hurry. */
+  field(length = 130): this {
+    this.fields.push(this.over((b) => b.to(0, length)));
+    return this;
+  }
+
+  gusty(strength: number, lay: (b: this) => unknown, storm = false): this {
+    this.gusts.push({ ...this.over(lay), strength, storm });
+    return this;
+  }
+
+  /** Rising air here, or sinking if `speed` is below zero. */
+  draft(speed: number, half: number): this {
+    this.drafts.push({ x: this.x, half, speed });
+    return this;
+  }
+
+  jet(above: number, speed: number, lay: (b: this) => unknown): this {
+    this.jets.push({ ...this.over(lay), above, speed });
+    return this;
+  }
+
+  freeze(bottom: number, top: number, lay: (b: this) => unknown): this {
+    this.cold.push({ ...this.over(lay), bottom, top });
+    return this;
+  }
+
+  /** Something coming the other way, to be met about here. */
+  meet(kind: TrafficSpec['kind'], offset = 0): this {
+    this.traffic.push({ kind, x: this.x, offset });
+    return this;
+  }
+
+  info(runway: Stretch, strip: Stretch, ceiling: number): AirInfo {
+    const { fields, gusts, drafts, jets, cold, traffic } = this;
+    return { runway, strip, fields, gusts, drafts, jets, cold, traffic, ceiling };
+  }
+}
+
 export interface DeliveryInfo {
   /** Right-hand end of the yard's concrete. */
   readonly pad: number;
@@ -286,6 +341,8 @@ export class Route {
     readonly delivery: DeliveryInfo | null = null,
     /** Null on dry land. */
     readonly sea: SeaInfo | null = null,
+    /** Set when the way there is up. */
+    readonly air: AirInfo | null = null,
   ) {
     this.startX = builder.startX;
     this.endX = builder.x;

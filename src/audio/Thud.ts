@@ -106,6 +106,22 @@ export class Thud {
     this.tone(high ? [880, 2210] : [740, 1860], 'sine', 0.09, 0.4);
   }
 
+  /** Geese, ahead, with opinions. */
+  honk(): void {
+    this.rush('bandpass', 720, 420, 0.16, 0.2, 0.02);
+    this.tone([392, 415, 588], 'sawtooth', 0.075, 0.2, 0.02);
+  }
+
+  /** Something with an engine, on your heading. `near` is 0 to 1. */
+  alarm(near: number): void {
+    this.tone([1180 + near * 260, 1770 + near * 390], 'square', 0.045 + near * 0.03, 0.12);
+  }
+
+  /** The stall warner: a reed on the wing. */
+  reed(): void {
+    this.tone([523, 554], 'square', 0.04, 0.16, 0.01);
+  }
+
   /** The train would like a word. */
   horn(): void {
     this.tone([311, 370, 466], 'sawtooth', 0.07, 1.3, 0.06);

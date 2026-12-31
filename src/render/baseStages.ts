@@ -155,3 +155,49 @@ export function roofSign(t: StageTools, x: number, y: number, z: number, name: s
   m.position.set(x, y + 1.35, z + 0.08);
   return m;
 }
+
+/** Level 7: a radio mast and a windsock, for looking up at. */
+export function radioMast(t: StageTools, x: number, y: number, z: number): void {
+  const { b } = t;
+  const h = 13;
+  const leg = (yy: number): number => 1.05 * (1 - yy / h) + 0.12;
+  for (let i = 0; i < 11; i++) {
+    const a = (i / 11) * h;
+    const c = ((i + 1) / 11) * h;
+    const paintwork = i % 2 ? t.cream : t.red;
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) b.add(tube(0.055, h / 11 + 0.03, 'y', 8), paintwork, [x + (sx * (leg(a) + leg(c))) / 2, y + (a + c) / 2, z + (sz * (leg(a) + leg(c))) / 2]);
+    for (const s of [-1, 1]) b.add(rbox(0.05, Math.hypot(h / 11, leg(a) * 2), 0.04, 0.01), paintwork, [x, y + (a + c) / 2, z + leg((a + c) / 2) * s], [0, 0, (i % 2 ? 1 : -1) * Math.atan2(leg(a) * 2, h / 11)]);
+  }
+  for (const [k, s] of [2.2, 1.6, 1].entries()) b.add(rbox(s, 0.05, 0.05, 0.01), t.dark, [x, y + h + 0.3 + k * 0.4, z]);
+  b.add(tube(0.045, 2.2, 'y', 8), t.dark, [x, y + h + 0.7, z]);
+  b.add(new THREE.SphereGeometry(0.16, 14, 10), lamp('#e0452c', '#ff4a30', 7, 1.4), [x, y + h + 1.85, z]);
+  b.add(tube(0.4, 0.14, 'z', 28), t.cream, [x + 0.45, y + 9, z + 0.6], [0.2, 0.3, 0]);
+  // The windsock stands clear of it.
+  const px = x + 1.9;
+  b.add(tube(0.06, 5.4, 'y', 10), t.cream, [px, y + 2.7, z + 2.6]);
+  for (let i = 0; i < 5; i++) b.add(new THREE.CylinderGeometry(0.3 - i * 0.04, 0.34 - i * 0.04, 0.44, 18).rotateZ(-Math.PI / 2 - 0.35), i % 2 ? t.cream : t.red, [px + 0.25 + i * 0.41, y + 5.2 - i * 0.15, z + 2.6]);
+}
+
+/** Level 8: the old plane on a pole outside, as at every self-respecting airfield. */
+export function gateGuard(t: StageTools, x: number, y: number, z: number): void {
+  const { b } = t;
+  const cy = y + 8.6;
+  const lean = 0.2;
+  const put = (g: THREE.BufferGeometry, m: THREE.Material, dx: number, dy: number, dz: number, rz = 0): void => {
+    b.add(g, m, [x + dx * Math.cos(lean) - dy * Math.sin(lean), cy + dx * Math.sin(lean) + dy * Math.cos(lean), z + dz], [0, 0, lean + rz]);
+  };
+  b.add(tube(0.28, 8.4, 'y', 24, 0.2), t.concrete, [x, y + 4.1, z]);
+  b.add(tube(1.3, 0.5, 'y', 32), t.concrete, [x, y + 0.2, z]);
+  const body = new THREE.Shape();
+  body.moveTo(3.1, -0.35).quadraticCurveTo(3.4, 0.2, 3, 0.62).lineTo(1.4, 0.72).lineTo(0.9, 1.2).lineTo(-0.3, 1.15).quadraticCurveTo(-2.6, 0.72, -4.2, 0.62).lineTo(-4.2, 0.36).quadraticCurveTo(-1, -0.6, 3.1, -0.35).closePath();
+  put(slabOf(body, 0.95, 0.18), teal, 0, 0, 0);
+  const fin = new THREE.Shape();
+  fin.moveTo(-3, 0.5).quadraticCurveTo(-3.7, 2, -4.3, 2.05).quadraticCurveTo(-4.7, 1.9, -4.4, 0.4).closePath();
+  put(slabOf(fin, 0.12, 0.04), t.red, 0, 0, 0);
+  put(rbox(0.9, 0.1, 3.2, 0.04), t.cream, -3.9, 0.5, 0);
+  put(rbox(1.7, 0.18, 9.4, 0.07), t.cream, 0.7, -0.2, 0);
+  put(rbox(1.72, 0.19, 0.9, 0.07), t.red, 0.7, -0.2, 4.3);
+  put(rbox(1, 0.4, 0.98, 0.08), glass(), 0.32, 0.92, 0);
+  put(tube(0.12, 0.3, 'x', 16), chrome(), 3.45, 0.15, 0);
+  for (const a of [0.5, 0.5 + Math.PI / 2]) b.add(rbox(0.06, 2.2, 0.16, 0.02), t.dark, [x + 3.45 * Math.cos(lean) - 0.15 * Math.sin(lean), cy + 3.45 * Math.sin(lean) + 0.15, z], [a, 0, lean]);
+}

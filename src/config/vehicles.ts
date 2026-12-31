@@ -1,6 +1,6 @@
 import { createTuning, PICKUP, type Tuning } from './tuning';
 
-export type VehicleId = 'pickup' | 'flatbed' | 'artic' | 'coaster' | 'barge';
+export type VehicleId = 'pickup' | 'flatbed' | 'artic' | 'coaster' | 'barge' | 'prop' | 'heavy';
 type Point = readonly [number, number];
 
 export interface AxleSpec {
@@ -42,6 +42,23 @@ export interface HullSpec {
   readonly windage: number;
 }
 
+export interface WingSpec {
+  /** Where the lift acts. The load belongs under here. */
+  readonly at: Point;
+  /** Front to back, for drawing. */
+  readonly chord: number;
+  /** Tip distance from the middle. Drawn, not simulated. */
+  readonly span: number;
+  /** The propellers, in side view. */
+  readonly screw: Point;
+  /** Height of the hold's roof above its floor. */
+  readonly roof: number;
+  /** The tail's lower end and its fin. */
+  readonly tail: { readonly x: number; readonly y: number; readonly fin: number };
+  /** The rear door, which can come off. */
+  readonly door: readonly Point[];
+}
+
 /** Outlines are in metres with the bed floor at y = 0, in the space of the body that carries the bed. */
 export interface VehicleSpec {
   readonly id: VehicleId;
@@ -64,6 +81,8 @@ export interface VehicleSpec {
   readonly trailer: TrailerSpec | null;
   /** Boats only. */
   readonly hull?: HullSpec;
+  /** Planes only. */
+  readonly wing?: WingSpec;
   readonly crane: { readonly height: number; /** Load that halves the crane's speed, in kg. */ readonly strength: number };
   /** Changes the pickup's tuning into this vehicle's. */
   readonly tune: (t: Tuning) => void;
@@ -203,7 +222,74 @@ export const VEHICLES: Record<VehicleId, VehicleSpec> = {
       Object.assign(t.camera, { distance: 44, lookAheadMax: 11, followY: 2 });
     },
   },
+  prop: {
+    id: 'prop', name: 'Prop plane', blurb: 'One engine, one hold, one chance to get the balance right.', price: 22000, level: 7, partsCost: 5,
+    wheelRadius: 0.46, droopY: -1.02,
+    axles: [
+      { x: -2, on: 'cab', role: 'rear', carries: 0.7 },
+      { x: 3.3, on: 'cab', role: 'front', carries: 0.3 },
+    ],
+    rear: -9, nose: 5.3,
+    cab: [
+      [[-4.4, -0.3], [-3.9, -0.55], [3.6, -0.55], [4.7, -0.25], [4.7, 0], [-4.4, 0]],
+      [[2.4, 0], [3.9, 0], [3.9, 1.35], [3.3, 2.4], [2.4, 2.4]],
+      [[3.9, -0.3], [5.3, 0], [5.3, 1.1], [3.9, 1.35]],
+      [[-9, 1.75], [-4.4, 1.9], [-4.4, 2.45], [-9, 2.35]],
+    ],
+    bed: { from: -4.4, to: 2.4, wall: 0.16, deck: [] },
+    trailer: null,
+    wing: {
+      at: [-0.85, -0.2], chord: 2.7, span: 8.2, screw: [5.35, 0.55], roof: 2.2, tail: { x: -9, y: 1.75, fin: 4.6 },
+      door: [[-4.4, -0.3], [-4.4, 1.9], [-7.1, 1.81]],
+    },
+    crane: { height: 8.6, strength: 1800 },
+    tune: (t) => {
+      Object.assign(t.engine, { powerKw: 430, throttleRise: 0.5, coastTorque: 90 });
+      Object.assign(t.brakes, { maxTorque: 9500, frontBias: 0.3 });
+      Object.assign(t.suspension, { stiffness: 92000, damping: 9500, travel: 0.42, bumpStiffness: 420000, bumpDamping: 12000 });
+      Object.assign(t.chassis, { mass: 2300, inertia: 25000, comX: -0.75, comY: 0.45, drag: 0 });
+      Object.assign(t.wheels, { mass: 60, grip: 1.1 });
+      Object.assign(t.cargo, { rated: 1400, strapPull: 5 });
+      Object.assign(t.crane, { trolleySpeed: 9 });
+      Object.assign(t.camera, { distance: 48, speedZoom: 0.12, airZoom: 16, lookAhead: 0.62, lookAheadMax: 13, followY: 3.2, height: 4.2 });
+    },
+  },
+  heavy: {
+    id: 'heavy', name: 'Heavy plane', blurb: 'Four engines, fourteen metres of hold and the reactions of a cathedral.', price: 48000, level: 8, partsCost: 8,
+    wheelRadius: 0.62, droopY: -1.5,
+    axles: [
+      { x: -5.1, on: 'cab', role: 'rear', carries: 0.36 },
+      { x: -3.7, on: 'cab', role: 'rear', carries: 0.36 },
+      { x: 6.2, on: 'cab', role: 'front', carries: 0.28 },
+    ],
+    rear: -17.5, nose: 9.6,
+    cab: [
+      [[-9.5, -0.5], [-8.8, -0.85], [7.4, -0.85], [8.8, -0.35], [8.8, 0], [-9.5, 0]],
+      [[4.5, 0], [8.8, 0], [8.6, 1.7], [7.4, 3.3], [4.5, 3.45]],
+      [[8.8, -0.35], [9.6, 0.35], [9.5, 1.1], [8.6, 1.7]],
+      [[-17.5, 2.75], [-9.5, 2.75], [-9.5, 3.5], [-17.5, 3.6]],
+    ],
+    bed: { from: -9.5, to: 4.5, wall: 0.16, deck: [] },
+    trailer: null,
+    wing: {
+      at: [-2.3, -0.3], chord: 4.6, span: 13.5, screw: [1.5, -0.45], roof: 3.2, tail: { x: -17.5, y: 2.75, fin: 7.6 },
+      door: [[-9.5, -0.5], [-9.5, 2.75], [-14, 2.75]],
+    },
+    crane: { height: 11.6, strength: 6500 },
+    tune: (t) => {
+      Object.assign(t.engine, { powerKw: 1750, throttleRise: 0.9, coastTorque: 300 });
+      Object.assign(t.brakes, { maxTorque: 42000, frontBias: 0.2 });
+      Object.assign(t.suspension, { stiffness: 250000, damping: 27000, travel: 0.5, bumpStiffness: 1300000, bumpDamping: 34000 });
+      Object.assign(t.chassis, { mass: 9000, inertia: 330000, comX: -2.1, comY: 0.8, drag: 0 });
+      Object.assign(t.wheels, { mass: 180, grip: 1.1 });
+      Object.assign(t.plane, { lift: 440, thrust: 68000, steady: 5.5, damping: 4.2, climb: 0.32, dive: 0.26, cushion: 8, balance: 0.75 });
+      Object.assign(t.cargo, { rated: 5600, strapPull: 5 });
+      Object.assign(t.crane, { trolleySpeed: 11 });
+      Object.assign(t.camera, { distance: 68, speedZoom: 0.1, airZoom: 12, lookAhead: 0.62, lookAheadMax: 14, followY: 2.8, height: 4.6 });
+    },
+  },
 };
+export const isPlane = (id: VehicleId): boolean => VEHICLES[id].wing !== undefined;
 export const isBoat = (id: VehicleId): boolean => VEHICLES[id].hull !== undefined;
 export const VEHICLE_IDS = Object.keys(VEHICLES) as VehicleId[];
 
