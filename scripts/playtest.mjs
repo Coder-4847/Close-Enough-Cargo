@@ -345,6 +345,8 @@ if (wants('delivery')) {
   await driveKeys(page, ...keys(page), [[40, '64-rollers'], [118, '65-hill'], [300, '66-hop'], [425, '67-bay']]);
   await page.waitForTimeout(1900);
   await shot(page, '68-payslip');
+  // Awards listed on the payslip pay a prize on top.
+  const prizes = await page.evaluate(() => [...document.querySelectorAll('.tidings li')].reduce((n, li) => n + Number(/\+\$([\d,]+)/.exec(li.textContent)?.[1].replace(',', '') ?? 0), 0));
   const done = await yard(page);
   check('delivery is paid', done.screen === 'delivered' && done.result?.total > 250, JSON.stringify(done.result));
   await page.keyboard.press('ArrowDown');
@@ -359,7 +361,7 @@ if (wants('delivery')) {
   await shot(page, '69-base-after');
   const money = () => page.evaluate(() => window.__game.company.money);
   const earned = await money();
-  check('money reaches the company', earned === done.result.total, `$${earned}`);
+  check('money reaches the company', earned === done.result.total + prizes, `$${earned}, prizes $${prizes}`);
   await page.click('[data-do=openWorkshop]');
   const power = () => page.evaluate(() => window.__game.sim.truck.tuning.engine.powerKw);
   const stock = await power();
