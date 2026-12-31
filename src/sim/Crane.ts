@@ -226,10 +226,13 @@ export class Crane {
       if (s instanceof Polygon || s instanceof Circle) others.push({ shape: s, xf: b.getTransform(), child: 0 });
       return true;
     });
-    const hits = (y: number): boolean => {
-      const xf = new Transform(new Vec2(p.x, y), angle);
+    const touches = (x: number, y: number): boolean => {
+      const xf = new Transform(new Vec2(x, y), angle);
       return others.some((o) => shapes.some((s) => testOverlap(s, 0, o.shape, o.child, xf, o.xf)));
     };
+    // A hairline fit snags on the way down, so only promise a gap with a little room to spare.
+    const room = touches(p.x - 0.03, p.y) || touches(p.x + 0.03, p.y) ? 0 : 0.03;
+    const hits = (y: number): boolean => touches(p.x - room, y) || (room > 0 && touches(p.x + room, y));
     // The yard is flat, so the ground is just a height.
     let bottom = Infinity;
     const cos = Math.cos(angle);

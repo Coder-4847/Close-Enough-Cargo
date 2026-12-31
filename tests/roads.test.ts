@@ -5,6 +5,8 @@ import { createTuning, STEP_HZ, type Tuning } from '../src/config/tuning';
 import { VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from '../src/config/vehicles';
 import { createDeliveryRoutes, createHaulLoop, createRoute, ROUTE_IDS, type RouteId } from '../src/sim/routes';
 import type { HazardEvent } from '../src/sim/Hazards';
+import { NO_CRANE } from '../src/sim/Crane';
+import { NO_INPUT } from '../src/sim/Truck';
 import { Simulation, type Departure } from '../src/sim/Simulation';
 import { driveTrip, loadWithCrane, type Plan } from './robot';
 
@@ -232,4 +234,31 @@ describe('every contract', () => {
     expect(s.finished, `stopped at ${s.truck.chassis.body.getPosition().x.toFixed(0)}`).toBe(true);
     expect(s.result!.stars).toBeGreaterThan(0);
   }, 60000);
+});
+
+describe('the landing guide', () => {
+  it('does not promise a log a gap it would snag in', () => {
+    const s = new Simulation(createRoute('timber-line'), vehicleTuning('flatbed'), null, toJob(first('timber-line'), 40));
+    const crane = s.crane!;
+    const { bed } = VEHICLES.flatbed;
+    const index = s.cargo.findIndex((i) => i.kind === 'log' && !s.cargo.some((o) => o !== i && Math.abs(o.body.getPosition().x - i.body.getPosition().x) < 1 && o.body.getPosition().y > i.body.getPosition().y));
+    const log = s.cargo[index]!;
+    const go = (x: number, y: number, seconds: number, grab = false): void => {
+      for (let n = 0; n < seconds * STEP_HZ; n++) s.step(NO_INPUT, { ...NO_CRANE, nudgeX: x - crane.target.x, nudgeY: y - crane.target.y, grab: grab && n === 0 });
+    };
+    const p = log.body.getPosition();
+    const at = { x: p.x, y: p.y };
+    go(at.x, 4, 6);
+    go(at.x, at.y + 0.4, 2);
+    go(at.x, at.y + 0.4, 0.1, true);
+    expect(crane.held).toBe(log);
+    const high = crane.rail.y - 1;
+    const deck = (gap: number): number => {
+      go(at.x, high, 2);
+      go(bed.to - log.def.size[0] / 2 - gap, high, 8);
+      return crane.landing!.y;
+    };
+    const clear = deck(0.2);
+    expect(deck(0)).toBeGreaterThan(clear + 0.8);
+  });
 });

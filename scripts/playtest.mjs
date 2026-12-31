@@ -609,7 +609,7 @@ const openWith = async (save, options) => {
   return page;
 };
 const haul = [
-  { name: 'flatbed', stars: 9, money: 2600, owned: ['pickup'], kind: 'log', at: [2.2, 2.2], road: 'timber-line', top: 11, shots: [[120, 'mud'], [320, 'bog'], [500, 'nearly']] },
+  { name: 'flatbed', stars: 9, money: 2600, owned: ['pickup'], kind: 'log', at: [2.4, 2.4], road: 'timber-line', top: 11, shots: [[120, 'mud'], [320, 'bog'], [500, 'nearly']] },
   { name: 'lorry', id: 'artic', stars: 30, money: 9100, owned: ['pickup', 'flatbed'], kind: 'container', at: [2, 5.4], road: 'rattle-pass', top: 9, shots: [[170, 'rocks'], [300, 'middle'], [440, 'nearly']] },
 ];
 for (const h of haul) {
