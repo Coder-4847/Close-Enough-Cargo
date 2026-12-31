@@ -9,7 +9,7 @@ import { all, pack } from './haul';
 import { driveTrip } from './robot';
 
 describe('every contract', () => {
-  it.each(CONTRACTS.filter((c) => vehicleFor(c) !== 'pickup' || c.level >= 4).map((c) => [c.id, c] as const))('%s can be packed and delivered with some parts fitted', (_, c) => {
+  it.each(CONTRACTS.filter((c) => vehicleFor(c) !== 'pickup' || c.level >= 4 || c.reply).map((c) => [c.id, c] as const))('%s can be packed and delivered with some parts fitted', (_, c) => {
     const v = vehicleFor(c);
     const t = fit(vehicleTuning(v), all(2), createTuning(), v);
     const route = createRoute(c.route);

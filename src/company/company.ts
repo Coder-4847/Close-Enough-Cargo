@@ -1,4 +1,6 @@
 import { VEHICLES, type VehicleId } from '../config/vehicles';
+import type { DriverId } from './crew';
+import type { PaintId, TrinketId } from './style';
 import { MAX_LEVEL, NO_UPGRADES, UPGRADE_COST, type UpgradeId, type Upgrades } from './upgrades';
 
 export interface Company {
@@ -15,12 +17,25 @@ export interface Company {
   fleet: { pickup: Upgrades } & Partial<Record<VehicleId, Upgrades>>;
   /** The one parked outside. */
   vehicle: VehicleId;
+  crew: DriverId[];
+  /** When the drivers were last paid, in ms since 1970. 0 is never. */
+  paidAt: number;
+  /** Ids of awards won, oldest first. */
+  awards: string[];
+  paint: PaintId;
+  trinket: TrinketId;
+  /** Paints and roof ornaments bought so far. */
+  wardrobe: string[];
+  /** The last day whose daily job was done, as YYYY-MM-DD, and how many in all. */
+  daily: string;
+  dailies: number;
 }
 
 export const DEFAULT_NAME = 'Close Enough Cargo';
 export const MAX_NAME = 20;
 export const newCompany = (): Company => ({
   name: DEFAULT_NAME, named: false, money: 0, stars: 0, reputation: 40, trips: 0, fleet: { pickup: { ...NO_UPGRADES } }, vehicle: 'pickup',
+  crew: [], paidAt: 0, awards: [], paint: 'factory', trinket: 'none', wardrobe: [], daily: '', dailies: 0,
 });
 
 export interface CompanyLevel {

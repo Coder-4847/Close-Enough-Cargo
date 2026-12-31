@@ -1,8 +1,8 @@
-import { CARGO, LOAD_LIMITS, layOut, type CargoKind } from '../config/cargo';
+import { BOX_IDS, CARGO, LOAD_LIMITS, layOut, type BoxId, type CargoKind } from '../config/cargo';
 import { VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
-import { ROUTE_IDS, routeVehicle, routeYard, type RouteId } from '../sim/routes';
+import { ROUTE_IDS, routePar, routeVehicle, routeYard, type RouteId } from '../sim/routes';
 import type { Job } from '../sim/Simulation';
-import { overloadMultiplier, type Clause } from '../sim/scoring';
+import { MODIFIER_IDS, overloadMultiplier, type Clause, type ModifierId } from '../sim/scoring';
 import { reputationBonus } from './company';
 
 export type { RouteId };
@@ -29,6 +29,13 @@ export interface Contract {
   readonly clause: Clause;
   /** Share of a sensible full load's value needed for three stars. */
   readonly ask: number;
+  /** What the client says afterwards: thrilled, and otherwise. Special clients only. */
+  readonly reply?: readonly [string, string];
+  readonly modifier?: ModifierId;
+  /** What's in the mystery box. */
+  readonly box?: BoxId;
+  /** The day this is the daily job for. */
+  readonly day?: string;
 }
 
 const HOUSE: readonly CargoKind[] = ['piano', 'fridge', 'tyres', 'barrel', 'barrel', 'vase', 'sofa', 'crate', 'crate', 'watermelon', 'watermelon'];
@@ -234,7 +241,7 @@ export const CONTRACTS: readonly Contract[] = [
     route: 'goose-alley', level: 7, cargo: ['crate', 'crate', 'crate', 'crate', 'sofa', 'barrel', 'barrel', 'drum', 'tyres'], rate: 3.8, ask: 0.55, clause: { kind: 'count', value: 6, pay: 880 },
   },
   {
-    id: 'gallery', client: 'The Upstairs Gallery', title: 'Art, at altitude', note: 'Vases. In a plane. With geese. You do you.',
+    id: 'upstairs', client: 'The Upstairs Gallery', title: 'Art, at altitude', note: 'Vases. In a plane. With geese. You do you.',
     route: 'goose-alley', level: 7, cargo: ['vase', 'sofa', 'vase', 'crate', 'vase', 'piano', 'crate', 'drum'], rate: 3.6, ask: 0.5, clause: { kind: 'careful', value: 70, pay: 960 },
   },
   {
@@ -269,6 +276,63 @@ export const CONTRACTS: readonly Contract[] = [
     id: 'four-founders', client: 'The Summit Founders Society', title: 'The founder ascends', note: 'The last three are at the bottom of something. Fourth time lucky.',
     route: 'thunderhead', level: 8, cargo: ['statue', 'container', 'container', 'drum', 'drum', 'boat'], rate: 4.4, ask: 0.5, clause: { kind: 'careful', value: 60, pay: 2900 },
   },
+
+  // Special clients, with cargo that has ideas of its own.
+  {
+    id: 'zoo', client: 'Valley Zoo', title: 'Do not wake Gerald', note: 'He is asleep. He weighs 220 kg. These facts are related.',
+    route: 'mill-lane', level: 2, cargo: ['bear', 'crate', 'vase', 'crate', 'barrel', 'sofa', 'watermelon'], rate: 1.35, ask: 0.55, clause: { kind: 'careful', value: 75, pay: 130 },
+    reply: ['Gerald slept through it, or made a friend. Either is fine.', 'Gerald would like to speak to whoever was driving.'],
+  },
+  {
+    id: 'birthday', client: 'Timothy, aged seven', title: 'The biggest party', note: 'MORE BALOONS PLEASE. Signed, Timothy.',
+    route: 'windmill-ridge', level: 2, cargo: ['balloons', 'balloons', 'piano', 'balloons', 'fridge', 'balloons', 'balloons', 'balloons', 'cake'], rate: 1.25, ask: 0.5, clause: { kind: 'heavy', value: 380, pay: 150 },
+    reply: ['BEST BIRTHDAY EVER. The dog can fly now.', 'It is ok. Mum says you tried. Mum says that a lot.'],
+  },
+  {
+    id: 'wedding', client: 'The Bunt–Pottle wedding', title: 'Three tiers of trouble', note: 'The cake took four days. The marriage took longer.',
+    route: 'mill-lane', level: 3, cargo: ['cake', 'sofa', 'vase', 'crate', 'crate', 'watermelon', 'vase', 'piano'], rate: 1.55, ask: 0.5, clause: { kind: 'careful', value: 80, pay: 240 },
+    reply: ['There was not a dry eye in the house, or a dent in the cake.', 'We cut it with a shovel. It was still lovely.'],
+  },
+  {
+    id: 'cat-lady', client: "Mrs Pottle's sister", title: 'They get along fine', note: 'The cat and the fish are old friends, she says. The fish has not confirmed.',
+    route: 'quarry-road', level: 3, cargo: ['cat', 'fridge', 'fishbowl', 'sofa', 'crate', 'crate', 'fishbowl'], rate: 1.6, ask: 0.5, clause: { kind: 'careful', value: 70, pay: 230 },
+    reply: ['Both alive! I mean, of course they are.', 'The fish has asked to live somewhere else.'],
+  },
+  {
+    id: 'scrapyard', client: 'Magnus Scrap', title: 'Attractive offer', note: 'If you pass any metal on the way, he says keep it. You will not have a choice.',
+    route: 'windmill-ridge', level: 3, cargo: ['magnet', 'barrel', 'barrel', 'fridge', 'barrel', 'crate', 'vase'], rate: 1.5, ask: 0.45, clause: { kind: 'count', value: 5, pay: 220 },
+    reply: ['Magnificent. That road sign was ours all along.', 'I had hoped for more metal. I always hope for more metal.'],
+  },
+  {
+    id: 'drive-in', client: 'Starlite Drive-In', title: 'Popcorn, unpopped', note: 'They would rather it popped here. The desert would rather it did not wait.',
+    route: 'lowbridge-canyon', level: 4, cargo: ['popcorn', 'popcorn', 'crate', 'vase', 'popcorn', 'barrel', 'fridge', 'popcorn'], rate: 2, ask: 0.5, clause: { kind: 'count', value: 5, pay: 300 },
+    reply: ['Warm, fluffy and slightly on fire. Five stars.', 'We found your truck by following the popcorn.'],
+  },
+  {
+    id: 'fairground', client: "Bixby's Travelling Fair", title: 'All of the fair', note: 'The bear is part of the act. The bear has not been told.',
+    route: 'cactus-crossing', level: 4, cargo: ['bear', 'popcorn', 'popcorn', 'magnet', 'car', 'drum', 'girder', 'balloons', 'balloons'], rate: 1.9, ask: 0.5, clause: { kind: 'heavy', value: 1700, pay: 460 },
+    reply: ['The crowd loved it. So did the bear, eventually.', 'The show must go on. Just not with that.'],
+  },
+  {
+    id: 'island-wedding', client: 'Isla Bonanza Weddings', title: 'Something borrowed', note: 'A cake, by sea, in this economy.',
+    route: 'lagoon-run', level: 4, cargo: ['cake', 'sofa', 'popcorn', 'piano', 'vase', 'balloons', 'barrel', 'barrel', 'crate'], rate: 2.2, ask: 0.5, clause: { kind: 'careful', value: 75, pay: 380 },
+    reply: ['The cake outlived the dance floor. Wonderful.', 'The top tier is being served to the turtles.'],
+  },
+  {
+    id: 'aquarium', client: 'The Reef Aquarium', title: 'Fish to the sea', note: 'Yes, they know. No, they do not want to discuss it. Ignore the cat.',
+    route: 'reef-road', level: 6, cargo: ['fishbowl', 'container', 'fishbowl', 'container', 'cat', 'drum', 'statue', 'fishbowl', 'car'], rate: 2.8, ask: 0.5, clause: { kind: 'careful', value: 70, pay: 1400 },
+    reply: ['The fish say thank you. The cat says nothing, meaningfully.', 'One of the fish has filed a complaint about the cat.'],
+  },
+  {
+    id: 'balloonist', client: 'Ascent & Daughters', title: 'Coals to Newcastle', note: 'Balloons, by plane. They assure us there is a reason.',
+    route: 'cumulus-hop', level: 7, cargo: ['balloons', 'balloons', 'piano', 'balloons', 'crate', 'cake', 'drum', 'sofa', 'barrel'], rate: 3.8, ask: 0.5, clause: { kind: 'careful', value: 80, pay: 860 },
+    reply: ['Splendid! We are going up in the world. Again.', 'They came down before you did.'],
+  },
+  {
+    id: 'circus-air', client: 'Spindrift Circus', title: 'Gerald takes the plane', note: 'He has a window seat and a cousin. Fly gently.',
+    route: 'jetstream', level: 8, cargo: ['bear', 'container', 'bear', 'car', 'popcorn', 'magnet', 'drum', 'cake', 'drum'], rate: 4, ask: 0.5, clause: { kind: 'careful', value: 75, pay: 2200 },
+    reply: ['Both bears rested, both pilots pale. Perfect.', 'Gerald has asked to go home by boat.'],
+  },
 ];
 
 const roundTo = (n: number, step: number): number => Math.round(n / step) * step;
@@ -280,7 +344,8 @@ export const tariffFor = (id: VehicleId): number => (id === 'pickup' ? LOAD_LIMI
 /** Star targets, from what a sensible full load would be worth. */
 export function starTargets(c: Contract): readonly [number, number, number] {
   const worth = c.cargo.reduce((s, k) => s + CARGO[k].pay, 0) * c.rate;
-  const kg = c.cargo.reduce((s, k) => s + CARGO[k].mass, 0);
+  // Priced for what's really in the yard, so a twist never moves the goalposts.
+  const kg = c.cargo.reduce((s, k) => s + CARGO[k].mass, 0) * (c.modifier === 'double' ? 2 : 1);
   const tariff = tariffFor(vehicleFor(c));
   const top = worth * overloadMultiplier(Math.min(kg, tariff * 1.77), tariff) * c.ask;
   return [roundTo(top * 0.3, 10), roundTo(top * 0.63, 25), roundTo(top, 25)];
@@ -288,7 +353,91 @@ export function starTargets(c: Contract): readonly [number, number, number] {
 
 export function toJob(c: Contract, reputation: number): Job {
   const yard = routeYard(c.route);
-  return { yard: layOut(c.cargo, yard.to - yard.from - 0.5), tariff: tariffFor(vehicleFor(c)), rate: c.rate, clause: c.clause, stars: starTargets(c), reputation: reputationBonus(reputation) };
+  const items = layOut(c.cargo, yard.to - yard.from - 0.5).map((i) => (i.kind === 'mystery' && c.box ? { ...i, box: c.box } : i));
+  return { ...(c.modifier && { modifier: c.modifier, limit: rushLimit(c.route) }), yard: items, tariff: tariffFor(vehicleFor(c)), rate: c.rate, clause: c.clause, stars: starTargets(c), reputation: reputationBonus(reputation) };
+}
+
+/** A number from 0 up to 1 that is always the same for the same words. */
+export function dice(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  h = Math.imul(h ^ (h >>> 15), 2246822507);
+  h = Math.imul(h ^ (h >>> 13), 3266489909);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+const choose = <T>(list: readonly T[], seed: string): T => list[Math.floor(dice(seed) * list.length)] as T;
+
+/** Seconds allowed for a rush job, with a little for the bay. */
+export const rushLimit = (id: RouteId): number => Math.round((routePar(id) * 0.95) / 5) * 5;
+
+/** Roads where running out of brakes is funny rather than fatal. */
+const ROLLS: readonly RouteId[] = ['mill-lane', 'windmill-ridge', 'quarry-road', 'timber-line', 'lowbridge-canyon'];
+const DELICATE: readonly CargoKind[] = ['vase', 'sofa', 'fishbowl', 'watermelon', 'cake', 'watermelon', 'vase', 'fishbowl', 'piano'];
+const DELICATE_BIG: readonly CargoKind[] = ['car', 'fishbowl', 'statue', 'cake', 'vase', 'boat', 'piano', 'vase'];
+
+/** Twists that make sense for a job. */
+export function twistsFor(c: Contract): readonly ModifierId[] {
+  const v = vehicleFor(c);
+  const { wing, hull } = VEHICLES[v];
+  return MODIFIER_IDS.filter((m) => {
+    if (m === 'nobrakes') return ROLLS.includes(c.route);
+    // Landing by instruments is a different game.
+    if (m === 'fog' || m === 'double') return !wing;
+    if (m === 'fragile') return !wing && !(hull && v === 'barge');
+    if (m === 'rush') return c.clause.kind !== 'rush';
+    return true;
+  });
+}
+
+export function twist(c: Contract, m: ModifierId, seed: string): Contract {
+  if (m === 'mystery') return { ...c, modifier: m, cargo: ['mystery', ...c.cargo.slice(0, 10)], box: choose(BOX_IDS, `${seed} box`) };
+  if (m === 'fragile') {
+    const v = vehicleFor(c);
+    return { ...c, modifier: m, cargo: v === 'pickup' || v === 'coaster' ? DELICATE : DELICATE_BIG, clause: { kind: 'careful', value: 70, pay: c.clause.pay } };
+  }
+  if (m === 'double' && c.clause.kind === 'heavy') return { ...c, modifier: m, clause: { ...c.clause, value: c.clause.value * 1.5 } };
+  return { ...c, modifier: m };
+}
+
+/** What a day's job pays compared with an ordinary one. */
+export const DAILY_RATE = 1.5;
+/** Company level from which there's a daily job. */
+export const DAILY_LEVEL = 2;
+const GUESTS: readonly CargoKind[] = ['bear', 'popcorn', 'balloons', 'cat', 'magnet', 'cake'];
+
+/** One job a day, worked out from the date, so everybody with the same company gets the same one. */
+export function dailyJob(day: string, level: number, owned: readonly VehicleId[] = ['pickup']): Contract | null {
+  if (level < DAILY_LEVEL) return null;
+  const open = CONTRACTS.filter((c) => c.level <= level && !c.reply && owned.includes(vehicleFor(c)));
+  const good = open.filter((c) => c.level >= level - 2);
+  const base = choose(good.length ? good : open, `${day} job`);
+  const guest = choose(GUESTS, `${day} guest`);
+  const extra: CargoKind[] = guest === 'cat' ? ['cat', 'fishbowl'] : guest === 'balloons' ? ['balloons', 'balloons'] : [guest];
+  const twists = twistsFor(base).filter((m) => m !== 'fragile');
+  const job = twist({ ...base, cargo: [...extra, ...base.cargo.slice(0, 9)], rate: base.rate * DAILY_RATE }, choose(twists, `${day} twist`), day);
+  return { ...job, id: 'daily', day };
+}
+
+/** The player's own calendar day. */
+export const today = (now = new Date()): string => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+const THRILLED = ['Everything arrived. I had prepared a speech in case it did not.', 'Beautiful. I shall tell both of my friends.', 'Perfect. Frankly, suspicious.', 'You can come again. Slowly, like this time.'] as const;
+const FINE = ['Close enough.', 'Most of it is here, and most of it is mine.', 'I have seen worse. Last week, also you.', 'We will call that a delivery.'] as const;
+const POOR = ['I ordered cargo, not a jigsaw.', 'Is the rest coming separately?', 'I will be writing a letter. A long one.', 'My expectations were low. Well done.'] as const;
+
+/** What the client says when you hand it over. */
+export function reply(c: Contract, stars: number, trips: number): string {
+  if (c.reply) return c.reply[stars >= 2 ? 0 : 1];
+  return choose(stars === 3 ? THRILLED : stars > 0 ? FINE : POOR, `${c.id} ${trips}`);
+}
+
+/** The board as pinned up: from level 2 one job has a twist, and from level 5 two do. */
+export function board(level: number, trips: number, owned: readonly VehicleId[] = ['pickup']): readonly Contract[] {
+  const jobs = offers(level, trips, owned);
+  if (level < 2) return jobs;
+  const plain = jobs.filter((c) => !c.reply);
+  const twisted = plain.filter((_, i) => (i + trips) % plain.length < (level >= 5 ? 2 : 1));
+  return jobs.map((c) => (twisted.includes(c) ? twist(c, choose(twistsFor(c), `${c.id} ${trips}`), `${c.id} ${trips}`) : c));
 }
 
 /** Three jobs on the board. The same company at the same point always sees the same ones. */
@@ -325,7 +474,7 @@ export const newVehicleAt = (level: number): VehicleId | null => (level > 1 ? (O
 export const summary = (cargo: readonly CargoKind[]): string => {
   const count = new Map<CargoKind, number>();
   for (const k of cargo) count.set(k, (count.get(k) ?? 0) + 1);
-  const plural: Partial<Record<CargoKind, string>> = { tyres: 'stacks of tyres', statue: 'giant statues' };
+  const plural: Partial<Record<CargoKind, string>> = { tyres: 'stacks of tyres', statue: 'giant statues', balloons: 'bunches of balloons', popcorn: 'boxes of popcorn', mystery: 'mystery boxes' };
   const text = [...count].map(([k, n]) => (n === 1 ? CARGO[k].name.toLowerCase() : `${n} ${plural[k] ?? `${CARGO[k].name.toLowerCase()}s`}`)).join(', ');
   return text.charAt(0).toUpperCase() + text.slice(1);
 };

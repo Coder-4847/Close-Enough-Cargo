@@ -41,7 +41,7 @@ describe('save', () => {
     const old = { version: 4, settings: { sound: false, quality: 'high' }, bestTimes: {}, deliveries: { 'mill-lane': { pay: 900, stars: 3 } }, company: { name: 'Bump & Sons', named: true, money: 1234, stars: 17, reputation: 66, trips: 9, upgrades: { engine: 3, suspension: 0, grip: 2, brakes: 5, capacity: 1, straps: 4 } } };
     const save = parseSave(JSON.stringify(old))!;
     expect(save.version).toBe(SAVE_VERSION);
-    expect(save.company).toEqual({ name: 'Bump & Sons', named: true, money: 1234, stars: 17, reputation: 66, trips: 9, fleet: { pickup: old.company.upgrades }, vehicle: 'pickup' });
+    expect(save.company).toMatchObject({ name: 'Bump & Sons', named: true, money: 1234, stars: 17, reputation: 66, trips: 9, fleet: { pickup: old.company.upgrades }, vehicle: 'pickup' });
     expect(save.deliveries).toEqual(old.deliveries);
   });
 

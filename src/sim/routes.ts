@@ -385,6 +385,7 @@ function createCrossing(id: SeaRouteId): Route {
 }
 
 export const routeVehicle = (id: RouteId): VehicleId => planOf(id).vehicle;
+export const routePar = (id: RouteId): number => planOf(id).par;
 export const routeYard = (id: RouteId): { from: number; to: number } => ROOM[planOf(id).vehicle].yard;
 export const ROAD_IDS = Object.keys(PLANS) as RoadId[];
 export const ROUTE_IDS: readonly RouteId[] = [...ROAD_IDS, ...SEA_IDS, ...AIR_IDS];

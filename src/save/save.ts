@@ -1,9 +1,12 @@
 import { cleanName, newCompany, type Company } from '../company/company';
+import { AWARD_IDS } from '../company/awards';
+import { DRIVER_IDS } from '../company/crew';
+import { PAINTS, TRINKETS } from '../company/style';
 import { MAX_LEVEL, NO_UPGRADES, UPGRADE_IDS } from '../company/upgrades';
 import { VEHICLE_IDS } from '../config/vehicles';
 import { QUALITY_SETTINGS, type QualitySetting } from '../render/quality';
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 const KEY = 'close-enough-cargo';
 const BACKUP_KEY = `${KEY}.corrupt`;
 
@@ -51,6 +54,8 @@ const migrations: Record<number, (old: Record<string, unknown>) => Record<string
   5: (old) => old,
   // Phase 7 added planes, the same way.
   6: (old) => old,
+  // Phase 8 added drivers, awards, paint and the daily job. Everyone starts with none.
+  7: (old) => old,
 };
 
 /** Reads any JSON into a valid save. Returns null if it can't be trusted. */
@@ -114,6 +119,18 @@ function readCompany(from: Record<string, unknown>, to: Company): void {
     to.fleet[v] = parts;
   }
   to.vehicle = VEHICLE_IDS.find((v) => v === from.vehicle && to.fleet[v]) ?? 'pickup';
+  const known = <T extends string>(v: unknown, all: readonly T[]): T[] => (Array.isArray(v) ? all.filter((id) => v.includes(id)) : []);
+  to.crew = known(from.crew, DRIVER_IDS);
+  to.paidAt = whole(from.paidAt, 1e14, 0);
+  to.awards = known(from.awards, AWARD_IDS);
+  to.wardrobe = known(from.wardrobe, [...PAINTS, ...TRINKETS].map((i) => i.id));
+  // Wearing something means owning it.
+  const wearing = <T extends string>(v: unknown, all: readonly { readonly id: T; readonly price: number }[], none: T): T =>
+    all.find((i) => i.id === v && (i.price === 0 || to.wardrobe.includes(i.id)))?.id ?? none;
+  to.paint = wearing(from.paint, PAINTS, 'factory');
+  to.trinket = wearing(from.trinket, TRINKETS, 'none');
+  to.daily = typeof from.daily === 'string' && /^\d{4}-\d\d-\d\d$/.test(from.daily) ? from.daily : '';
+  to.dailies = whole(from.dailies, 1e6, 0);
 }
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
