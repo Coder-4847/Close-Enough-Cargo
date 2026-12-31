@@ -386,8 +386,10 @@ body:not([data-device='touch']) .touch { display: none; }
   .dock .news::after { margin-left: 4px; width: 6px; height: 6px; }
   .stub i, .terms span:first-child { display: none; }
   .terms b:first-of-type { display: none; }
-  .goal { font-size: 13px; }
-  .goal .star { width: 8px; height: 8px; }
+  .job { padding: 0 10px 12px; }
+  .stub { margin: 0 -10px 10px; padding: 8px 10px 7px; }
+  .goal { font-size: 12px; }
+  .goal .star { width: 7px; height: 7px; }
   .goal b { margin-left: 2px; }
   .shop { grid-template-columns: 205px 1fr 215px; }
   .part { padding: 10px 12px 4px; }
@@ -400,8 +402,9 @@ body:not([data-device='touch']) .touch { display: none; }
   .shop .tab b { font-size: 15px; }
   .shop .tab span { font-size: 11px; }
   .road tr:nth-child(4) { display: none; }
-  .pin { min-width: 0; padding: 6px 9px; }
-  .pin b { font-size: 15px; }
+  .pin { min-width: 0; padding: 6px 8px; }
+  .pin span { white-space: nowrap; }
+  .pin b { font-size: 14px; }
   .road tr:nth-child(3) { display: none; }
 }
 

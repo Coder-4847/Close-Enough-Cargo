@@ -167,7 +167,7 @@ function start(): void {
     const { innerWidth: w, innerHeight: h } = window;
     if (screen === 'workshop') {
       // The truck fills the gap between the two panels.
-      const gap = Math.max(w - Math.min(w * 0.58, 700), 240);
+      const gap = h <= 460 && w <= 760 ? w - 468 : Math.max(w - Math.min(w * 0.58, 700) - 56, 240);
       const { spec } = sim.truck;
       const from = Math.min(spec.rear, spec.bed.from);
       const long = spec.nose - from + 0.6;

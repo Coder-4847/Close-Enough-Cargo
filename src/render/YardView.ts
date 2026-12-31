@@ -61,7 +61,8 @@ export class YardView {
     const bayY = route.heightAt(info.bay.from + 2);
     this.slab(info.yard.from - 1.8, info.pad, floor);
     this.slab(info.bay.from, info.bay.to, bayY);
-    this.garage((info.yard.from + info.yard.to) / 2 - 0.4, floor);
+    // The same spot whatever is being loaded: the rest of the base is built around it.
+    this.garage(-10.4, floor);
     this.rail(info.yard.from - 1.2, info.pad - 0.4, floor);
     this.bay(info.bay.from, info.bay.to, bayY);
     this.group.add(this.b.build());
