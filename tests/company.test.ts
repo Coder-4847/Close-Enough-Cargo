@@ -118,19 +118,21 @@ describe('upgrades', () => {
     expect(base).toEqual(createTuning());
   });
 
-  const from = (u: Partial<Upgrades>, use: (s: Simulation) => void): Simulation => {
-    const s = new Simulation(mill, tuned(u));
+  /** An empty truck, ready to go, on a road with this much friction. */
+  const ready = (u: Partial<Upgrades>, friction: number): Simulation => {
+    const t = tuned(u);
+    t.world.groundFriction = friction;
+    const s = new Simulation(mill, t);
     s.phase = 'driving';
-    use(s);
     return s;
   };
-  const speedAfter = (u: Partial<Upgrades>, seconds: number): number =>
-    from(u, (s) => {
-      for (let i = 0; i < seconds * STEP_HZ; i++) s.step({ gas: 1, brake: 0, tilt: 0 });
-    }).truck.forwardSpeed;
-  const brakingDistance = (u: Partial<Upgrades>): number => {
-    const s = new Simulation(mill, tuned(u));
-    s.phase = 'driving';
+  const speedAfter = (u: Partial<Upgrades>, seconds: number, friction = 1): number => {
+    const s = ready(u, friction);
+    for (let i = 0; i < seconds * STEP_HZ; i++) s.step({ gas: 1, brake: 0, tilt: 0 });
+    return s.truck.forwardSpeed;
+  };
+  const brakingDistance = (u: Partial<Upgrades>, friction = 1): number => {
+    const s = ready(u, friction);
     while (s.truck.forwardSpeed < 12) s.step({ gas: 1, brake: 0, tilt: 0 });
     const x = s.truck.chassis.body.getPosition().x;
     while (s.truck.forwardSpeed > 0.5) s.step({ gas: 0, brake: 1, tilt: 0 });
@@ -140,8 +142,9 @@ describe('upgrades', () => {
   it('can be felt from the first level', () => {
     expect(speedAfter({ engine: 1 }, 2)).toBeGreaterThan(speedAfter({}, 2) * 1.1);
     expect(brakingDistance({ brakes: 1 })).toBeLessThan(brakingDistance({}) * 0.9);
-    // More engine than the tyres can hold: rubber now makes the difference.
-    expect(speedAfter({ engine: 3, grip: 2 }, 2)).toBeGreaterThan(speedAfter({ engine: 3 }, 2) * 1.05);
+    // Tyres earn their money on loose ground.
+    expect(brakingDistance({ grip: 1 }, 0.32)).toBeLessThan(brakingDistance({}, 0.32) * 0.93);
+    expect(speedAfter({ engine: 2, grip: 1 }, 2, 0.32)).toBeGreaterThan(speedAfter({ engine: 2 }, 2, 0.32) * 1.05);
     const sag = (u: Partial<Upgrades>): number => {
       const s = new Simulation(mill, tuned(u));
       const empty = s.truck.rear.compression;

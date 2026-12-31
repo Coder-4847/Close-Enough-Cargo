@@ -69,7 +69,7 @@ export class Simulation {
     readonly job: Job | null = null,
   ) {
     this.physics = new PhysicsWorld(tuning.world.gravity);
-    this.physics.addGround(route.points(), tuning.world.groundFriction);
+    this.physics.addGround(route.points(), tuning.world.groundFriction * (route.delivery?.surface.friction ?? 1));
     this.physics.addWall(route.startX + 8, route.heightAt(route.startX + 8), 40);
     this.physics.addWall(route.endX - 8, route.heightAt(route.endX - 8), 40);
     this.truck = new Truck(this.physics, tuning, route.spawnX, route.heightAt(route.spawnX));

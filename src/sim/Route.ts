@@ -74,6 +74,7 @@ export interface DeliveryInfo {
   readonly bay: { readonly from: number; readonly to: number };
   /** Seconds. Arriving sooner earns a time bonus. */
   readonly par: number;
+  readonly surface: { readonly name: string; /** 1 is dry tarmac. */ readonly friction: number };
   /** Total pay needed for one, two and three stars. */
   readonly stars: readonly [number, number, number];
 }
@@ -150,6 +151,7 @@ export function createMillLane(): Route {
     yard: { from: -17, to: -3.6 },
     bay,
     par: 48,
+    surface: { name: 'Dry tarmac', friction: 1 },
     stars: [250, 550, 875],
   });
 }
@@ -163,7 +165,7 @@ export function createWindmillRidge(): Route {
   b.mark('Second wind').to(15, 18).hold(20).to(0, 14).to(-11, 18).hold(16).to(0, 18).to(0, 26);
   const bay = { from: b.x, to: b.x + 17 };
   b.to(0, 52);
-  return new Route('windmill-ridge', 'Windmill Ridge', b, bay.from + 5, { yard: { from: -17, to: -3.6 }, bay, par: 56, stars: [250, 550, 875] });
+  return new Route('windmill-ridge', 'Windmill Ridge', b, bay.from + 5, { yard: { from: -17, to: -3.6 }, bay, par: 56, surface: { name: 'Damp tarmac', friction: 0.6 }, stars: [250, 550, 875] });
 }
 
 /** Rough, stepped and rude. Rewards suspension, tyres and straps. */
@@ -176,7 +178,7 @@ export function createQuarryRoad(): Route {
   b.mark('Last blast').to(12, 14).hold(3).ledge(0.9, -8).to(-6, 12).to(0, 18).washboard(22, 4.4, 0.18).to(0, 26);
   const bay = { from: b.x, to: b.x + 17 };
   b.to(0, 52);
-  return new Route('quarry-road', 'Quarry Road', b, bay.from + 5, { yard: { from: -17, to: -3.6 }, bay, par: 52, stars: [250, 550, 875] });
+  return new Route('quarry-road', 'Quarry Road', b, bay.from + 5, { yard: { from: -17, to: -3.6 }, bay, par: 52, surface: { name: 'Loose gravel', friction: 0.32 }, stars: [250, 550, 875] });
 }
 
 /** Every delivery road, easiest first. */

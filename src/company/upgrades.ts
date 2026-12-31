@@ -43,7 +43,7 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
     about: 'Less spinning on hills, less sliding into the bay.',
     parts: ['Tyres with tread', 'All-terrains', 'Wide all-terrains', 'Mud tyres', 'Quarry tyres'],
     apply: (t, n) => {
-      t.wheels.grip += n * 0.17;
+      t.wheels.grip += n * 0.2;
     },
   },
   brakes: {
