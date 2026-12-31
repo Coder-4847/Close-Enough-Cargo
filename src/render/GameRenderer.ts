@@ -15,7 +15,9 @@ import { Post } from './Post';
 import { QUALITY, type Quality, type QualityName } from './quality';
 import { installGrade, shared } from './shading';
 import { TruckView } from './TruckView';
-import { WorldView } from './WorldView';
+import { disposeAll, WorldView } from './WorldView';
+import type { BaseLook } from './YardView';
+import type { Upgrades } from '../company/upgrades';
 
 const FOV = 30;
 const SHADOW_SPAN = 30;
@@ -42,7 +44,8 @@ export class GameRenderer {
   private post: Post | null = null;
   private world: WorldView | null = null;
   /** Last route's scenery, kept until the new one is drawn, so shared shaders aren't compiled twice. */
-  private retired: WorldView | null = null;
+  private readonly retired: THREE.Object3D[] = [];
+  private look: BaseLook = { name: 'Close Enough Cargo', level: 1 };
   private route: Route | null = null;
   private time = 0;
   /** Share of the view width to slide the truck right, clear of the menu card. */
@@ -123,15 +126,35 @@ export class GameRenderer {
     if (this.route === route) return;
     if (this.world) {
       this.scene.remove(this.world.group);
-      this.retired?.dispose();
-      this.retired = this.world;
+      this.retired.push(this.world.group);
     }
     this.route = route;
-    this.world = new WorldView(route);
+    this.world = new WorldView(route, this.look);
     this.world.setQuality(this.quality);
-    this.workshop.intensity = this.world.yard ? 9 : 0;
-    if (this.world.yard) this.workshop.position.copy(this.world.yard.workshop);
+    this.lightWorkshop();
     this.scene.add(this.world.group);
+  }
+
+  private lightWorkshop(): void {
+    const yard = this.world?.yard;
+    this.workshop.intensity = yard ? 9 : 0;
+    if (yard) this.workshop.position.copy(yard.workshop);
+  }
+
+  /** Company name, level and truck parts, all as they stand now. */
+  dressUp(look: BaseLook, upgrades: Readonly<Upgrades>): void {
+    this.truck.equip(upgrades, look.name);
+    this.cargo.strapLevel = upgrades.straps;
+    if (look.name === this.look.name && look.level === this.look.level) return;
+    this.look = look;
+    const old = this.world?.rebuildYard(look);
+    if (old) this.retired.push(old);
+    this.lightWorkshop();
+  }
+
+  /** A puff of dust, for when something new turns up. */
+  celebrate(points: readonly { readonly x: number; readonly y: number; readonly z?: number }[], power = 0.6): void {
+    for (const p of points) this.particles.burst(p.x, p.y, power, p.z ?? 1);
   }
 
   /** Screen pixels to the flat plane the game is played on. */
@@ -199,7 +222,7 @@ export class GameRenderer {
     const driving = sim.phase !== 'loading';
     const work = driving ? truck.throttle : 0;
     if (driving && Math.random() < (0.05 + work * 0.16) * amount) {
-      const { x, y, z } = TruckView.exhaust;
+      const { x, y, z } = this.truck.exhaust;
       const p = body.getWorldPoint({ x, y });
       const v = body.getLinearVelocity();
       const a = body.getAngle();
@@ -261,6 +284,33 @@ export class GameRenderer {
     this.renderer.toneMappingExposure = m.exposure;
   }
 
+  /** Something to look at instead of the truck in play: the whole base, or the truck up close. */
+  focus: { readonly x: number; readonly y: number; readonly distance: number } | null = null;
+  private lastFocus = { x: 0, y: 0, distance: 20 };
+  private focusing = 0;
+
+  /** Jump to the focus instead of gliding. */
+  settleFocus(): void {
+    this.focusing = this.focus ? 1 : 0;
+    if (this.focus) this.lastFocus = { ...this.focus };
+  }
+
+  private framed<V extends { x: number; y: number; distance: number }>(view: V, dt: number): V {
+    const ease = 1 - Math.exp(-5 * dt);
+    this.focusing += ((this.focus ? 1 : 0) - this.focusing) * ease;
+    if (this.focus) for (const k of ['x', 'y', 'distance'] as const) this.lastFocus[k] += (this.focus[k] - this.lastFocus[k]) * ease;
+    if (this.focusing < 0.001) return view;
+    const k = this.focusing;
+    const f = this.lastFocus;
+    return { ...view, x: view.x + (f.x - view.x) * k, y: view.y + (f.y - view.y) * k, distance: view.distance + (f.distance - view.distance) * k };
+  }
+
+  /** Camera distance that fits this many metres across the screen, or this many up and down. */
+  distanceFor(width: number, height: number): number {
+    const tan = Math.tan((FOV * Math.PI) / 360);
+    return Math.max(width / (2 * tan * this.camera.aspect), height / (2 * tan));
+  }
+
   render(sim: Simulation, alpha: number, dt: number): void {
     this.time += dt;
     this.light(sim, dt);
@@ -268,8 +318,9 @@ export class GameRenderer {
     const crane = sim.phase === 'loading' ? sim.crane : null;
     this.cargo.update(dt, alpha, crane?.candidate ?? null);
     this.cargo.showLanding(crane?.held ?? null, crane?.landing ?? null, alpha);
+    this.cargo.showStraps(sim.truck, alpha);
     this.groundShadows(sim, alpha);
-    const view = this.rig.view(alpha);
+    const view = this.framed(this.rig.view(alpha), dt);
     // Narrow screens pull back so the same stretch of road stays visible.
     const fit = sim.phase === 'loading' ? 1 : Math.max(1, 1.55 / this.camera.aspect);
     const distance = view.distance * fit;
@@ -277,7 +328,7 @@ export class GameRenderer {
     this.shift += (this.menuShift - this.shift) * (1 - Math.exp(-6 * dt));
     const lookX = view.x - this.shift * width;
     const lookY = view.y + LOOK_LIFT + view.dip;
-    this.camera.position.set(lookX, lookY + this.tuning.camera.height, distance);
+    this.camera.position.set(lookX, lookY + this.tuning.camera.height * Math.min(distance / 20, 1), distance);
     this.camera.lookAt(lookX, lookY, 0);
     this.world?.update(this.mood, this.time, this.camera.position, crane, alpha);
     this.placeSun(view.x, view.y);
@@ -291,8 +342,7 @@ export class GameRenderer {
     this.renderer.info.reset();
     if (this.post) this.post.render(this.mood.exposure, this.time);
     else this.renderer.render(this.scene, this.camera);
-    this.retired?.dispose();
-    this.retired = null;
+    this.retired.splice(0).forEach(disposeAll);
   }
 
   /** Moves the sun with the camera in whole shadow texels, so edges don't crawl. */

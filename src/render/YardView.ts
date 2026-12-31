@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Crane } from '../sim/Crane';
 import type { DeliveryInfo, Route } from '../sim/Route';
 import { texture } from './assets';
+import { neglect, office, roofSign, secondBay, warehouse, type StageTools } from './baseStages';
 import { Baker, hash, rbox, slabOf, tube } from './Baker';
 import { PALETTE } from './palette';
 import { chrome, lamp, NOISE, paint, patch, plain } from './shading';
@@ -26,6 +27,12 @@ function concrete(): THREE.MeshStandardMaterial {
   });
 }
 
+export interface BaseLook {
+  readonly name: string;
+  /** Company level, 1 to 6. The base grows with it. */
+  readonly level: number;
+}
+
 /** Garage, overhead crane and delivery depot. */
 export class YardView {
   readonly group = new THREE.Group();
@@ -46,7 +53,7 @@ export class YardView {
   private readonly bulb = lamp('#fff2d2', '#ffc878', 14, 0.35);
   private readonly concrete = concrete();
 
-  constructor(route: Route, info: DeliveryInfo) {
+  constructor(route: Route, info: DeliveryInfo, private readonly look: BaseLook) {
     const floor = route.heightAt(route.spawnX);
     this.railY = floor + 6.6;
     this.parkedX = info.yard.from + 3;
@@ -101,6 +108,8 @@ export class YardView {
 
   private garage(x: number, floor: number): void {
     const { b } = this;
+    const { level } = this.look;
+    const name = this.look.name.toUpperCase();
     const z = -7.2;
     const front = z + 2.5;
     const y = floor;
@@ -138,8 +147,8 @@ export class YardView {
     }
     b.add(tube(0.07, 12.9, 'x', 12), this.dark, [x, y + 4.6, front + 0.34]);
     for (const s of [left + 0.42, right - 0.42]) b.add(tube(0.055, 4.4, 'y', 12), this.dark, [s, y + 2.4, front + 0.18]);
-    b.add(tube(0.2, 1.0, 'y', 20), this.dark, [x - 3.6, y + 6.3, z]);
-    b.add(new THREE.ConeGeometry(0.32, 0.25, 20), this.dark, [x - 3.6, y + 6.95, z]);
+    b.add(tube(0.2, 1.0, 'y', 20), this.dark, [x - 4.6, y + 6.1, z - 1]);
+    b.add(new THREE.ConeGeometry(0.32, 0.25, 20), this.dark, [x - 4.6, y + 6.75, z - 1]);
 
     // Inside: workbench, shelves, a tyre rack and one warm bulb.
     const inside = plain('#7c6a4f', 0.95);
@@ -171,8 +180,8 @@ export class YardView {
 
     // Big sign
     b.add(rbox(8, 0.98, 0.14, 0.05), this.red, [x, y + 4.18, front + 0.16]);
-    this.face(lettering('CLOSE ENOUGH CARGO', 7.7, 0.78, PALETTE.cream, PALETTE.paintDark, { wear: 0.35 }), 7.7, 0.78, x, y + 4.18, front + 0.236);
-    for (const s of [-2.9, 0, 2.9]) this.swanNeck(x + s, y + 4.66, front + 0.12);
+    this.face(lettering(name, 7.7, 0.78, PALETTE.cream, PALETTE.paintDark, { wear: 0.35 }), 7.7, 0.78, x, y + 4.18, front + 0.236);
+    if (level >= 2) for (const s of [-2.9, 0, 2.9]) this.swanNeck(x + s, y + 4.66, front + 0.12);
 
     // Yard clutter along the wall
     const drum = paint(PALETTE.teal, { wear: 0.8, dirt: 0.4, dirtTop: y + 0.4, scale: 2 });
@@ -181,12 +190,15 @@ export class YardView {
       for (const h of [0.05, 0.33, 0.62, 0.89]) b.add(new THREE.TorusGeometry(0.303, 0.018, 8, 32), drum, [x + dx, y + 0.02 + h, front + dz], [Math.PI / 2, 0, 0]);
     }
     const pallet = plain('#a98a60', 0.95);
-    for (let i = 0; i < 3; i++) {
+    // Bay two takes the pallets' spot.
+    if (level < 3) for (let i = 0; i < 3; i++) {
       for (let k = 0; k < 5; k++) b.add(rbox(1.2, 0.03, 0.14, 0.008), pallet, [x + 6.9, y + 0.15 + i * 0.16, front + 0.35 + k * 0.2], [0, i * 0.06, 0]);
       for (const s of [-0.5, 0, 0.5]) b.add(rbox(0.1, 0.1, 0.95, 0.01), pallet, [x + 6.9 + s, y + 0.08 + i * 0.16, front + 0.75], [0, i * 0.06, 0]);
     }
-    // Petrol pump
-    const px = x + 8.7;
+    this.extend(x, y, z, front, name);
+    if (level < 2) return;
+    // Petrol pump. Bay two pushes it along the wall.
+    const px = level >= 3 ? x + 12.9 : x + 8.7;
     const pz = front + 0.4;
     b.add(rbox(0.9, 0.16, 0.8, 0.03), trim, [px, y + 0.08, pz]);
     b.add(rbox(0.62, 1.5, 0.46, 0.09), this.red, [px, y + 0.9, pz]);
@@ -196,6 +208,23 @@ export class YardView {
     b.add(new THREE.SphereGeometry(0.24, 28, 20), lamp('#f6e6c0', '#ffd28a', 3.2, 0.12), [px, y + 1.9, pz]);
     const hose = new THREE.CatmullRomCurve3([[0.31, 1.05, 0], [0.55, 0.6, 0.1], [0.5, 0.35, 0.15], [0.38, 0.75, 0.12], [0.35, 0.95, 0.1]].map(([a, h, c]) => new THREE.Vector3(px + a!, y + h!, pz + c!)));
     b.add(new THREE.TubeGeometry(hose, 40, 0.028, 10), plain(PALETTE.rubber, 0.8));
+  }
+
+  /** Whatever the company has earned so far. */
+  private extend(x: number, y: number, z: number, front: number, name: string): void {
+    const { level } = this.look;
+    const tools: StageTools = {
+      b: this.b, cream: this.cream, red: this.red, dark: this.dark, concrete: this.concrete, pane: this.pane, bulb: this.bulb,
+      window: (...a) => this.window(...a),
+      swanNeck: (...a) => this.swanNeck(...a),
+      face: (...a) => this.face(...a),
+      lettering: (text, w, h, back, ink) => lettering(text, w, h, back, ink, { wear: 0.3 }),
+    };
+    if (level < 2) neglect(tools, x, y, front);
+    if (level >= 3) secondBay(tools, x + 8.55, y, z);
+    if (level >= 4) office(tools, x + 8.55, y, z);
+    if (level >= 5) warehouse(tools, x + 21.2, y, -9.4, name);
+    if (level >= 6) this.group.add(roofSign(tools, x - 1.4, y + 6.35, z + 0.4, name));
   }
 
   private rail(from: number, to: number, floor: number): void {

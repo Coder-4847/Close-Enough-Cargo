@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 3 (The visual target). Waiting for the owner to say "next" before starting Phase 4.
+**Current phase:** 4 (The tycoon). Waiting for the owner to say "next" before starting Phase 5.
 
 ## Decisions
 - Layers: `sim` and `physics` never import rendering, UI or the DOM. `render` reads the simulation and never writes to it.
@@ -10,7 +10,7 @@
 - Planck wheel joints have no travel limit, so bump stops are an extra force in `Truck.drive`.
 - In the air, gas lifts the nose and brake drops it (`air.pedalPitch`). This is what makes flooring it risky.
 - Only the landing thud makes sound so far. Engine and the rest belong to Phase 9.
-- System fonts for now. Good web fonts are usually OFL, not CC0, so ask the owner before Phase 4.
+- System fonts for now. Good web fonts are usually OFL, not CC0, so ask the owner before adding any.
 - Pages uses relative asset URLs (`base: './'`).
 
 - Mill Lane is the delivery route. The Phase 1 route lives on as "Test drive".
@@ -20,8 +20,22 @@
 - Damage uses the speed change of a hit (impulse / mass), minus a per-item toughness. Resting weight never counts.
 - The overload multiplier uses the weight that arrives, so spilled ballast earns nothing.
 - `chassis.wheelie` is a deliberate cheat: true physics alone never lifted the nose with a tail-heavy load.
-- Stars are pay targets: $250, $600 and $1,000 on Mill Lane.
+- Stars are pay targets, worked out per contract from what a sensible load is worth.
 - Save version 2 adds `deliveries`. Version 1 saves migrate.
+
+## How the company works (Phase 4)
+- `src/company` is pure rules: `company.ts` (money, stars, reputation, six levels), `upgrades.ts` (six lines, five levels), `contracts.ts` (14 jobs, a board of three that changes after every delivery).
+- Stars from every delivery add up and set the company level (0, 3, 8, 16, 28, 44). Levels open roads and add to the base.
+- Reputation (0 to 100, starts at 40) moves with the stars earned and adds up to 20% to the pay.
+- `fit(base, levels, out)` turns base tuning plus upgrades into the truck's tuning. The debug sliders change the base.
+- Capacity adds overload leaves that only push once the truck sags below its empty height. A stiffer spring instead made the piano land hard.
+- Roads have a surface: dry tarmac 1.0, damp tarmac 0.6, loose gravel 0.32. That is what makes tyres worth buying.
+- Straps are capped springs in `CargoItem.holdDown`. Past the limit they snap for the rest of the trip.
+- `truckKit.ts` holds the parts you can see, `baseStages.ts` the buildings. Tyres get wider and blockier but never taller, so the drawn wheel is the wheel that rolls.
+- Changing road rebuilds the scenery behind a title card (`ui.veil`).
+- Menus move the highlight to the nearest control in the pressed direction, measured on screen. The `company` playtest proves arrow keys reach every button.
+- Windmill Ridge and Quarry Road were built early so the board and map are real. They count towards Phase 5's six pickup routes.
+- Save version 4 adds `company`. Older saves get their best delivery pay as starting money and up to three stars.
 
 ## How the look works (Phase 3)
 - `Mood` blends three times of day: morning (0), golden hour (1), dusk (2). Deliveries run from 0.1 to 1.2, the test drive from 0.6 to 2. The menu holds 0.8.
@@ -36,6 +50,11 @@
 - `?quality=ultra` forces a preset for one visit. `?fast` draws small and only every tenth frame, for the automated playtest.
 - Run playtest scenarios at most two at a time here. More, and they starve each other and fail.
 
+## Tuning notes (Phase 4)
+- Upgrades cost $350, $750, $1,500, $2,800 and $5,000 in every line. A stock Mill Lane run pays about $600.
+- Starter grip went from 1.35 to 1.1 so tyres matter. At 1.0 the gas-only run finished the test route, which breaks a Phase 1 rule.
+- Brakes past the tyres' grip do nothing, so the brake steps stay small (16% each). The stats test fails if any level stops helping.
+
 ## Tuning notes (Phase 2)
 - Safe weight 350 kg, "are you serious?" from 600 kg. The whole yard weighs about 900 kg.
 - Same five-item stack: about $915 driven gently, about $515 driven flat out.
@@ -47,7 +66,7 @@
 - Proving Ground times: about 55 s careful, 44 s normal, 36 s fast with air control. Holding the gas flips the truck.
 
 ## Known issues
-- Tags can't be pushed from the cloud session (HTTP 403). `phase-1` belongs on `187eeed`. `phase-2` belongs on the deployed Phase 2 commit, `8335dc1`.
+- Tags can't be pushed from the cloud session (HTTP 403). `phase-1` belongs on `187eeed`. `phase-2` belongs on the deployed Phase 2 commit, `8335dc1`. `phase-3` belongs on `f697398`.
 - The horn from the controls table isn't built yet. It needs a phase: suggest Phase 9 with the other sounds.
 - Real frame rates are unmeasured: the cloud machine has no graphics card.
 - No gameplay bugs confirmed. Real phones, real controllers, rumble, Firefox and Safari are untested.

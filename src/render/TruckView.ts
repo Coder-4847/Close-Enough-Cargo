@@ -1,24 +1,31 @@
 import * as THREE from 'three';
+import { NO_UPGRADES, type Upgrades } from '../company/upgrades';
 import { PICKUP } from '../config/tuning';
 import type { Truck } from '../sim/Truck';
-import { Baker, rbox, slabOf, tube, type Vec3 } from './Baker';
+import { Baker, rbox, slabOf, tube } from './Baker';
 import { PALETTE } from './palette';
 import { chrome, lamp, paint, plain } from './shading';
-import { lettering } from './textures';
+import { canvasTexture, DISPLAY, lettering } from './textures';
+import { bodyKit, buildAxle, buildDiscs, HALF, type TruckMaterials } from './truckKit';
 
-const HALF = 0.92;
 const ARCH = 0.53;
 const ARCH_Y = -0.38;
 
 /** The pickup. Its outline matches its colliders, so cargo rests on what you see. */
 export class TruckView {
   readonly group = new THREE.Group();
-  /** Tail pipe in body space. */
-  static readonly exhaust = { x: PICKUP.rear - 0.12, y: -0.3, z: 0.62 };
+  /** Tail pipe in body space. Moves up when stacks are fitted. */
+  exhaust = { x: PICKUP.rear - 0.12, y: -0.3, z: 0.62 };
   private readonly body = new THREE.Group();
   private readonly driver = new THREE.Group();
-  private readonly wheels: [THREE.Group, THREE.Group];
+  private readonly wheels: readonly [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
+  private readonly discs: readonly [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
   private readonly springs: THREE.Mesh[] = [];
+  private readonly dampers: THREE.Mesh[] = [];
+  private readonly kit = new THREE.Group();
+  private readonly doors: { mesh: THREE.Mesh; material: THREE.MeshStandardMaterial }[] = [];
+  private fitted = '';
+  private springWidth = 1;
   private readonly brakeLight = new THREE.MeshStandardMaterial({ color: '#8c1d13', emissive: '#ff2d14', emissiveIntensity: 0, roughness: 0.25 });
   private readonly reverseLight = new THREE.MeshStandardMaterial({ color: '#d8d4c8', emissive: '#fff0d8', emissiveIntensity: 0, roughness: 0.25 });
   private readonly beam: THREE.SpotLight;
@@ -31,9 +38,10 @@ export class TruckView {
   constructor() {
     this.buildBody();
     this.buildDriver();
-    this.wheels = [this.buildAxle(), this.buildAxle()];
-    this.group.add(this.body, ...this.wheels);
+    this.body.add(this.kit);
+    this.group.add(this.body, ...this.wheels, ...this.discs);
     this.buildSprings();
+    this.equip(NO_UPGRADES, 'Close Enough Cargo');
     this.beam = new THREE.SpotLight('#ffdf9e', 0, 34, 0.42, 0.75, 1.3);
     this.beam.position.set(PICKUP.nose, 0.15, 0.3);
     this.beam.target.position.set(PICKUP.nose + 12, -1.4, 0);
@@ -124,13 +132,13 @@ export class TruckView {
       for (let i = 0; i < 4; i++) b.add(rbox(0.13, 0.018, 0.014, 0.006), dark, [1.04, 0.05 + i * 0.045, z]);
       b.add(rbox(0.09, 0.05, 0.025, 0.012), lamp('#d9822a', '#ff9a34', 3.5, 0.12), [p.nose - 0.12, 0.08, s * (HALF - 0.0)]);
     }
-    const badge = lettering('CLOSE ENOUGH', 0.7, 0.15, '#fff', PALETTE.cream, { clear: true, wear: 0.4, resolution: 420 });
-    const under = lettering('CARGO CO.', 0.46, 0.13, '#fff', PALETTE.cream, { clear: true, wear: 0.4, resolution: 420 });
-    for (const s of [-1, 1]) for (const [map, w, h, y] of [[badge, 0.68, 0.145, 0.085], [under, 0.42, 0.119, -0.055]] as const) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.5 }));
-      m.position.set(0.465, y, s * (HALF + 0.006));
-      if (s < 0) m.rotation.y = Math.PI;
-      this.body.add(m);
+    for (const side of [-1, 1]) {
+      const material = new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.5 });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.74, 0.27), material);
+      mesh.position.set(0.465, 0.03, side * (HALF + 0.006));
+      if (side < 0) mesh.rotation.y = Math.PI;
+      this.body.add(mesh);
+      this.doors.push({ mesh, material });
     }
 
     this.buildCab(b);
@@ -246,44 +254,32 @@ export class TruckView {
     this.body.add(this.driver);
   }
 
-  private buildAxle(): THREE.Group {
-    const axle = new THREE.Group();
-    const r = PICKUP.wheelRadius;
-    const rubber = plain('#1e1f21', 0.92);
-    const rim = paint(PALETTE.cream, { wear: 0.35, dirt: 0, scale: 3, clearcoat: 0.4 });
-    const b = new Baker();
-    const profile = [[0.22, -0.1], [0.25, -0.13], [r - 0.07, -0.145], [r - 0.02, -0.12], [r - 0.012, -0.06], [r - 0.012, 0.06], [r - 0.02, 0.12], [r - 0.07, 0.145], [0.25, 0.13], [0.22, 0.1]].map(([x, y]) => new THREE.Vector2(x, y));
-    const tyre = new THREE.LatheGeometry(profile, 56).rotateX(Math.PI / 2);
-    for (const s of [-1, 1]) {
-      const at = (x: number, y: number, z: number): Vec3 => [x, y, s * (0.76 + z)];
-      b.add(tyre, rubber, at(0, 0, 0));
-      // Tread blocks, staggered
-      for (let i = 0; i < 34; i++) for (const row of [-1, 1]) {
-        const t = ((i + (row > 0 ? 0.5 : 0)) / 34) * Math.PI * 2;
-        b.add(new THREE.BoxGeometry(0.024, 0.052, 0.115), rubber, at(Math.cos(t) * (r - 0.012), Math.sin(t) * (r - 0.012), row * 0.066), [0, 0, t]);
-      }
-      // Whitewall, dish, slots and hub cap
-      b.add(new THREE.RingGeometry(0.262, 0.31, 56), plain('#e6dcc4', 0.8), at(0, 0, 0.1445), [0, s > 0 ? 0 : Math.PI, 0]);
-      const dish = [[0, 0.055], [0.1, 0.06], [0.145, 0.045], [0.19, 0.035], [0.215, 0.09], [0.245, 0.115], [0.252, 0.12]].map(([x, y]) => new THREE.Vector2(x, y));
-      const face = new THREE.LatheGeometry(dish, 48).rotateX(Math.PI / 2);
-      b.add(face, this.rimSide(rim), at(0, 0, 0), s > 0 ? [0, 0, 0] : [0, Math.PI, 0]);
-      for (let i = 0; i < 8; i++) {
-        const t = (i / 8) * Math.PI * 2;
-        b.add(rbox(0.045, 0.062, 0.02, 0.009), this.dark, at(Math.cos(t) * 0.178, Math.sin(t) * 0.178, 0.034), [0, 0, t]);
-      }
-      for (let i = 0; i < 5; i++) {
-        const t = (i / 5) * Math.PI * 2 + 0.3;
-        b.add(tube(0.014, 0.03, 'z', 6), this.chrome, at(Math.cos(t) * 0.118, Math.sin(t) * 0.118, 0.063));
-      }
-      b.add(new THREE.SphereGeometry(0.078, 28, 16), this.chrome, at(0, 0, 0.058), [0, 0, 0], [1, 1, 0.6]);
-      // A chip of red on the cap makes slow rolling easy to read.
-      b.add(rbox(0.05, 0.018, 0.012, 0.005), this.red, at(0.032, 0, 0.099));
+  /** Fits upgrade parts and paints the company name on the doors. Only rebuilds what changed. */
+  equip(u: Readonly<Upgrades>, name: string): void {
+    const key = JSON.stringify([u, name]);
+    if (key === this.fitted) return;
+    this.fitted = key;
+    const m: TruckMaterials = { red: this.red, cream: this.cream, chrome: this.chrome, dark: this.dark };
+    const swap = (holder: THREE.Group, part: THREE.Group | null): void => {
+      holder.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
+      holder.clear();
+      if (part) holder.add(part);
+    };
+    swap(this.kit, bodyKit(u, m));
+    this.wheels.forEach((w) => swap(w, buildAxle(m, this.rim, u.grip, u.brakes)));
+    this.discs.forEach((d, i) => swap(d, buildDiscs(u.brakes, i === 1, m)));
+    this.springWidth = 1 + u.suspension * 0.09;
+    this.dampers.forEach((d, i) => (d.visible = u.suspension >= (i % 4 < 2 ? 1 : 4)));
+    this.exhaust = u.engine >= 4 ? { x: -0.24, y: 1.85, z: 0.88 } : { x: PICKUP.rear - 0.18, y: -0.3, z: 0.62 };
+    const map = doorSign(name);
+    for (const d of this.doors) {
+      d.material.map?.dispose();
+      d.material.map = map;
+      d.material.needsUpdate = true;
     }
-    b.add(tube(0.05, 1.45, 'z', 16), this.dark);
-    b.add(new THREE.SphereGeometry(0.15, 24, 16), this.dark, [0, 0, 0], [0, 0, 0], [1, 1, 1.1]);
-    axle.add(b.build());
-    return axle;
   }
+
+  private readonly rim = this.rimSide(paint(PALETTE.cream, { wear: 0.35, dirt: 0, scale: 3, clearcoat: 0.4 }));
 
   private rimSide(m: THREE.Material): THREE.Material {
     m.side = THREE.DoubleSide;
@@ -304,6 +300,15 @@ export class TruckView {
       this.springs.push(s);
       this.group.add(s);
     }
+    // Two dampers per wheel. The second only appears on the best kits.
+    const tubeShape = new THREE.CylinderGeometry(0.034, 0.034, 1, 14);
+    const blue = paint('#2f6b8f', { wear: 0.15, dirt: 0.2, scale: 4, clearcoat: 0.5 });
+    for (let i = 0; i < 8; i++) {
+      const d = new THREE.Mesh(tubeShape, blue);
+      d.castShadow = true;
+      this.dampers.push(d);
+      this.group.add(d);
+    }
   }
 
   update(truck: Truck, alpha: number, dt: number, lamps: number): void {
@@ -319,6 +324,9 @@ export class TruckView {
       const p = axle.tracked.pose(alpha);
       wheel.position.set(p.x, p.y, 0);
       wheel.rotation.z = p.angle;
+      this.discs[i]?.position.set(p.x, p.y, 0);
+      const disc = this.discs[i];
+      if (disc) disc.rotation.z = pose.angle;
       const mountX = i === 0 ? PICKUP.rearAxleX : PICKUP.frontAxleX;
       const top = new THREE.Vector3(pose.x + mountX * cos - 0.06 * sin, pose.y + mountX * sin + 0.06 * cos, 0);
       const base = new THREE.Vector3(p.x, p.y, 0);
@@ -328,8 +336,20 @@ export class TruckView {
         const d = top.clone().sub(base);
         spring.position.copy(top).add(base).multiplyScalar(0.5);
         spring.position.z = s ? 0.52 : -0.52;
-        spring.scale.set(1, Math.max(d.length(), 0.05), 1);
+        spring.scale.set(this.springWidth, Math.max(d.length(), 0.05), this.springWidth);
         spring.quaternion.setFromUnitVectors(up, d.normalize());
+      }
+      for (let k = 0; k < 4; k++) {
+        const damper = this.dampers[i * 4 + k];
+        if (!damper?.visible) continue;
+        const lean = k < 2 ? 0.15 : -0.15;
+        const foot = base.clone().add(new THREE.Vector3(lean * 0.4, -0.02, 0));
+        const head = top.clone().add(new THREE.Vector3(lean * 1.5, 0.05, 0));
+        const d = head.clone().sub(foot);
+        damper.position.copy(foot).add(head).multiplyScalar(0.5);
+        damper.position.z = k % 2 ? 0.6 : -0.6;
+        damper.scale.y = Math.max(d.length(), 0.05);
+        damper.quaternion.setFromUnitVectors(up, d.normalize());
       }
     });
     // The driver sways against the truck's pitch.
@@ -339,4 +359,36 @@ export class TruckView {
     this.reverseLight.emissiveIntensity = truck.reversing ? 5 : 0;
     this.beam.intensity = lamps * 90;
   }
+}
+
+/** The company name in sign-writer's cream, over a thin rule. */
+function doorSign(name: string): THREE.CanvasTexture {
+  const map = canvasTexture(420, 153, (c) => {
+    c.fillStyle = PALETTE.cream;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    const words = name.toUpperCase().split(' ');
+    // Longer names go on two lines, split as evenly as the words allow.
+    let split = words.length;
+    let best = Infinity;
+    for (let i = 1; i < words.length; i++) {
+      const d = Math.abs(words.slice(0, i).join(' ').length - words.slice(i).join(' ').length);
+      if (d < best) [best, split] = [d, i];
+    }
+    const lines = name.length > 11 && words.length > 1 ? [words.slice(0, split).join(' '), words.slice(split).join(' ')] : [words.join(' ')];
+    const size = lines.length > 1 ? 62 : 78;
+    c.font = `800 ${size}px ${DISPLAY}`;
+    lines.forEach((l, i) => c.fillText(l, 210, lines.length > 1 ? 42 + i * 64 : 66, 400));
+    c.fillRect(60, lines.length > 1 ? 142 : 116, 300, 5);
+    c.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 150; i++) {
+      const n = (k: number): number => Math.abs(Math.sin(i * k) * 7919) % 1;
+      c.fillStyle = `rgba(0,0,0,${0.2 + n(3.7) * 0.5})`;
+      c.beginPath();
+      c.ellipse(n(9.1) * 420, n(4.3) * 153, 1 + n(5.9) ** 2 * 6, 1 + n(2.3) * 2, 0, 0, 7);
+      c.fill();
+    }
+  });
+  map.anisotropy = 8;
+  return map;
 }

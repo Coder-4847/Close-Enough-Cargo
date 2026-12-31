@@ -40,7 +40,7 @@ export class Land {
     const d = this.route.delivery;
     if (!d || z < -24) return 0;
     const near = (a: number, b: number): number => ease(a - 16, a - 5, x) * (1 - ease(b + 5, b + 16, x));
-    return Math.max(near(d.yard.from, d.yard.to + 6), near(d.bay.from, d.bay.to)) * (1 - ease(-12, -24, z));
+    return Math.max(near(d.yard.from, d.yard.to + 17), near(d.bay.from, d.bay.to)) * (1 - ease(-12, -24, z));
   }
 
   at(x: number, z: number): number {
@@ -62,6 +62,6 @@ export class Land {
     const d = this.route.delivery;
     if (!d || z < -15) return true;
     const inside = (a: number, b: number): boolean => x > a - margin && x < b + margin;
-    return !inside(d.yard.from - 2, d.yard.to + 8) && !inside(d.bay.from, d.bay.to);
+    return !inside(d.yard.from - 2, d.yard.to + (z > -4 ? 8 : 16)) && !inside(d.bay.from, d.bay.to);
   }
 }

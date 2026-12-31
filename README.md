@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-- `npm test` runs the physics, cargo, pay, save and quality tests, including a simulated 5-minute drive.
+- `npm test` runs the physics, cargo, pay, company, upgrade, save and quality tests, including a simulated 5-minute drive.
 - `npm run build` type-checks and builds to `dist`.
 - `node scripts/playtest.mjs [url] [outDir] [scenario]` plays the built game in Chromium and takes screenshots.
 - Add `?debug` to the URL for live tuning sliders, or `?autopilot` to watch it drive.

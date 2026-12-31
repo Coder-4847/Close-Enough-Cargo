@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import type { CargoKind } from '../config/cargo';
 import type { CargoItem } from '../sim/Cargo';
+import { rbox } from './Baker';
+import { plain } from './shading';
+import { HALF, STRAP_COLOUR } from './truckKit';
+import type { Truck } from '../sim/Truck';
+import { PICKUP } from '../config/tuning';
 import type { Pose } from '../physics/PhysicsWorld';
 import { dress, itemUniforms, model, stageOf, type ItemUniforms, type Stage } from './cargoModels';
 import { canvasTexture } from './textures';
@@ -21,7 +26,15 @@ export class CargoView {
   private readonly guide: THREE.Mesh;
   private readonly ghostMaterial = new THREE.MeshBasicMaterial({ color: '#fff6de', transparent: true, opacity: 0.42, depthWrite: false });
 
+  /** Webbing over each tied item: across the top, then down to the rail on both sides. */
+  private readonly straps = new THREE.Group();
+  private readonly webbing = plain('#d8902c', 0.8);
+  private readonly band = rbox(0.055, 1, 0.012, 0.004, 1);
+  /** 0 to 5. */
+  strapLevel = 0;
+
   constructor() {
+    this.group.add(this.straps);
     const dashes = canvasTexture(4, 32, (c) => {
       c.clearRect(0, 0, 4, 32);
       c.fillStyle = '#fff';
@@ -63,6 +76,7 @@ export class CargoView {
         v.stage = stage;
         root.clear();
         root.add(dress(model(item.kind, stage), v.uniforms, v.materials));
+        root.userData.depth ??= depthOf(item.kind);
       }
       const p = item.tracked.pose(alpha);
       // Spilled items roll off towards the verge, clear of the road.
@@ -73,6 +87,50 @@ export class CargoView {
       const glow = item === candidate ? 1 : 0;
       v.uniforms.uGlow.value += (glow - v.uniforms.uGlow.value) * (1 - Math.exp(-16 * dt));
     }
+  }
+
+  /** Draws straps around whatever they still hold. */
+  showStraps(truck: Truck, alpha: number): void {
+    let used = 0;
+    const place = (a: THREE.Vector3, b: THREE.Vector3): void => {
+      let m = this.straps.children[used++] as THREE.Mesh | undefined;
+      if (!m) {
+        m = new THREE.Mesh(this.band, this.webbing);
+        m.castShadow = true;
+        this.straps.add(m);
+      }
+      m.visible = true;
+      const d = b.clone().sub(a);
+      m.position.copy(a).add(b).multiplyScalar(0.5);
+      m.scale.set(this.strapLevel >= 4 ? 1.5 : 1, d.length(), 1);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+    };
+    const c = truck.chassis.pose(alpha);
+    const cos = Math.cos(c.angle);
+    const sin = Math.sin(c.angle);
+    for (const { item, root } of this.views) {
+      if (!item.strap || item.lost) continue;
+      const [w, h] = item.def.size;
+      const p = item.tracked.pose(alpha);
+      const depth = root.userData.depth as number;
+      const up = Math.abs(Math.sin(p.angle)) > 0.7 ? w : h;
+      const wide = Math.abs(Math.sin(p.angle)) > 0.7 ? h : w;
+      const lean = p.angle - Math.round(p.angle / (Math.PI / 2)) * (Math.PI / 2);
+      for (const side of wide > 1.2 ? [-0.27, 0.27] : [0]) {
+        const o = side * wide;
+        const top = (z: number): THREE.Vector3 => new THREE.Vector3(p.x + o * Math.cos(lean) - (up / 2 + 0.01) * Math.sin(lean), p.y + o * Math.sin(lean) + (up / 2 + 0.01) * Math.cos(lean), z);
+        // Anchored to the rail nearest the item.
+        const localX = (p.x + o - c.x) * cos + (p.y - c.y) * sin;
+        const ax = Math.min(Math.max(localX, PICKUP.rear + 0.15), PICKUP.cabRear - 0.12);
+        const rail = (z: number): THREE.Vector3 => new THREE.Vector3(c.x + ax * cos - PICKUP.bedWall * sin, c.y + ax * sin + PICKUP.bedWall * cos, z);
+        const half = Math.min(depth / 2 + 0.015, HALF);
+        place(top(-half), top(half));
+        place(rail(HALF - 0.02), top(half));
+        place(rail(-HALF + 0.02), top(-half));
+      }
+    }
+    for (let i = used; i < this.straps.children.length; i++) (this.straps.children[i] as THREE.Mesh).visible = false;
+    if (used) this.webbing.color.set(STRAP_COLOUR[this.strapLevel] ?? '#d8902c');
   }
 
   showLanding(item: CargoItem | null, landing: Pose | null, alpha = 1): void {
@@ -103,4 +161,12 @@ export class CargoView {
     this.guide.scale.y = Math.max(length, 0.01);
     ((this.guide.material as THREE.MeshBasicMaterial).map as THREE.Texture).repeat.y = Math.max(length * 3.2, 1);
   }
+}
+
+const depths = new Map<CargoKind, number>();
+/** Front-to-back size of an item's model. */
+function depthOf(kind: CargoKind): number {
+  let d = depths.get(kind);
+  if (d === undefined) depths.set(kind, (d = new THREE.Box3().setFromObject(model(kind, 0)).getSize(new THREE.Vector3()).z));
+  return d;
 }

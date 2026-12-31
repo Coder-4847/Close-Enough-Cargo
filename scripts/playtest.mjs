@@ -1,5 +1,5 @@
 // Plays the built game in a real browser: node scripts/playtest.mjs [url] [outDir] [scenario,...]
-// Scenarios: keyboard, route, phone, controller, debug, delivery, phoneload, padload, graphics. Run them as separate processes to save time.
+// Scenarios: keyboard, route, phone, controller, debug, delivery, company, phoneload, padload, graphics. Run them as separate processes to save time.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -33,6 +33,9 @@ const state = (page) =>
     return { screen, x: b.getPosition().x, v: sim.truck.forwardSpeed, angle: b.getAngle(), air: sim.airTime, time: sim.stats.time, done: sim.finished };
   });
 const shot = (page, name) => page.screenshot({ path: `${out}/${name}.png` });
+/** Waits out the title card shown while another road is built. */
+const arrive = (page, screen) =>
+  page.waitForFunction((s) => window.__game.screen === s && getComputedStyle(document.querySelector('.veil')).visibility === 'hidden', screen, { timeout: 30000 }).catch(() => check(`reaches ${screen}`, false));
 const desktop = { viewport: { width: 1280, height: 720 } };
 
 // Keyboard: menu, drive, tilt, pause, hold R.
@@ -43,6 +46,7 @@ if (wants('keyboard')) {
   await shot(page, '01-menu');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
+  await arrive(page, 'drive');
   check('Arrow and Enter start the test drive', (await state(page)).screen === 'drive');
   await page.keyboard.down('d');
   await page.waitForFunction(() => window.__game.sim.truck.forwardSpeed > 3, null, { timeout: 15000 }).catch(() => {});
@@ -77,6 +81,7 @@ if (wants('route')) {
   const page = await open('?autopilot&quality=low&fast', desktop);
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
+  await arrive(page, 'drive');
   const marks = [[70, 'rollers'], [135, 'hill'], [243, 'dip'], [305, 'washboard'], [385, 'climb'], [522, 'jump-air'], [640, 'big-rollers']];
   const start = Date.now();
   let s = await state(page);
@@ -102,7 +107,8 @@ if (wants('phone')) {
   await page.addStyleTag({ content: '.debug{display:none}' });
   await page.waitForTimeout(400);
   await shot(page, '30-phone-menu');
-  await page.tap('[data-do=testDrive]');
+  await page.tap('.screen.on [data-do=testDrive]');
+  await arrive(page, 'drive');
   await page.waitForTimeout(400);
   const cdp = await page.context().newCDPSession(page);
   const gas = await page.locator('[data-action=gas]').boundingBox();
@@ -143,6 +149,7 @@ if (wants('controller')) {
   };
   await press(13);
   await press(0);
+  await arrive(page, 'drive');
   check('D-pad and A start the test drive', (await state(page)).screen === 'drive');
   await page.evaluate(() => window.__pad(7, 1));
   await page.waitForTimeout(1200);
@@ -163,6 +170,7 @@ if (wants('debug')) {
   const page = await open('?debug&quality=low&fast', desktop);
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
+  await arrive(page, 'drive');
   await page.click('.debug summary >> nth=3');
   await page.locator('.debug label:has-text("stiffness") input').first().fill('15000');
   await page.waitForTimeout(1000);
@@ -239,10 +247,14 @@ const driveKeys = async (page, down, up, shots) => {
 if (wants('delivery')) {
   const page = await open('?debug&quality=low&fast', desktop);
   await hideDebug(page);
-  await page.keyboard.press('Enter');
+  // Start, name, base, board, first job: five presses of Enter.
+  for (const screen of ['name', 'base', 'board', 'load']) {
+    await page.keyboard.press('Enter');
+    await arrive(page, screen);
+  }
   await page.waitForTimeout(700);
   await shot(page, '60-yard');
-  check('Enter opens the yard', (await yard(page)).screen === 'load');
+  check('Enter leads all the way to the yard', (await yard(page)).screen === 'load');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(200);
   check('an empty truck cannot leave', (await yard(page)).screen === 'load');
@@ -301,17 +313,126 @@ if (wants('delivery')) {
   await page.waitForTimeout(300);
   const again = await yard(page);
   check('same load again', again.screen === 'drive' && again.load.length === 3, again.load.join(', '));
+  // Spend it: the first upgrade has to be within reach, change the truck, and outlive a refresh.
+  await page.keyboard.press('Escape');
+  await page.click('.screen.on [data-do=quit]');
+  await arrive(page, 'base');
+  await shot(page, '69-base-after');
+  const money = () => page.evaluate(() => window.__game.company.money);
+  const earned = await money();
+  check('money reaches the company', earned === done.result.total, `$${earned}`);
+  await page.click('[data-do=openWorkshop]');
+  const power = () => page.evaluate(() => window.__game.sim.truck.tuning.engine.powerKw);
+  const stock = await power();
+  await page.click('.screen.on [data-do=buy]');
+  await page.waitForTimeout(500);
+  await shot(page, '69-fitted');
+  check('first upgrade is affordable after one delivery', (await money()) === earned - 350 && (await power()) > stock, `${stock} to ${await power()} kW`);
   await page.reload();
   await page.waitForFunction(() => window.__game);
-  check('best pay survives a refresh', (await page.textContent('[data-id=record]')).includes('Best pay'));
+  const kept = await page.evaluate(() => window.__game.company);
+  check('company survives a refresh', kept.money === earned - 350 && kept.upgrades.engine === 1 && kept.trips === 1 && (await power()) > stock, JSON.stringify(kept));
   await page.context().close();
+}
+
+// Every company screen, by keyboard on a desktop and by touch on two phones: nothing cut off, nothing too small, nothing dead.
+if (wants('company')) {
+  const rich = { version: 4, settings: { sound: false, quality: 'low' }, bestTimes: {}, deliveries: { 'mill-lane': { pay: 642, stars: 2 } }, company: { name: 'Wobbly Wheels & Sons', named: true, money: 12345, stars: 17, reputation: 80, trips: 7, upgrades: { engine: 5, suspension: 2, grip: 3, brakes: 0, capacity: 4, straps: 1 } } };
+  const phone = { hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
+  const sizes = [['desktop', desktop], ['phone', { ...phone, viewport: { width: 844, height: 390 } }], ['small phone', { ...phone, viewport: { width: 667, height: 375 } }]];
+  for (const [name, options] of sizes) {
+    const page = await open('?debug&quality=low&fast', options);
+    await hideDebug(page);
+    await page.evaluate((s) => localStorage.setItem('close-enough-cargo', JSON.stringify(s)), rich);
+    await page.reload();
+    await page.waitForFunction(() => window.__game);
+    await hideDebug(page);
+    const press = (sel) => (options.hasTouch ? page.tap(`.screen.on ${sel} >> nth=0`) : page.click(`.screen.on ${sel} >> nth=0`));
+    const look = async (screen) => {
+      await arrive(page, screen);
+      await page.waitForTimeout(450);
+      const bad = await page.evaluate(() => {
+        const out = [];
+        for (const el of document.querySelectorAll('.screen.on :is(button, input)')) {
+          const b = el.getBoundingClientRect();
+          if (!b.width) continue;
+          const what = el.textContent.trim().slice(0, 18);
+          if (b.left < 0 || b.top < 0 || b.right > innerWidth + 0.5 || b.bottom > innerHeight + 0.5) out.push(`${what} off screen`);
+          if (b.width < 48 || b.height < 47.5) out.push(`${what} ${b.width.toFixed(0)}x${b.height.toFixed(0)}`);
+          const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+          if (!el.contains(hit)) out.push(`${what} is covered`);
+        }
+        for (const el of document.querySelectorAll('.screen.on *')) if (el.scrollWidth > el.clientWidth + 2 && el.clientWidth && getComputedStyle(el).display !== 'inline' && getComputedStyle(el).overflow !== 'hidden' && !el.closest('svg, input')) out.push(`${el.className || el.tagName} overflows`);
+        return [...new Set(out)];
+      });
+      await shot(page, `75-${name.replace(' ', '-')}-${screen}`);
+      check(`${screen} fits a ${name}`, bad.length === 0, bad.join('; '));
+    };
+    await press('[data-do=work]');
+    await look('base');
+    for (const [button, screen] of [['openBoard', 'board'], ['openWorkshop', 'workshop'], ['openMap', 'map'], ['openName', 'name'], ['openSettings', 'settings']]) {
+      await press(`[data-do=${button}]`);
+      await look(screen);
+      if (screen === 'workshop') {
+        check('a finished line has nothing to sell', !(await page.isVisible('.part [data-do=buy]')));
+        await press('[data-arg=brakes]');
+        await press('[data-do=buy]');
+        check('buying takes the money and fits the part', await page.evaluate(() => window.__game.company.money === 12345 - 350 && window.__game.company.upgrades.brakes === 1));
+        await press('[data-arg=capacity]');
+        await look('workshop');
+        await press('[data-do=testDrive]');
+        await arrive(page, 'drive');
+        await page.evaluate(() => document.querySelector('.pause').click());
+        await press('[data-do=quit]');
+        await look('workshop');
+      }
+      if (screen === 'map') {
+        await press('[data-arg=quarry-road]');
+        check('map shows the quarry', (await page.textContent('.road h3')) === 'Quarry Road');
+      }
+      await press('[data-do=back]');
+      await arrive(page, 'base');
+    }
+    if (name === 'desktop') {
+      // Arrow keys alone reach every button on every screen, and Escape always leads back out.
+      for (const open of ['', 'openBoard', 'openWorkshop', 'openMap', 'openName', 'openSettings']) {
+        if (open) await press(`[data-do=${open}]`);
+        const missed = await page.evaluate(() => {
+          const all = [...document.querySelectorAll('.screen.on :is(button, input)')].filter((e) => e.offsetParent);
+          const seen = new Set([document.activeElement]);
+          const queue = [document.activeElement];
+          while (queue.length) {
+            const from = queue.shift();
+            for (const code of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+              from.focus();
+              from.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true }));
+              if (!seen.has(document.activeElement)) { seen.add(document.activeElement); queue.push(document.activeElement); }
+            }
+          }
+          return all.filter((e) => !seen.has(e)).map((e) => e.textContent.slice(0, 20));
+        });
+        check(`arrow keys reach everything on ${open || 'base'}`, missed.length === 0, missed.join('; '));
+        if (open) await page.keyboard.press('Escape');
+        await arrive(page, 'base');
+      }
+      await press('[data-do=openSettings]');
+      await press('[data-do=eraseCompany]');
+      check('erasing asks first', await page.evaluate(() => window.__game.company.stars === 17));
+      await press('[data-do=eraseCompany]');
+      check('then starts over', await page.evaluate(() => window.__game.company.stars === 0 && window.__game.sim.truck.tuning.engine.powerKw < 100));
+    }
+    await page.context().close();
+  }
 }
 
 // Crane by touch on a phone.
 if (wants('phoneload')) {
   const page = await open('?debug&quality=low&fast', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   await hideDebug(page);
-  await page.tap('[data-do=deliver]');
+  for (const [button, screen] of [['[data-do=work]', 'name'], ['[type=submit]', 'base'], ['[data-do=openBoard]', 'board'], ['.job', 'load']]) {
+    await page.tap(`.screen.on ${button} >> nth=0`);
+    await arrive(page, screen);
+  }
   await page.waitForTimeout(700);
   await shot(page, '70-phone-yard');
   const cdp = await page.context().newCDPSession(page);
@@ -398,6 +519,25 @@ if (wants('padload')) {
     await page.evaluate(() => window.__stick(0, 0));
   };
   await press(0);
+  await press(13);
+  await press(0);
+  check('controller can pick a name', (await page.inputValue('[data-id=nameInput]')) !== 'Close Enough Cargo', await page.inputValue('[data-id=nameInput]'));
+  await press(12);
+  await press(0);
+  await arrive(page, 'base');
+  // Right to the workshop, B back out, left to contracts.
+  await press(15);
+  await press(0);
+  await arrive(page, 'workshop');
+  await press(13);
+  await press(0);
+  check('controller picks an upgrade line', (await page.getAttribute('.line.chosen', 'data-arg')) === 'suspension');
+  await press(1);
+  await arrive(page, 'base');
+  await press(0);
+  await arrive(page, 'board');
+  await press(0);
+  await arrive(page, 'load');
   const start = await yard(page);
   check('A opens the yard without firing the crane', start.screen === 'load' && start.held === null);
   const tyres = start.items[2];
@@ -422,8 +562,10 @@ if (wants('padload')) {
 // Graphics: every preset draws, the choice survives a reload, and auto backs off when slow.
 if (wants('graphics')) {
   const page = await open('?debug', desktop);
+  const settings = () => page.click('.screen.on [data-do=openSettings]');
+  await settings();
   const level = () => page.evaluate(() => window.__game.renderer.qualityName);
-  const button = page.locator('.screen[data-for="menu"] [data-quality]');
+  const button = page.locator('.screen[data-for="settings"] [data-quality]');
   for (const name of ['low', 'medium', 'high', 'ultra']) {
     await button.click();
     await page.waitForTimeout(100);
@@ -433,6 +575,7 @@ if (wants('graphics')) {
   await page.reload();
   await page.waitForFunction(() => window.__game);
   check('graphics choice is kept', (await level()) === 'ultra');
+  await settings();
   await button.click();
   check('graphics back to auto', (await button.textContent()).includes('Auto'));
   await page.waitForFunction(() => window.__game.renderer.qualityName === 'low', null, { timeout: 60000 });

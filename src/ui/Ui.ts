@@ -1,13 +1,35 @@
 import type { Device, MenuCommand } from '../input/InputManager';
+import type { Company, Outcome } from '../company/company';
+import { LEVELS, nextLevel, NAME_IDEAS } from '../company/company';
+import type { Contract, RouteId } from '../company/contracts';
+import type { Stat, UpgradeId } from '../company/upgrades';
 import { LOAD_LIMITS } from '../config/cargo';
-import { loadZone, overloadMultiplier, type LoadZone, type Payslip } from '../sim/scoring';
+import type { DeliveryRecord } from '../save/save';
+import type { Route } from '../sim/Route';
+import { clauseText, loadZone, overloadMultiplier, seriousFor, type Clause, type LoadZone, type Payslip } from '../sim/scoring';
 import type { TripStats } from '../sim/Simulation';
+import { baseNotes, chart, COMPANY_TEMPLATE, jobCards, money, partCard, roadCard, upgradeLines } from './companyScreens';
+import { line as CHEVRON, STAR } from './icons';
 
-export type Screen = 'menu' | 'load' | 'drive' | 'paused' | 'finished' | 'delivered';
+export { money };
+export type Screen = 'menu' | 'base' | 'board' | 'workshop' | 'map' | 'settings' | 'name' | 'load' | 'drive' | 'paused' | 'finished' | 'delivered';
 
 export interface UiActions {
-  /** Go to the yard and load up. */
-  deliver(): void;
+  /** Open the gates, naming the company first if it's new. */
+  work(): void;
+  openBoard(): void;
+  openWorkshop(): void;
+  openMap(): void;
+  openName(): void;
+  openSettings(): void;
+  /** Out of whatever is open. */
+  back(): void;
+  take(id: string): void;
+  chooseLine(id: string): void;
+  chooseRoad(id: string): void;
+  buy(): void;
+  saveName(name: string): void;
+  eraseCompany(): void;
   testDrive(): void;
   depart(): void;
   reload(): void;
@@ -70,15 +92,8 @@ const GRAB_KEY: Record<Device, string> = { keyboard: 'Click', gamepad: 'A', touc
 const DEPART_KEY: Record<Device, string> = { keyboard: 'Enter', gamepad: 'X', touch: '' };
 const ZONE_NAME: Record<LoadZone, string> = { safe: 'Safe', overloaded: 'Overloaded', serious: 'Are you serious?' };
 
-export const money = (n: number): string => `$${Math.round(n).toLocaleString('en-US')}`;
-
-const STAR = '<svg class="star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 6 6.5.9-4.7 4.6 1.1 6.5L12 17.5l-5.8 3.1 1.1-6.5L2.6 9.5l6.5-.9z"/></svg>';
 const TURN = (flip: boolean): string =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"${flip ? ' style="transform:scaleX(-1)"' : ''}><path d="M5 12a7 7 0 1 0 2.5-5.3M7.8 2.8v4.2h4.2"/></svg>`;
-
-const CHEVRON = (d: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-
-const zone = (kg: number): string => `flex:${kg}`;
 
 const TEMPLATE = `
 <div class="hud" data-for="load drive finished delivered">
@@ -99,7 +114,7 @@ const TEMPLATE = `
   <div class="tag" data-in="load"></div>
   <div class="scale" data-in="load">
     <div class="row"><span class="value" data-id="kg"></span><span class="zone" data-id="zone"></span><span class="value right" data-id="worth"></span></div>
-    <div class="meter"><i style="${zone(LOAD_LIMITS.safe)}"></i><i class="over" style="${zone(LOAD_LIMITS.serious - LOAD_LIMITS.safe)}"></i><i class="serious" style="${zone(LOAD_LIMITS.max - LOAD_LIMITS.serious)}"></i><b></b></div>
+    <div class="meter"><i></i><i class="over"></i><i class="serious"></i><b></b></div>
     <div class="row balance"><span class="label">Tail</span><div class="beam"><i></i><b></b></div><span class="label">Nose</span><span class="label right" data-id="balance"></span></div>
   </div>
   <dl class="keys" data-in="load"></dl>
@@ -128,10 +143,9 @@ const TEMPLATE = `
     <h1>Close Enough Cargo</h1>
     <p class="tagline">We deliver. Mostly.</p>
     <div class="menu">
-      <button data-do="deliver" data-first>Make a delivery<small data-id="record"></small></button>
+      <button data-do="work" data-first><span data-id="workLabel"></span><small data-id="record"></small></button>
       <button data-do="testDrive">Test drive<small data-id="best"></small></button>
-      <button data-do="toggleSound" data-sound></button>
-      <button data-do="nextQuality" data-quality></button>
+      <button data-do="openSettings">Settings</button>
     </div>
     <dl class="prompts"></dl>
     <footer><span data-id="build"></span></footer>
@@ -146,7 +160,7 @@ const TEMPLATE = `
       <button data-do="reload" data-id="reloadLabel">Change the load</button>
       <button data-do="toggleSound" data-sound></button>
       <button data-do="nextQuality" data-quality></button>
-      <button data-do="quit">Main menu</button>
+      <button data-do="quit" data-id="quitLabel"></button>
     </div>
     <dl class="prompts"></dl>
   </div>
@@ -163,23 +177,30 @@ const TEMPLATE = `
     </tbody></table>
     <div class="menu">
       <button data-do="restart" data-first>Drive again</button>
-      <button data-do="quit">Main menu</button>
+      <button data-do="quit">Back</button>
     </div>
   </div>
 </section>
 <section class="screen side" data-for="delivered">
   <div class="card narrow slip">
-    <h2 data-id="slipTitle"></h2>
-    <p class="tagline" data-id="slipNote"></p>
-    <div class="stars" role="img">${STAR.repeat(3)}</div>
+    <div class="slip-head">
+      <h2 data-id="slipTitle"></h2>
+      <p class="tagline" data-id="slipNote"></p>
+      <div class="stars" role="img">${STAR.repeat(3)}</div>
+    </div>
     <table><tbody data-id="slip"></tbody></table>
-    <div class="menu">
-      <button data-do="reload" data-first>New load</button>
-      <button data-do="restart">Same load again</button>
-      <button data-do="quit">Main menu</button>
+    <div class="slip-foot">
+      <div class="growth"><span data-id="growthTitle"></span><div class="bar"><i data-id="growthBar"></i></div><p class="fine" data-id="growthNote"></p></div>
+      <div class="menu">
+        <button data-do="quit" data-first>Back to base</button>
+        <button data-do="restart">Same load again</button>
+        <button data-do="reload">New load</button>
+      </div>
     </div>
   </div>
 </section>
+${COMPANY_TEMPLATE}
+<div class="veil" aria-hidden="true"><b></b><span></span></div>
 <div class="restart-ring" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="19"/><circle class="fill" cx="24" cy="24" r="19" pathLength="1"/></svg><span>Restart</span></div>
 <section class="rotate"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="21" y="10" width="22" height="40" rx="4"/><path d="M8 40a26 26 0 0 0 16 16M8 40l-2 8M8 40l8 3"/></svg><h2>Turn your phone sideways</h2><p>The road needs the room.</p></section>
 `;
@@ -205,11 +226,37 @@ export class Ui {
     this.text('build', build);
     root.addEventListener('click', (e) => {
       const button = (e.target as Element).closest<HTMLElement>('[data-do]');
-      if (button) this.actions[button.dataset.do as keyof typeof this.actions]();
+      if (!button) return;
+      const { do: name, arg = '' } = button.dataset;
+      if (name === 'nameIdea') return this.suggestName();
+      (this.actions[name as keyof typeof this.actions] as (arg: string) => void)(arg);
     });
-    root.addEventListener('pointerover', (e) => {
-      (e.target as Element).closest<HTMLElement>('.menu button')?.focus();
+    root.querySelector('form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.actions.saveName(this.nameBox.value);
     });
+    // While typing, the game's own keys are off, so the box handles leaving by itself.
+    this.nameBox.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') this.actions.back();
+      else if (e.code === 'ArrowDown') this.menu('down');
+      else return;
+      e.preventDefault();
+    });
+    // Only a mouse that really moves takes the highlight, not one resting where a button turns up.
+    root.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch' || (!e.movementX && !e.movementY)) return;
+      (e.target as Element).closest<HTMLElement>('.menu button, .dock button, .job')?.focus({ preventScroll: true });
+    });
+  }
+
+  private get nameBox(): HTMLInputElement {
+    return this.root.querySelector('[data-id="nameInput"]') as HTMLInputElement;
+  }
+
+  private idea = 0;
+  private suggestName(): void {
+    this.idea = (this.idea + 1) % NAME_IDEAS.length;
+    this.nameBox.value = NAME_IDEAS[this.idea] ?? '';
   }
 
   get touchRoots(): HTMLElement[] {
@@ -235,16 +282,42 @@ export class Ui {
     });
     if (screen !== 'paused') this.toastBox.replaceChildren();
     (document.activeElement as HTMLElement | null)?.blur();
-    this.root.querySelector<HTMLElement>(`.screen[data-for="${screen}"] [data-first]`)?.focus();
+    this.root.querySelector<HTMLElement>(`.screen[data-for="${screen}"] [data-first]`)?.focus({ preventScroll: true });
+    if (screen === 'name' && this.current === 'keyboard') this.nameBox.select();
   }
 
+  private refocus(selector: string): void {
+    this.root.querySelector<HTMLElement>(`.screen[data-for="${this.screen}"] ${selector}`)?.focus({ preventScroll: true });
+  }
+
+  /** Moves the focus to the nearest control in that direction, wherever it sits on screen. */
   menu(command: MenuCommand): void {
-    const buttons = [...this.root.querySelectorAll<HTMLElement>(`.screen[data-for="${this.screen}"] .menu button:not([hidden])`)];
-    if (buttons.length === 0) return;
-    const at = buttons.indexOf(document.activeElement as HTMLElement);
-    if (command === 'accept') (buttons[at] ?? buttons[0])?.click();
-    else if (command === 'up' || command === 'left') buttons[(Math.max(at, 0) - 1 + buttons.length) % buttons.length]?.focus();
-    else if (command === 'down' || command === 'right') buttons[(at + 1) % buttons.length]?.focus();
+    const list = [...this.root.querySelectorAll<HTMLElement>(`.screen[data-for="${this.screen}"] :is(button, input):not([hidden])`)];
+    if (list.length === 0) return;
+    const at = list.indexOf(document.activeElement as HTMLElement);
+    const now = list[at];
+    if (command === 'accept') return (now ?? list[0])?.click();
+    if (command !== 'up' && command !== 'down' && command !== 'left' && command !== 'right') return;
+    if (!now) return list[0]?.focus();
+    const a = now.getBoundingClientRect();
+    const flat = command === 'left' || command === 'right';
+    const sign = command === 'down' || command === 'right' ? 1 : -1;
+    let best: HTMLElement | undefined;
+    let bestScore = Infinity;
+    for (const el of list) {
+      if (el === now) continue;
+      const b = el.getBoundingClientRect();
+      const ahead = flat ? (sign > 0 ? b.left - a.right : a.left - b.right) : sign > 0 ? b.top - a.bottom : a.top - b.bottom;
+      if (ahead < -8) continue;
+      const aside = flat ? Math.max(b.top - a.bottom, a.top - b.bottom, 0) : Math.max(b.left - a.right, a.left - b.right, 0);
+      const centre = flat ? Math.abs(b.top + b.height / 2 - a.top - a.height / 2) : Math.abs(b.left + b.width / 2 - a.left - a.width / 2);
+      const score = Math.max(ahead, 0) + aside * 3 + centre * 0.1;
+      if (score < bestScore) [best, bestScore] = [el, score];
+    }
+    // Off the end of a list, go round to the other side.
+    if (!best && !flat) best = list[(at + sign + list.length) % list.length];
+    best?.focus();
+    best?.scrollIntoView({ block: 'nearest' });
   }
 
   device(d: Device): void {
@@ -272,6 +345,7 @@ export class Ui {
     document.body.dataset.trip = delivery ? 'delivery' : 'test';
     const button = (id: string): HTMLElement => this.root.querySelector(`[data-id="${id}"]`) as HTMLElement;
     button('reloadLabel').hidden = !delivery || loading;
+    button('quitLabel').textContent = delivery ? 'Back to base' : 'Back';
     button('restartLabel').textContent = !delivery ? 'Restart' : loading ? 'Empty the truck' : 'Restart with this load';
     this.prompts(loading);
   }
@@ -282,15 +356,23 @@ export class Ui {
     if (list) list.innerHTML = stars.map((s, i) => `<li aria-label="${i + 1} stars for ${money(s)}">${STAR.repeat(i + 1)}${money(s)}</li>`).join('');
   }
 
-  scale(kg: number, worth: number, frontShare: number, ready: boolean): void {
-    const zoneNow = loadZone(kg);
+  private rated = 0;
+  /** `rated` is what the truck is built to carry, which rises with upgrades. */
+  scale(kg: number, worth: number, frontShare: number, ready: boolean, rated: number): void {
+    const full = Math.max(LOAD_LIMITS.max, rated * 2.2);
+    if (rated !== this.rated) {
+      this.rated = rated;
+      const parts = [rated, seriousFor(rated) - rated, full - seriousFor(rated)];
+      this.root.querySelectorAll<HTMLElement>('.meter i').forEach((el, i) => (el.style.flex = String(parts[i])));
+    }
+    const zoneNow = loadZone(kg, rated);
     const m = overloadMultiplier(kg);
     this.text('kg', `${kg} kg`);
-    this.text('zone', m > 1 ? `${ZONE_NAME[zoneNow]} ×${m.toFixed(2)}` : ZONE_NAME[zoneNow]);
+    this.text('zone', m > 1 ? `${ZONE_NAME[zoneNow]}, pays ×${m.toFixed(2)}` : ZONE_NAME[zoneNow]);
     this.text('worth', money(worth));
     const box = this.root.querySelector('.scale') as HTMLElement;
     box.dataset.zone = zoneNow;
-    box.style.setProperty('--kg', String(Math.min(kg / LOAD_LIMITS.max, 1)));
+    box.style.setProperty('--kg', String(Math.min(kg / full, 1)));
     box.style.setProperty('--front', String(Math.min(Math.max(frontShare / 0.56, 0), 1)));
     this.text('balance', frontShare > 0.32 ? 'Balanced' : frontShare > 0.27 ? 'Tail heavy' : 'Wheelie risk');
     box.classList.toggle('tail', frontShare <= 0.32);
@@ -325,7 +407,7 @@ export class Ui {
     window.setTimeout(() => el.remove(), 2200);
   }
 
-  payslip(p: Payslip, arrived: number, sent: number, condition: number, record: boolean): void {
+  payslip(p: Payslip, arrived: number, sent: number, condition: number, record: boolean, clause: Clause | null): void {
     this.text('slipTitle', p.cargo === 0 ? 'Well, you arrived' : 'Delivered');
     const lost = sent - arrived;
     const note =
@@ -341,9 +423,11 @@ export class Ui {
     stars.setAttribute('aria-label', `${p.stars} of 3 stars`);
     stars.querySelectorAll('.star').forEach((el, i) => el.classList.toggle('won', i < p.stars));
     const rows: [string, string, string?][] = [[`Cargo at ${Math.round(condition)}%`, money(p.cargo)]];
-    if (p.overload > 0) rows.push([`Overload ×${p.multiplier.toFixed(2)}`, `+${money(p.overload)}`]);
+    if (p.overload > 0) rows.push([`Heavy load ×${p.multiplier.toFixed(2)}`, `+${money(p.overload)}`]);
     if (p.time > 0) rows.push(['Early arrival', `+${money(p.time)}`]);
     if (p.style > 0) rows.push(['Style', `+${money(p.style)}`, p.styles.join(', ')]);
+    if (clause) rows.push(p.clause > 0 ? ['Extra earned', `+${money(p.clause)}`, clauseText(clause)] : ['Extra missed', '-', clauseText(clause)]);
+    if (p.reputation > 0) rows.push(['Good name', `+${money(p.reputation)}`]);
     rows.push(['Total', money(p.total)]);
     const body = this.root.querySelector('[data-id="slip"]') as HTMLElement;
     body.innerHTML = rows
@@ -361,9 +445,98 @@ export class Ui {
     this.root.querySelectorAll('[data-quality]').forEach((b) => (b.textContent = `Graphics: ${text}`));
   }
 
-  records(seconds: number | undefined, delivery: { pay: number; stars: number } | undefined): void {
+  /** What the delivery did for the company. */
+  growth(c: Company, o: Outcome): void {
+    const up = o.levelAfter > o.levelBefore;
+    const next = nextLevel(c.stars);
+    const level = LEVELS[o.levelAfter - 1];
+    this.text('growthTitle', up ? `Level ${o.levelAfter}: ${level?.title ?? ''}` : `Level ${o.levelAfter}`);
+    const rep = o.reputation === 0 ? '' : `Reputation ${o.reputation > 0 ? 'up' : 'down'} ${Math.abs(o.reputation)}. `;
+    const rest = next.need === null ? '' : `${next.need - next.have} ${next.need - next.have === 1 ? 'star' : 'stars'} to level ${o.levelAfter + 1}.`;
+    this.text('growthNote', up ? `New at the base: ${(level?.base ?? '').replace(/^A/, 'a')}.` : rep + rest);
+    const box = this.root.querySelector('.growth') as HTMLElement;
+    box.classList.toggle('up', up);
+    this.bar('growthBar', next.share);
+  }
+
+  private bar(id: string, share: number): void {
+    (this.root.querySelector(`[data-id="${id}"]`) as HTMLElement).style.transform = `scaleX(${share.toFixed(3)})`;
+  }
+
+  private shown = 0;
+  private counting = 0;
+  /** Rolls the money readout to its new value. */
+  private cash(to: number, roll: boolean): void {
+    cancelAnimationFrame(this.counting);
+    const from = this.shown;
+    this.shown = to;
+    if (!roll || from === to) return this.text('money', money(to));
+    const start = performance.now();
+    const tick = (now: number): void => {
+      const t = Math.min((now - start) / 450, 1);
+      this.text('money', money(from + (to - from) * (1 - (1 - t) ** 3)));
+      if (t < 1) this.counting = requestAnimationFrame(tick);
+    };
+    tick(start);
+  }
+
+  base(c: Company, jobs: number, cheapest: number | null, roll = true): void {
+    for (const [id, value] of Object.entries(baseNotes(c, jobs, cheapest))) this.text(id, value);
+    this.bar('levelBar', nextLevel(c.stars).share);
+    this.cash(c.money, roll);
+    this.root.querySelector('[data-do="openWorkshop"]')?.classList.toggle('news', cheapest !== null && c.money >= cheapest);
+  }
+
+  private fill(id: string, html: string): void {
+    const el = this.root.querySelector(`[data-id="${id}"]`);
+    if (el) el.innerHTML = html;
+  }
+
+  board(jobs: readonly Contract[], routes: readonly Route[]): void {
+    this.fill('jobs', jobCards(jobs, routes));
+  }
+
+  /** `focus` says where the highlight goes after the redraw. */
+  workshop(c: Company, id: UpgradeId, now: readonly Stat[], next: readonly Stat[] | null, focus: 'line' | 'buy' | null): void {
+    this.fill('lines', upgradeLines(c, id));
+    this.fill('part', partCard(c, id, now, next));
+    this.cash(c.money, true);
+    if (focus) this.refocus(focus === 'buy' ? '.part button' : '.line.chosen');
+  }
+
+  map(c: Company, id: RouteId, route: Route, record: DeliveryRecord | undefined, jobs: readonly Contract[], focus: boolean): void {
+    this.fill('chart', chart(c, id, jobs));
+    this.fill('road', roadCard(c, id, route, record, jobs));
+    if (focus) this.refocus('.pin.chosen');
+  }
+
+  naming(name: string): void {
+    this.nameBox.value = name;
+  }
+
+  erase(sure: boolean): void {
+    this.text('erase', sure ? 'Really erase everything?' : 'Start a new company');
+  }
+
+  /** A title card that hides the work of building another road. */
+  veil(title: string, note: string, work: () => void): void {
+    const el = this.root.querySelector('.veil') as HTMLElement;
+    (el.children[0] as HTMLElement).textContent = title;
+    (el.children[1] as HTMLElement).textContent = note;
+    el.classList.add('on');
+    // Two frames, so the card is on screen before the browser gets busy.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        work();
+        window.setTimeout(() => el.classList.remove('on'), 350);
+      }),
+    );
+  }
+
+  records(seconds: number | undefined, c: Company): void {
     this.text('best', seconds === undefined ? '' : `Best time ${formatTime(seconds)}`);
-    this.text('record', delivery ? `Best pay ${money(delivery.pay)}, ${delivery.stars} of 3 stars` : '');
+    this.text('workLabel', c.named ? 'Open the gates' : 'Start a company');
+    this.text('record', c.named ? `${c.name}, ${money(c.money)}` : '');
   }
 
   hud(progress: number, speed: number): void {
