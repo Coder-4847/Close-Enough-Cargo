@@ -19,4 +19,5 @@
 - Proving Ground times: about 55 s careful, 44 s normal, 36 s fast with air control. Holding the gas flips the truck.
 
 ## Known issues
-- None confirmed. Real phones, real controllers, rumble, Firefox and Safari are untested.
+- Tag `phase-1` could not be pushed from the cloud session (HTTP 403). It belongs on commit `187eeed`, the deployed build.
+- No gameplay bugs confirmed. Real phones, real controllers, rumble, Firefox and Safari are untested.
