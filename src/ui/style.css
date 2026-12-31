@@ -474,6 +474,8 @@ body[data-device='touch'] .gauge { display: none; }
   .naming input { height: 48px; margin-top: 10px; }
 }
 
+@media (max-width: 1080px) { body[data-screen='company'] .ledger > :first-child { display: none; } }
+
 /* The smallest phones */
 @media (max-height: 460px) and (max-width: 760px) {
   body[data-craft='plane'] .cargo span:is(:has(> [data-id='items']), :has(> [data-id='pay'])) { display: none; }

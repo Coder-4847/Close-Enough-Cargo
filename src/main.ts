@@ -284,7 +284,8 @@ function start(): void {
       // The vehicle stands in what the panel leaves over.
       const panel = Math.min(w * 0.56, 620) + 24;
       const { spec } = sim.truck;
-      const from = Math.min(spec.rear, spec.bed.from);
+      // A long one shows its front end, where the paint and the roof are.
+      const from = Math.max(Math.min(spec.rear, spec.bed.from), spec.nose - 9);
       const distance = renderer.distanceFor(((spec.nose - from + 1.4) * w) / Math.max(w - panel, 200), 6.4);
       const wide = (distance * 2 * Math.tan(Math.PI / 12) * w) / h;
       renderer.focus = { x: (from + spec.nose) / 2 + (wide * panel) / w / 2, y: ground - 0.6, distance };
