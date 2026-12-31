@@ -289,7 +289,7 @@ export class GameRenderer {
     truck.axles.forEach((axle, i) => {
       const p = axle.tracked.body.getPosition();
       const slip = Math.abs(axle.slip);
-      this.skids.draw(i, p.x, axle.grounded && slip > 1.8 ? Math.min(0.35 + slip / 14, 1) : 0, sim.route);
+      this.skids.draw(i, p.x, axle.grounded && slip > 1.8 && !sim.route.spans.some((s) => p.x > s.from && p.x < s.to) ? Math.min(0.35 + slip / 14, 1) : 0, sim.route);
       if (!axle.grounded) return;
       const ground = p.y - truck.spec.wheelRadius + 0.05;
       const zone = sim.route.zoneAt(p.x)?.kind;
@@ -318,22 +318,25 @@ export class GameRenderer {
   private groundShadows(sim: Simulation, alpha: number): void {
     const { contact } = this;
     contact.begin();
+    const add = (x: number, ...rest: [number, number, number, number, number]): void => {
+      if (!sim.hazards.gone(x)) contact.add(sim.route, x, ...rest);
+    };
     const { spec } = sim.truck;
     const heavy = spec.id !== 'pickup';
     const c = sim.truck.chassis.pose(alpha);
-    contact.add(sim.route, c.x + (spec.rear + spec.nose) / 2, c.y - (heavy ? 1.3 : 0.95), 0, (spec.nose - spec.rear) * 1.29, heavy ? 3.6 : 3, 0.62);
+    add(c.x + (spec.rear + spec.nose) / 2, c.y - (heavy ? 1.3 : 0.95), 0, (spec.nose - spec.rear) * 1.29, heavy ? 3.6 : 3, 0.62);
     const t = sim.truck.trailer?.pose(alpha);
-    if (t) contact.add(sim.route, t.x + (spec.bed.from + spec.bed.to) / 2 - 0.6, t.y - 1.3, 0, (spec.bed.to - spec.bed.from) * 1.05, 3.6, 0.55);
+    if (t) add(t.x + (spec.bed.from + spec.bed.to) / 2 - 0.6, t.y - 1.3, 0, (spec.bed.to - spec.bed.from) * 1.05, 3.6, 0.55);
     for (const axle of sim.truck.axles) {
       const p = axle.tracked.pose(alpha);
-      contact.add(sim.route, p.x, p.y - spec.wheelRadius, 0, spec.wheelRadius * 2.74, heavy ? 3.1 : 2.5, 0.75);
+      add(p.x, p.y - spec.wheelRadius, 0, spec.wheelRadius * 2.74, heavy ? 3.1 : 2.5, 0.75);
     }
     for (const item of sim.cargo) {
       const p = item.tracked.pose(alpha);
       const [w, h] = item.def.size;
       const cos = Math.abs(Math.cos(p.angle));
       const sin = Math.abs(Math.sin(p.angle));
-      contact.add(sim.route, p.x, p.y - (cos * h + sin * w) / 2, this.cargo.depthOf(item), (cos * w + sin * h) * 1.35, 1.35, 0.7);
+      add(p.x, p.y - (cos * h + sin * w) / 2, this.cargo.depthOf(item), (cos * w + sin * h) * 1.35, 1.35, 0.7);
     }
     contact.end();
   }

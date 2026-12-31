@@ -445,8 +445,10 @@ export class Props {
       const d = (t.offset + time * t.speed) % span;
       const x = t.dir > 0 ? from + d : from + span - d;
       const z = LANE_Z + (t.dir > 0 ? 0.85 : -0.85);
-      const slope = (this.y(x + 1.5, z) - this.y(x - 1.5, z)) / 3;
-      t.root.position.set(x, this.y(x, z) + Math.sin(time * 9 + t.offset) * 0.03, z);
+      // The far road rides over the railway bank instead of climbing its sides.
+      const smooth = (at: number): number => [-8, -4, 0, 4, 8].reduce((sum, d) => sum + this.y(at + d, z), 0) / 5;
+      const slope = Math.min(Math.max((smooth(x + 1.5) - smooth(x - 1.5)) / 3, -0.25), 0.25);
+      t.root.position.set(x, Math.max(smooth(x), this.y(x, z)) + Math.sin(time * 9 + t.offset) * 0.03, z);
       t.root.rotation.set(0, t.dir > 0 ? 0 : Math.PI, Math.atan(slope) * t.dir);
     }
   }

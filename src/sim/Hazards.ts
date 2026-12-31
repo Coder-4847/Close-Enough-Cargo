@@ -58,6 +58,11 @@ export class Hazards {
   readonly slabs: Slab[] = [];
   readonly crossings: Crossing[] = [];
   onEvent: ((e: HazardEvent, x: number) => void) | null = null;
+  /** Is this stretch of road lying at the bottom of the valley? */
+  gone(x: number): boolean {
+    return this.slabs.some((s) => s.fallen && Math.abs(s.x - x) < s.width / 2);
+  }
+
   private readonly trains: { crossing: Crossing; body: Body | null }[] = [];
   private folded = false;
   private fell = false;
