@@ -3,6 +3,7 @@ import { STEP_DT, type Tuning } from '../config/tuning';
 import { LAYER, type PhysicsWorld } from '../physics/PhysicsWorld';
 import { CargoItem } from './Cargo';
 import type { Route } from './Route';
+import type { VehicleSpec } from '../config/vehicles';
 import type { Craft } from './Truck';
 
 /** Every number that decides when odd cargo acts. Seconds, metres and m/s. */
@@ -249,9 +250,9 @@ export class Oddities {
       const before = s.clock;
       s.clock = Math.min(s.clock + STEP_DT / t.swell, 1);
       // Growing in small bites gives its neighbours time to move over.
-      if (Math.floor(before * 30) !== Math.floor(s.clock * 30)) item.become(popping(s.clock));
+      if (Math.floor(before * 30) !== Math.floor(s.clock * 30)) item.become({ ...popping(s.clock), mass: item.def.mass });
       if (s.clock < 1) return;
-      item.become(popping(1));
+      item.become({ ...popping(1), mass: item.def.mass });
       s.doing = 'done';
       item.mood = null;
       return;
@@ -272,9 +273,7 @@ export class Oddities {
 
   /** Kilograms of truck and cargo that the balloons aren't holding up. */
   get heft(): number {
-    const { chassis, wheels } = this.tuning;
-    const { spec } = this.truck;
-    return chassis.mass + (spec.trailer?.mass ?? 0) + wheels.mass * spec.axles.length + this.aboard.reduce((n, c) => n + c.felt, 0);
+    return emptyMass(this.tuning, this.truck.spec) + this.aboard.reduce((n, c) => n + c.felt, 0);
   }
 
   private float(aboard: readonly CargoItem[]): void {
@@ -296,7 +295,7 @@ export class Oddities {
       deck.applyForce({ x: 0, y: c.lift * this.tuning.world.gravity * share }, deck.getWorldPoint({ x: c.localTo(this.truck).x * 0.8, y: ODD.balloons.height }), true);
     }
     const { heft } = this;
-    const light = heft < 330;
+    const light = heft < FLOATS;
     this.airborne = light && !this.truck.groundedCount && !this.route.air && !this.route.sea ? this.airborne + STEP_DT : 0;
     // The bunch furthest from the middle goes first, which also levels the truck.
     const mid = (this.truck.spec.bed.from + this.truck.spec.bed.to) / 2;
@@ -526,5 +525,10 @@ export class Oddities {
     return this.states.get(item)?.level ?? 0;
   }
 }
+
+/** Weight of the vehicle with nothing on it, in kg. */
+export const emptyMass = (t: Tuning, spec: VehicleSpec): number => t.chassis.mass + (spec.trailer?.mass ?? 0) + t.wheels.mass * spec.axles.length;
+/** Below this many kilograms, truck and all, the balloons have the last word. */
+export const FLOATS = 330;
 
 export const isOdd = (k: CargoKind): boolean => ['bear', 'popcorn', 'balloons', 'cat', 'fishbowl', 'magnet', 'cake', 'mystery'].includes(k);

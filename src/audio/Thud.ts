@@ -122,6 +122,28 @@ export class Thud {
     this.tone([523, 554], 'square', 0.04, 0.16, 0.01);
   }
 
+  growl(): void {
+    this.tone([62, 66, 93], 'sawtooth', 0.12, 1.1, 0.18);
+    this.rush('lowpass', 320, 110, 0.22, 1, 0.15);
+  }
+
+  mew(): void {
+    this.tone([690, 1040], 'triangle', 0.07, 0.32, 0.06);
+  }
+
+  /** A pan of it going off. */
+  pops(): void {
+    for (let i = 0; i < 16; i++) window.setTimeout(() => this.rush('bandpass', 900 + (i % 5) * 260, 400, 0.22, 0.07, 0.004), i * 62 + (i % 3) * 17);
+  }
+
+  bang(): void {
+    this.rush('highpass', 1400, 500, 0.5, 0.14, 0.003);
+  }
+
+  clink(): void {
+    this.tone([1480, 2230, 3010], 'sine', 0.07, 0.25);
+  }
+
   /** The train would like a word. */
   horn(): void {
     this.tone([311, 370, 466], 'sawtooth', 0.07, 1.3, 0.06);

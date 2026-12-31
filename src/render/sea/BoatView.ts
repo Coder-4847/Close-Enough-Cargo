@@ -428,7 +428,11 @@ export class BoatView implements VehicleView {
     this.bilge.rotation.z = Math.min(Math.max(-p.angle, (-0.9 * this.gate) / long), (0.9 * this.gate) / long);
   }
 
-  mount(light: THREE.SpotLight): void {
-    this.body.add(light, light.target);
+  get coats(): readonly [THREE.MeshPhysicalMaterial, THREE.MeshPhysicalMaterial] {
+    return [this.main, this.cream];
+  }
+
+  mount(thing: THREE.Object3D): void {
+    this.body.add(thing);
   }
 }

@@ -7,13 +7,14 @@ import type { VehicleId } from '../config/vehicles';
 import { LOAD_LIMITS } from '../config/cargo';
 import type { DeliveryRecord } from '../save/save';
 import type { Route } from '../sim/Route';
-import { clauseText, EMERGENCY_SHARE, loadZone, overloadMultiplier, seriousFor, type Clause, type LoadZone, type Payslip } from '../sim/scoring';
+import { clauseText, EMERGENCY_SHARE, loadZone, MODIFIERS, overloadMultiplier, seriousFor, type Clause, type LoadZone, type ModifierId, type Payslip } from '../sim/scoring';
 import type { TripStats } from '../sim/Simulation';
 import { baseNotes, chart, COMPANY_TEMPLATE, fleetTabs, jobCards, money, partCard, regionOf, regionTabs, roadCard, saleCard, upgradeLines } from './companyScreens';
+import { deskPage, deskTabs, type Desk } from './officeScreens';
 import { line as CHEVRON, STAR } from './icons';
 
 export { money };
-export type Screen = 'menu' | 'base' | 'board' | 'workshop' | 'map' | 'settings' | 'name' | 'load' | 'drive' | 'paused' | 'finished' | 'delivered';
+export type Screen = 'menu' | 'base' | 'board' | 'workshop' | 'map' | 'settings' | 'name' | 'company' | 'load' | 'drive' | 'paused' | 'finished' | 'delivered';
 
 export interface UiActions {
   /** Open the gates, naming the company first if it's new. */
@@ -22,6 +23,11 @@ export interface UiActions {
   openWorkshop(vehicle?: string): void;
   openMap(): void;
   openName(): void;
+  openCompany(): void;
+  openDesk(id: string): void;
+  hire(id: string): void;
+  wearPaint(id: string): void;
+  wearTrinket(id: string): void;
   openSettings(): void;
   /** Out of whatever is open. */
   back(): void;
@@ -141,6 +147,7 @@ const TEMPLATE = `
       <span class="water" data-id="hullBox" hidden><span class="label">Plane</span> <span class="value" data-id="hull"></span></span>
       <span class="water high" data-id="iceBox" hidden><span class="label">Ice</span> <span class="value" data-id="ice"></span></span>
       <span class="water" data-id="waterBox" hidden><span class="label">Water</span> <span class="value" data-id="water"></span></span>
+      <span class="water" data-id="rushBox" hidden><span class="label">Due in</span> <span class="value" data-id="rush"></span></span>
     </div>
     <div class="gap"></div>
     <div class="ticket speed height" data-in="drive" data-id="heightBox"><span class="value" data-id="height">0</span><span class="label">m up</span></div>
@@ -148,7 +155,7 @@ const TEMPLATE = `
     <button class="depart" data-in="load" data-do="depart"><span data-id="departLabel">Drive off</span><kbd data-id="departKey"></kbd></button>
     <button class="icon pause" data-in="load drive" data-do="pause" aria-label="Pause">${CHEVRON('M8 5v14M16 5v14')}</button>
   </div>
-  <div class="notes"><p class="hint" role="status"></p><div class="toasts" aria-live="polite"></div></div>
+  <div class="moods" data-in="load drive" aria-hidden="true">${'<div class="mood"><b></b><i></i></div>'.repeat(5)}</div>
   <div class="tag" data-in="load"></div>
   <div class="warning" data-in="drive" role="alert"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="birds" d="M2 10c3-3 6-2 10 3 4-5 7-6 10-3-4 0-7 3-10 8-3-5-6-8-10-8z"/><path class="plane" d="M2 12.500l6-1.500 5-7h2.200l-2 7H20l2-2.500h1.500L22.200 13l1.300 4.500H22L20 15h-6.800l2 7H13l-5-7-6-1z"/></svg><b></b></div>
   <div class="scale" data-in="load">
@@ -158,6 +165,7 @@ const TEMPLATE = `
   </div>
   <dl class="keys" data-in="load"></dl>
 </div>
+<div class="notes"><p class="hint" role="status"></p><div class="toasts" aria-live="polite"></div></div>
 <div class="gauge" data-for="drive"><span class="label">Throttle</span><i></i><b></b></div>
 <div class="touch flight" data-for="drive">
   <div class="cluster left"><div class="slide stick" data-slide="pitch" role="slider" aria-label="Nose up or down" aria-valuemin="-1" aria-valuemax="1" aria-valuenow="0">${CHEVRON('M5 15l7-7 7 7')}<b></b>${CHEVRON('M5 9l7 7 7-7')}</div></div>
@@ -234,11 +242,12 @@ const TEMPLATE = `
     </div>
     <table><tbody data-id="slip"></tbody></table>
     <div class="slip-foot">
+      <ul class="news" data-id="news"></ul>
       <div class="growth"><span data-id="growthTitle"></span><div class="bar"><i data-id="growthBar"></i></div><p class="fine" data-id="growthNote"></p></div>
       <div class="menu">
         <button data-do="quit" data-first>Back to base</button>
-        <button data-do="restart">Same load again</button>
-        <button data-do="reload">New load</button>
+        <button data-do="restart" data-id="sameLoad">Same load again</button>
+        <button data-do="reload" data-id="newLoad">New load</button>
       </div>
     </div>
   </div>
@@ -292,7 +301,7 @@ export class Ui {
     // Only a mouse that really moves takes the highlight, not one resting where a button turns up.
     root.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch' || (!e.movementX && !e.movementY)) return;
-      (e.target as Element).closest<HTMLElement>('.menu button, .dock button, .job')?.focus({ preventScroll: true });
+      (e.target as Element).closest<HTMLElement>('.menu button, .dock button, .job, .hand, .swatch')?.focus({ preventScroll: true });
     });
   }
 
@@ -341,7 +350,7 @@ export class Ui {
 
   /** Moves the focus to the nearest control in that direction, wherever it sits on screen. */
   menu(command: MenuCommand): void {
-    const list = [...this.root.querySelectorAll<HTMLElement>(`.screen[data-for="${this.screen}"] :is(button, input):not([hidden])`)];
+    const list = [...this.root.querySelectorAll<HTMLElement>(`.screen[data-for="${this.screen}"] :is(button, input, li[tabindex]):not([hidden])`)];
     if (list.length === 0) return;
     const at = list.indexOf(document.activeElement as HTMLElement);
     const now = list[at];
@@ -418,7 +427,7 @@ export class Ui {
 
   private rated = 0;
   /** `rated` is what the truck is built to carry, which rises with upgrades. */
-  scale(kg: number, worth: number, frontShare: number, ready: boolean, rated: number, tariff: number, trailer: boolean): void {
+  scale(kg: number, worth: number, frontShare: number, ready: boolean, rated: number, tariff: number, trailer: boolean, gross = kg, floats = false): void {
     const full = Math.max(LOAD_LIMITS.max, rated * 2.2);
     if (rated !== this.rated) {
       this.rated = rated;
@@ -426,13 +435,13 @@ export class Ui {
       this.root.querySelectorAll<HTMLElement>('.meter i').forEach((el, i) => (el.style.flex = String(parts[i])));
     }
     const zoneNow = loadZone(kg, rated);
-    const m = overloadMultiplier(kg, tariff);
-    this.text('kg', `${kg.toLocaleString('en-GB')} kg`);
-    this.text('zone', m > 1 ? `${ZONE_NAME[zoneNow]}, pays ×${m.toFixed(2)}` : ZONE_NAME[zoneNow]);
+    const m = overloadMultiplier(gross, tariff);
+    this.text('kg', `${kg < 0 ? '−' : ''}${Math.abs(kg).toLocaleString('en-GB')} kg`);
+    this.text('zone', floats ? 'Light enough to float off' : m > 1 ? `${ZONE_NAME[zoneNow]}, pays ×${m.toFixed(2)}` : ZONE_NAME[zoneNow]);
     this.text('worth', money(worth));
     const box = this.root.querySelector('.scale') as HTMLElement;
-    box.dataset.zone = zoneNow;
-    box.style.setProperty('--kg', String(Math.min(kg / full, 1)));
+    box.dataset.zone = floats ? 'serious' : zoneNow;
+    box.style.setProperty('--kg', String(Math.min(Math.max(kg / full, 0), 1)));
     if (this.craft !== 'truck') {
       // 0.5 is level. The ends are where the deck goes under, or the plane stops listening.
       const off = Math.abs(frontShare - 0.5);
@@ -464,9 +473,52 @@ export class Ui {
     el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(22px, -50%)`;
   }
 
-  cargo(condition: number, left: number, total: number, pay: number): void {
+  /** Little labels over cargo that is up to something. */
+  moods(list: readonly { readonly text: string; readonly level: number; readonly warn: boolean; readonly x: number; readonly y: number }[]): void {
+    this.root.querySelectorAll<HTMLElement>('.mood').forEach((el, i) => {
+      const m = list[i];
+      el.classList.toggle('on', m !== undefined);
+      if (!m) return;
+      el.classList.toggle('warn', m.warn);
+      const b = el.children[0] as HTMLElement;
+      if (b.textContent !== m.text) b.textContent = m.text;
+      (el.children[1] as HTMLElement).style.transform = `scaleX(${Math.min(Math.max(m.level, 0), 1).toFixed(3)})`;
+      const x = Math.min(Math.max(m.x, 70), window.innerWidth - 70);
+      el.style.transform = `translate(${Math.round(x)}px, ${Math.round(Math.max(m.y, 100))}px) translate(-50%, -100%)`;
+    });
+  }
+
+  /** Seconds left on a rush job, or null when nobody is counting. */
+  rush(left: number | null): void {
+    (this.root.querySelector('[data-id="rushBox"]') as HTMLElement).hidden = left === null;
+    if (left === null) return;
+    this.text('rush', left > 0 ? `${Math.ceil(left)} s` : 'Late');
+    this.root.querySelector('[data-id="rushBox"]')?.classList.toggle('high', left < 10);
+  }
+
+  /** What else came of the trip: odd cargo, then awards. */
+  news(story: readonly string[], awards: readonly string[], again: boolean): void {
+    const list = this.root.querySelector('[data-id="news"]') as HTMLElement;
+    list.replaceChildren(
+      ...awards.map((text) => {
+        const li = document.createElement('li');
+        li.innerHTML = STAR;
+        li.append(text);
+        return li;
+      }),
+      ...story.map((text) => {
+        const li = document.createElement('li');
+        li.className = 'fine';
+        li.textContent = text;
+        return li;
+      }),
+    );
+    for (const id of ['sameLoad', 'newLoad']) (this.root.querySelector(`[data-id="${id}"]`) as HTMLElement).hidden = !again;
+  }
+
+  cargo(condition: number, left: number, total: number, pay: number, extra = 0): void {
     this.text('condition', left ? `${Math.round(condition)}%` : '-');
-    this.text('items', `${left}/${total}`);
+    this.text('items', extra ? `${left}/${total} +${extra}` : `${left}/${total}`);
     this.text('pay', money(pay));
   }
 
@@ -509,7 +561,7 @@ export class Ui {
     window.setTimeout(() => el.remove(), 2200);
   }
 
-  payslip(p: Payslip, arrived: number, sent: number, condition: number, record: boolean, clause: Clause | null): void {
+  payslip(p: Payslip, arrived: number, sent: number, condition: number, record: boolean, clause: Clause | null, modifier: ModifierId | null, words: string): void {
     this.text('slipTitle', p.emergency ? 'Emergency landing' : p.cargo === 0 ? 'Well, you arrived' : 'Delivered');
     const lost = sent - arrived;
     const note =
@@ -522,7 +574,7 @@ export class Ui {
             ? 'All there, and barely a scratch.'
             : 'All there. Mostly the right shape.'
           : `${arrived} of ${sent} items. Close enough.`;
-    this.text('slipNote', record && p.total > 0 && !p.emergency ? `${note} Your best yet.` : note);
+    this.text('slipNote', (words ? `${lost > 0 && p.cargo > 0 && !p.emergency ? `${arrived} of ${sent} items. ` : ''}“${words}”` : note) + (record && p.total > 0 && !p.emergency ? ' Your best yet.' : ''));
     const stars = this.root.querySelector('.stars') as HTMLElement;
     stars.setAttribute('aria-label', `${p.stars} of 3 stars`);
     stars.querySelectorAll('.star').forEach((el, i) => el.classList.toggle('won', i < p.stars));
@@ -531,6 +583,7 @@ export class Ui {
     if (p.time > 0) rows.push(['Early arrival', `+${money(p.time)}`]);
     if (p.style > 0) rows.push(['Style', `+${money(p.style)}`, p.styles.join(', ')]);
     if (clause && !p.emergency) rows.push(p.clause > 0 ? ['Extra earned', `+${money(p.clause)}`, clauseText(clause)] : ['Extra missed', '-', clauseText(clause)]);
+    if (modifier && !p.emergency) rows.push(p.modifier > 0 ? [MODIFIERS[modifier].name, `+${money(p.modifier)}`] : [`${MODIFIERS[modifier].name}, late`, '-']);
     if (p.reputation > 0) rows.push(['Good name', `+${money(p.reputation)}`]);
     rows.push(['Total', money(p.total)]);
     const body = this.root.querySelector('[data-id="slip"]') as HTMLElement;
@@ -623,6 +676,13 @@ export class Ui {
     this.fill('chart', chart(c, id, jobs));
     this.fill('road', roadCard(c, id, route, record, jobs));
     if (focus) this.refocus(focus === 'tab' ? '.tab.chosen' : '.pin.chosen');
+  }
+
+  office(c: Company, desk: Desk, focus: string | null): void {
+    this.fill('desks', deskTabs(c, desk));
+    this.fill('desk', deskPage(c, desk));
+    this.cash(c.money, true);
+    if (focus) this.refocus(focus);
   }
 
   naming(name: string): void {

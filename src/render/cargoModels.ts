@@ -2,84 +2,9 @@ import * as THREE from 'three';
 import type { CargoKind } from '../config/cargo';
 import { Baker, hash, rbox, slabOf, tube } from './Baker';
 import { PALETTE } from './palette';
-import { NOISE, patch } from './shading';
+import { recipes, surface, type Build, type ItemUniforms, type Look, type Stage } from './itemSurface';
+import { balloons, bear, cake, cat, fishbowl, magnet, mystery, popcorn, scrap } from './oddModels';
 import { canvasTexture, lettering } from './textures';
-
-/** 0 is fine, 1 is knocked about, 2 is a problem for the insurers. */
-export type Stage = 0 | 1 | 2;
-export const stageOf = (condition: number): Stage => (condition >= 85 ? 0 : condition >= 45 ? 1 : 2);
-
-/** Values that belong to one item, shared by all of its materials. */
-export interface ItemUniforms {
-  readonly uHurt: { value: number };
-  readonly uGlow: { value: number };
-}
-export const itemUniforms = (): ItemUniforms => ({ uHurt: { value: 0 }, uGlow: { value: 0 } });
-
-interface Finish {
-  readonly rough?: number;
-  readonly metal?: number;
-  readonly coat?: number;
-  /** Wood grain strength. */
-  readonly grain?: number;
-  /** Woven cloth strength. */
-  readonly weave?: number;
-  /** Colour that shows through when it cracks or chips. */
-  readonly under?: string;
-  readonly scale?: number;
-  readonly map?: THREE.Texture;
-  readonly sheen?: number;
-}
-
-/** A material recipe. Models are built with a stand-in, then every item gets its own copy. */
-const recipes = new Map<THREE.Material, (u: ItemUniforms) => THREE.Material>();
-
-function surface(color: string, f: Finish = {}): THREE.Material {
-  const make = (u: ItemUniforms): THREE.Material => {
-    const m = new THREE.MeshPhysicalMaterial({
-      color, map: f.map ?? null, roughness: f.rough ?? 0.7, metalness: f.metal ?? 0, clearcoat: f.coat ?? 0, clearcoatRoughness: 0.15,
-      sheen: f.sheen ?? 0, sheenRoughness: 0.6, sheenColor: new THREE.Color('#ffe3b0'),
-    });
-    const own = {
-      uGrain: { value: f.grain ?? 0 }, uWeave: { value: f.weave ?? 0 }, uUnder: { value: new THREE.Color(f.under ?? '#2a1c14') }, uScale: { value: f.scale ?? 1 },
-    };
-    return patch(m, 'cec-cargo', (s) => {
-      Object.assign(s.uniforms, own, u);
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCec;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCec = position;');
-      s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec3 vCec; uniform float uHurt, uGlow, uGrain, uWeave, uScale; uniform vec3 uUnder; float cecBare;\n${NOISE}`)
-        .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
-          vec3 cp = vCec * uScale;
-          diffuseColor.rgb *= 0.92 + cecFbm(cp * 3.0) * 0.16;
-          if (uGrain > 0.0) {
-            float rings = cecNoise(vec3(cp.x * 3.0, cp.y * 34.0, cp.z * 34.0)) * 0.6 + cecNoise(vec3(cp.x * 9.0, cp.y * 90.0, cp.z * 90.0)) * 0.4;
-            diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.55, 0.48) + rings * vec3(0.72, 0.78, 0.82), uGrain);
-          }
-          if (uWeave > 0.0) {
-            float weave = sin(cp.x * 210.0) * sin(cp.y * 210.0 + cp.z * 210.0);
-            diffuseColor.rgb *= 1.0 + weave * 0.09 * uWeave;
-          }
-          // Cracks follow the zero lines of the noise and spread as the item suffers.
-          float line = abs(cecNoise(cp * 5.0 + 3.0) - 0.5) + abs(cecNoise(cp * 13.0) - 0.5) * 0.09;
-          float reach = smoothstep(1.0 - uHurt * 1.05, 1.12 - uHurt * 1.05, cecFbm(cp * 1.9 + 11.0) + 0.22);
-          float crack = smoothstep(0.014 + uHurt * 0.014, 0.004, line) * reach;
-          float chip = smoothstep(0.93 - uHurt * 0.17, 0.95 - uHurt * 0.17, cecNoise(cp * 15.0) * 0.5 + cecNoise(cp * 37.0) * 0.5);
-          float grime = smoothstep(0.35, 0.75, cecFbm(cp * 2.4 + 5.0)) * uHurt * 0.55;
-          cecBare = max(crack, chip * step(0.02, uHurt));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.11, 0.075), grime);
-          diffuseColor.rgb = mix(diffuseColor.rgb, uUnder, cecBare);`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.9, max(cecBare, uHurt * 0.35));')
-        .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
-          float rim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 1.6);
-          totalEmissiveRadiance += vec3(1.0, 0.66, 0.24) * uGlow * (0.16 + rim * 1.3);`);
-    });
-  };
-  const m = make(itemUniforms());
-  recipes.set(m, make);
-  return m;
-}
-
-type Build = (b: Baker, stage: Stage) => void;
 
 function crate(): Build {
   const wood = surface('#d3a566', { grain: 0.9, rough: 0.85, under: '#5e3f22' });
@@ -703,19 +628,20 @@ function boat(): Build {
 
 const BUILD: Record<CargoKind, () => Build> = {
   crate, barrel, sofa, tyres, fridge, vase, piano, watermelon, log, pipe, car, statue, drum, container, girder, boat,
+  bear, popcorn, balloons, cat, fishbowl, magnet, cake, scrap, mystery,
 };
 const builders = new Map<CargoKind, Build>();
 const built = new Map<string, THREE.Group>();
 
 /** Shared geometry with stand-in materials. */
-export function model(kind: CargoKind, stage: Stage): THREE.Group {
-  const key = `${kind}${stage}`;
+export function model(kind: CargoKind, stage: Stage, look: Look = ''): THREE.Group {
+  const key = `${kind}${stage}${look}`;
   let group = built.get(key);
   if (!group) {
     let build = builders.get(kind);
     if (!build) builders.set(kind, (build = BUILD[kind]()));
     const b = new Baker();
-    build(b, stage);
+    build(b, stage, look);
     built.set(key, (group = b.build()));
   }
   return group;
@@ -756,5 +682,14 @@ export const DEBRIS: Record<CargoKind, Debris> = {
   container: { colours: ['#2f7480', '#9a5a3a'], size: [0.07, 0.02, 0.05] },
   girder: { colours: ['#a3422c'], size: [0.05, 0.02, 0.04] },
   boat: { colours: ['#f1e8d2', '#a9793f', '#2f6f86'], size: [0.15, 0.02, 0.04] },
+  bear: { colours: ['#6d4a30', '#8a6343'], size: [0.05, 0.008, 0.02] },
+  popcorn: { colours: ['#fff4d6', '#ffe9b0', '#c23a2c'], size: [0.06, 0.05, 0.06] },
+  balloons: { colours: ['#c23a2c', '#e0a83a', '#3f7f8c', '#f1e8d2'], size: [0.09, 0.006, 0.06], glossy: true },
+  cat: { colours: ['#d58a3f', '#f1e0c4'], size: [0.03, 0.006, 0.02] },
+  fishbowl: { colours: ['#d8ecec', '#8fc4c8'], size: [0.06, 0.008, 0.05], glossy: true },
+  magnet: { colours: ['#b32a1e', '#b9bcbc'], size: [0.05, 0.014, 0.04] },
+  cake: { colours: ['#fdf6ea', '#fdf6ea', '#e9b7ae', '#d9a860'], size: [0.07, 0.05, 0.06] },
+  scrap: { colours: ['#8a4e2c', '#8d9294'], size: [0.06, 0.01, 0.05] },
+  mystery: { colours: ['#b98a55', '#8f6a3f', '#efe2c4'], size: [0.1, 0.01, 0.06] },
   piano: { colours: ['#f7f0dc', '#141213', '#74402b'], size: [0.1, 0.022, 0.035] },
 };

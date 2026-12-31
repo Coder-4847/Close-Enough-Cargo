@@ -26,8 +26,10 @@ export interface VehicleView {
   readonly headlight: Headlight;
   equip(u: Readonly<Upgrades>, name: string): void;
   update(truck: Craft, alpha: number, dt: number, lamps: number): void;
-  /** Takes the one headlight beam. There is only ever one, because adding lights rebuilds every shader. */
-  mount(light: THREE.SpotLight): void;
+  /** Bodywork, then trim. The colours it was built with are the factory ones. */
+  readonly coats: readonly [THREE.MeshPhysicalMaterial, THREE.MeshPhysicalMaterial];
+  /** Fixes something to the cab, so it moves with it. */
+  mount(thing: THREE.Object3D): void;
 }
 
 /** The pickup. Its outline matches its colliders, so cargo rests on what you see. */
@@ -349,8 +351,12 @@ export class TruckView implements VehicleView {
     this.reverseLight.emissiveIntensity = truck.reversing ? 5 : 0;
   }
 
-  mount(light: THREE.SpotLight): void {
-    this.body.add(light, light.target);
+  get coats(): readonly [THREE.MeshPhysicalMaterial, THREE.MeshPhysicalMaterial] {
+    return [this.red, this.cream];
+  }
+
+  mount(thing: THREE.Object3D): void {
+    this.body.add(thing);
   }
 }
 

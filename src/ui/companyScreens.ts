@@ -2,12 +2,13 @@ import { partsOf, saleState, upgradeCost, type Company } from '../company/compan
 import { isBoat, isPlane, VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
 import { ROUTE_IDS, routeVehicle } from '../sim/routes';
 import { LEVELS, levelOf, MAX_NAME, nextLevel, reputationBonus, reputationWord } from '../company/company';
+import { wages } from '../company/crew';
 import { newRoutesAt, newVehicleAt, ROUTE_LEVEL, starTargets, summary, vehicleFor, type Contract, type RouteId } from '../company/contracts';
 import { MAX_LEVEL, partInfo, UPGRADE_IDS, type Stat, type UpgradeId } from '../company/upgrades';
 import { CARGO, type CargoKind } from '../config/cargo';
 import type { DeliveryRecord } from '../save/save';
 import type { BiomeId, Route } from '../sim/Route';
-import { clauseText } from '../sim/scoring';
+import { clauseText, MODIFIERS } from '../sim/scoring';
 import { cargoIcon, line, STAR } from './icons';
 
 export const money = (n: number): string => `$${Math.round(n).toLocaleString('en-US')}`;
@@ -17,7 +18,7 @@ const BACK = (label: string): string => `<button class="back" data-do="back">${l
 const safe = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export const COMPANY_TEMPLATE = `
-<div class="ledger" data-for="base board workshop map" aria-live="polite">
+<div class="ledger" data-for="base board workshop map company" aria-live="polite">
   <span><span class="label">Reputation</span> <span class="value" data-id="reputation"></span></span>
   <span class="cash"><span class="label">Money</span> <span class="value" data-id="money"></span></span>
 </div>
@@ -32,7 +33,7 @@ export const COMPANY_TEMPLATE = `
     <button data-do="openBoard" data-first>Contracts<small data-id="boardNote"></small></button>
     <button data-do="openWorkshop">Workshop<small data-id="shopNote"></small></button>
     <button data-do="openMap">Route map<small data-id="mapNote"></small></button>
-    <button data-do="openName">Name<small>Repaint the sign</small></button>
+    <button data-do="openCompany">Company<small data-id="crewNote"></small></button>
     <button data-do="openSettings">Settings<small>Sound, graphics</small></button>
     <button data-do="back">Main menu<small>Your company is saved</small></button>
   </nav>
@@ -50,6 +51,10 @@ export const COMPANY_TEMPLATE = `
 <section class="screen sheet dim" data-for="map">
   <header class="bar-top">${BACK('Base')}<h2>Route map</h2></header>
   <div class="atlas"><div class="chart"><div class="tabs" data-id="regions" role="group" aria-label="Region"></div><div data-id="chart"></div></div><div class="road" data-id="road"></div></div>
+</section>
+<section class="screen sheet office" data-for="company">
+  <header class="bar-top">${BACK('Base')}<h2>Company</h2><button class="back rename" data-do="openName">Change the name</button></header>
+  <div class="desk"><div class="tabs" data-id="desks" role="group" aria-label="Company"></div><div class="page" data-id="desk"></div></div>
 </section>
 <section class="screen dim" data-for="settings">
   <div class="card narrow">
@@ -93,6 +98,7 @@ export function baseNotes(c: Company, jobs: number, cheapest: number | null): Re
       next.need === null
         ? 'Top of the ladder. For now.'
         : `${next.need - next.have} more ${next.need - next.have === 1 ? 'star' : 'stars'} for ${gifts.length > 1 ? `${gifts.slice(0, -1).join(', ')} and ${gifts.at(-1)}` : gifts[0]}`,
+    crewNote: c.crew.length ? `${money(wages(c))} an hour` : 'Drivers, paint, awards',
     boardNote: `${jobs} jobs waiting`,
     shopNote: sale ? `${VEHICLES[sale].name} for sale, ${money(VEHICLES[sale].price)}` : cheapest === null ? 'Fully upgraded' : c.money >= cheapest ? 'You can afford a part' : `Next part ${money(cheapest)}`,
     mapNote: `${ROUTE_IDS.filter((r) => ROUTE_LEVEL[r] <= level && c.fleet[routeVehicle(r)]).length} of ${Object.keys(ROUTE_LEVEL).length} routes open`,
@@ -122,11 +128,12 @@ export function jobCards(jobs: readonly Contract[], routes: readonly Route[]): s
       const route = routes.find((r) => r.id === c.route);
       const worth = c.cargo.reduce((s, k) => s + CARGO[k].pay, 0) * c.rate;
       const stars = starTargets(c);
-      return `<button class="job" data-do="take" data-arg="${c.id}"${i === 0 ? ' data-first' : ''} aria-label="${c.title} for ${safe(c.client)}. ${summary(c.cargo)}">
-  <span class="stub"><b>${ROAD_NAME[c.route]}</b><span>${VEHICLES[vehicleFor(c)].name}<i>, ${route?.finishX.toFixed(0)} m</i></span></span>
+      const twist = c.modifier && MODIFIERS[c.modifier];
+      return `<button class="job${c.day ? ' daily' : ''}" data-do="take" data-arg="${c.id}"${i === 0 ? ' data-first' : ''} aria-label="${c.day ? 'Job of the day. ' : ''}${twist ? `${twist.name}. ` : ''}${c.title} for ${safe(c.client)}. ${summary(c.cargo)}">
+  <span class="stub"><b>${c.day ? 'Job of the day, pays ×1.5' : ROAD_NAME[c.route]}</b><span>${c.day ? `${ROAD_NAME[c.route]}, ` : ''}${VEHICLES[vehicleFor(c)].name}<i>, ${route?.finishX.toFixed(0)} m</i></span></span>
   <span class="job-title">${c.title}</span>
   <span class="client">${safe(c.client)}</span>
-  <span class="note">${c.note}</span>
+  ${twist ? `<span class="twist"><b>${twist.name} +${Math.round(twist.share * 100)}%</b><span>${twist.about}</span></span>` : `<span class="note">${c.note}</span>`}
   <ul class="goods-list">${goods(c.cargo)}</ul>
   <span class="terms"><span>Goods worth</span><b>${money(worth)}</b><span>${clauseText(c.clause)}</span><b>+${money(c.clause.pay)}</b></span>
   <span class="goal">${stars.map((s, n) => `<span>${STAR.repeat(n + 1)}<b>${money(s)}</b></span>`).join('')}</span>
@@ -137,7 +144,7 @@ export function jobCards(jobs: readonly Contract[], routes: readonly Route[]): s
 
 const pips = (level: number): string => `<span class="pips" aria-hidden="true">${Array.from({ length: MAX_LEVEL }, (_, i) => `<i${i < level ? ' class="on"' : ''}></i>`).join('')}</span>`;
 
-const tab = (action: string, id: string, name: string, note: string, chosen: boolean, dim: boolean): string =>
+export const tab = (action: string, id: string, name: string, note: string, chosen: boolean, dim: boolean): string =>
   `<button class="tab${chosen ? ' chosen' : ''}${dim ? ' shut' : ''}" data-do="${action}" data-arg="${id}" aria-pressed="${chosen}"><b>${name}</b><span>${note}</span></button>`;
 
 export function fleetTabs(c: Company, chosen: VehicleId): string {

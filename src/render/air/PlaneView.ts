@@ -578,7 +578,11 @@ export class PlaneView implements VehicleView {
     });
   }
 
-  mount(light: THREE.SpotLight): void {
-    this.body.add(light, light.target);
+  get coats(): readonly [THREE.MeshPhysicalMaterial, THREE.MeshPhysicalMaterial] {
+    return [this.main, this.cream];
+  }
+
+  mount(thing: THREE.Object3D): void {
+    this.body.add(thing);
   }
 }

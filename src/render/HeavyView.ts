@@ -29,7 +29,7 @@ export class HeavyView implements VehicleView {
   private readonly discs: THREE.Group[];
   private readonly springs: THREE.Mesh[] = [];
   private readonly signs: { material: THREE.MeshStandardMaterial; long: boolean }[] = [];
-  private readonly main: THREE.Material;
+  private readonly main: THREE.MeshPhysicalMaterial;
   private readonly cream = paint(PALETTE.cream, { roughness: 0.4, clearcoat: 0.6, wear: 0.25, dirt: 0.25, dirtTop: -0.2, scale: 1.1 });
   private readonly red = paint(PALETTE.paint, { roughness: 0.4, clearcoat: 0.6, wear: 0.35, dirt: 0.6, dirtTop: 0, scale: 1.1 });
   private readonly chrome = chrome();
@@ -374,8 +374,12 @@ export class HeavyView implements VehicleView {
     this.reverseLight.emissiveIntensity = truck.reversing ? 5 : 0;
   }
 
-  mount(light: THREE.SpotLight): void {
-    this.cab.add(light, light.target);
+  get coats(): readonly [THREE.MeshPhysicalMaterial, THREE.MeshPhysicalMaterial] {
+    return [this.main, this.cream];
+  }
+
+  mount(thing: THREE.Object3D): void {
+    this.cab.add(thing);
   }
 }
 

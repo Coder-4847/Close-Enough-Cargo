@@ -1,13 +1,16 @@
 import * as THREE from 'three';
-import type { CargoKind } from '../config/cargo';
 import type { CargoItem } from '../sim/Cargo';
-import { rbox } from './Baker';
+import { POPPED, type CargoKind } from '../config/cargo';
+import { Baker, rbox } from './Baker';
 import { plain } from './shading';
 import { HALF, STRAP_COLOUR } from './truckKit';
 import type { Craft } from '../sim/Truck';
 import { HEAVY_HALF } from './HeavyView';
 import type { Pose } from '../physics/PhysicsWorld';
-import { dress, itemUniforms, model, stageOf, type ItemUniforms, type Stage } from './cargoModels';
+import type { Oddities } from '../sim/Oddities';
+import { dress, model } from './cargoModels';
+import { itemUniforms, stageOf, type ItemUniforms, type Look } from './itemSurface';
+import { bunch, fish } from './oddModels';
 import { canvasTexture } from './textures';
 
 interface ItemView {
@@ -15,7 +18,27 @@ interface ItemView {
   readonly root: THREE.Group;
   readonly uniforms: ItemUniforms;
   readonly materials: Map<THREE.Material, THREE.Material>;
-  stage: Stage | -1;
+  /** The model itself, free to breathe and wobble inside its place. */
+  readonly inner: THREE.Group;
+  /** Balloons or a fish, which move on their own. */
+  extra: THREE.Group | null;
+  lean: number;
+  drawn: string;
+}
+
+const LOOKS: readonly string[] = ['awake', 'popped', 'nap', 'paw'];
+const extras = new Map<CargoKind, THREE.Group>();
+/** The part of an item that moves by itself. */
+function extraOf(kind: CargoKind): THREE.Group | null {
+  const build = kind === 'balloons' ? bunch : kind === 'fishbowl' ? fish : null;
+  if (!build) return null;
+  let g = extras.get(kind);
+  if (!g) {
+    const b = new Baker();
+    build(b);
+    extras.set(kind, (g = b.build()));
+  }
+  return g;
 }
 
 /** Draws every item at its state of repair, the grab highlight, and the drop ghost. */
@@ -55,12 +78,21 @@ export class CargoView {
       this.group.remove(v.root);
       for (const m of v.materials.values()) m.dispose();
     }
-    this.views = cargo.map((item) => {
-      const root = new THREE.Group();
-      this.group.add(root);
-      return { item, root, uniforms: itemUniforms(), materials: new Map(), stage: -1 };
-    });
+    this.views = cargo.map((item) => this.add(item));
     this.showLanding(null, null);
+  }
+
+  private add(item: CargoItem): ItemView {
+    const root = new THREE.Group();
+    const inner = new THREE.Group();
+    root.add(inner);
+    // Scrap waits on the far verge.
+    root.position.z = item.aside ? -2.1 : 0;
+    this.group.add(root);
+    const view: ItemView = { item, root, inner, uniforms: itemUniforms(), materials: new Map(), extra: null, lean: 0, drawn: '' };
+    const extra = extraOf(item.kind);
+    if (extra) root.add((view.extra = dress(extra, view.uniforms, view.materials)));
+    return view;
   }
 
   /** Depth an item is drawn at, so its shadow can follow. */
@@ -68,25 +100,76 @@ export class CargoView {
     return this.views.find((v) => v.item === item)?.root.position.z ?? 0;
   }
 
-  update(dt: number, alpha: number, candidate: CargoItem | null): void {
+  update(dt: number, alpha: number, candidate: CargoItem | null, cargo: readonly CargoItem[], odd: Oddities | null, time: number): void {
+    for (const list of [cargo, odd?.scrap ?? []]) for (const item of list) if (!this.views.some((v) => v.item === item)) this.views.push(this.add(item));
     for (const v of this.views) {
       const { item, root } = v;
       const stage = stageOf(item.condition);
-      if (stage !== v.stage) {
-        v.stage = stage;
-        root.clear();
-        root.add(dress(model(item.kind, stage), v.uniforms, v.materials));
+      const look = (LOOKS.includes(item.look) ? item.look : '') as Look;
+      if (`${stage}${look}` !== v.drawn) {
+        v.drawn = `${stage}${look}`;
+        v.inner.clear();
+        v.inner.add(dress(model(item.kind, stage, look), v.uniforms, v.materials));
         root.userData.depth ??= depthOf(item.kind);
       }
       const p = item.tracked.pose(alpha);
       // Spilled items roll off towards the verge, clear of the road.
-      const side = item.lost ? 2.75 : 0;
+      const side = item.lost ? 2.75 : item.aside ? -2.1 : 0;
       root.position.set(p.x, p.y, root.position.z + (side - root.position.z) * (1 - Math.exp(-5 * dt)));
       root.rotation.z = p.angle;
+      this.stir(v, cargo, odd, p.angle, time, dt);
       v.uniforms.uHurt.value = Math.min((1 - item.condition / 100) * 1.15, 1);
       const glow = item === candidate ? 1 : 0;
       v.uniforms.uGlow.value += (glow - v.uniforms.uGlow.value) * (1 - Math.exp(-16 * dt));
     }
+  }
+
+  /** Breathing, bobbing, wobbling and swimming. For show only. */
+  private stir(v: ItemView, cargo: readonly CargoItem[], odd: Oddities | null, angle: number, time: number, dt: number): void {
+    const { item, inner, extra } = v;
+    const phase = time + v.root.id * 0.7;
+    if (item.kind === 'bear') {
+      const up = item.look === 'awake';
+      const breath = Math.sin(phase * (up ? 5 : 1.7)) * (up ? 0.012 : 0.022);
+      const twitch = up ? 0 : Math.sin(phase * 31) * 0.012 * Math.max((odd?.unrest(item) ?? 0) - 0.3, 0);
+      inner.scale.set(1, 1 + breath, 1 + breath * 0.6);
+      inner.position.y = 0.42 * breath;
+      inner.rotation.z = twitch;
+    }
+    if (item.look === 'popped') {
+      const k = item.def.size[0] / POPPED.size[0];
+      inner.scale.set(k, item.def.size[1] / POPPED.size[1], k);
+    } else if (item.kind === 'popcorn') {
+      // Kernels jumping at the lid
+      const heat = Math.max((odd?.unrest(item) ?? 0) - 0.4, 0);
+      inner.rotation.z = Math.sin(phase * 47) * heat * 0.035;
+      inner.position.y = Math.abs(Math.sin(phase * 29)) * heat * 0.03;
+    }
+    if (item.kind === 'cake') {
+      // Sways from the board up, like something with regrets.
+      const sway = Math.sin(phase * 8.5) * (odd?.unrest(item) ?? 0) * 0.11;
+      inner.matrixAutoUpdate = false;
+      inner.matrix.makeShear(0, 0, sway, 0, 0, 0).setPosition(sway * 0.62, 0, 0);
+    }
+    if (item.kind === 'cat') {
+      const goal = cargo.filter((c) => c.kind === 'fishbowl' && !c.lost).sort((a, b) => Math.abs(a.body.getPosition().x - item.body.getPosition().x) - Math.abs(b.body.getPosition().x - item.body.getPosition().x))[0];
+      if (goal) inner.scale.x = goal.body.getPosition().x < item.body.getPosition().x ? -1 : 1;
+      inner.rotation.z = item.look === 'paw' ? Math.abs(Math.sin(phase * 7)) * 0.14 * Math.sign(inner.scale.x) : 0;
+      inner.position.y = item.look === 'nap' ? Math.sin(phase * 2) * 0.004 : 0;
+    }
+    if (!extra) return;
+    if (item.kind === 'balloons') {
+      extra.visible = item.condition > 0;
+      const wind = Math.min(Math.max(-item.body.getLinearVelocity().x * 0.045, -0.75), 0.75);
+      v.lean += (wind * -1 - v.lean) * (1 - Math.exp(-3 * dt));
+      extra.rotation.z = v.lean + Math.sin(phase * 1.9) * 0.05 - angle;
+      extra.rotation.y = Math.sin(phase * 0.6) * 0.3;
+      return;
+    }
+    const lap = phase * (cargo.some((c) => c.look === 'paw') ? 5 : 1.3);
+    extra.position.set(Math.cos(lap) * 0.1, -0.05 + Math.sin(phase * 0.9) * 0.03, Math.sin(lap) * 0.1);
+    extra.rotation.y = -lap - Math.PI / 2;
+    extra.scale.setScalar(1.45);
   }
 
   /** Draws straps around whatever they still hold. */

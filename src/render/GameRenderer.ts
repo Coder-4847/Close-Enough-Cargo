@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import type { Tuning } from '../config/tuning';
-import { VEHICLES, type VehicleId } from '../config/vehicles';
+import { VEHICLES, type VehicleId, type VehicleSpec } from '../config/vehicles';
 import type { CargoItem } from '../sim/Cargo';
 import type { Route } from '../sim/Route';
 import type { LandingEvent, Simulation } from '../sim/Simulation';
 import { setAnisotropy, SkyLight } from './assets';
 import { CameraRig, LOOK_LIFT } from './CameraRig';
 import { DEBRIS } from './cargoModels';
+import { PAINTS, type PaintId, type TrinketId } from '../company/style';
+import type { OddEvent } from '../sim/Oddities';
+import { Murk } from './Murk';
+import { trinket, wiggle } from './trinkets';
 import { CargoView } from './CargoView';
 import { Chunks } from './Chunks';
 import { ContactShadows, SkidMarks } from './GroundMarks';
@@ -35,6 +39,14 @@ const SHADOW_SPAN = 30;
 /** Planes are watched from further back. */
 const AIR_SPAN = 48;
 
+/** Where the roof is, and how big a thing looks right on it. */
+function roofOf(v: VehicleSpec): { readonly top: number; readonly at: number; readonly size: number } {
+  const cab = v.cab[1] ?? [];
+  const top = Math.max(...cab.map((p) => p[1]));
+  const xs = cab.filter((p) => p[1] > top - 0.12).map((p) => p[0]);
+  return { top: top + (v.hull ? 0.06 : 0.02), at: (Math.min(...xs) + Math.max(...xs)) / 2, size: v.nose - v.rear > 14 && !v.trailer ? 1.6 : 1.15 };
+}
+
 /** Reads the simulation and draws it. Never writes to it. */
 export class GameRenderer {
   readonly rig: CameraRig;
@@ -58,6 +70,10 @@ export class GameRenderer {
   private readonly skids = new SkidMarks();
   private readonly contact = new ContactShadows();
   private readonly cargo = new CargoView();
+  private readonly murk = new Murk();
+  private paint: PaintId = 'factory';
+  private readonly factory = new WeakMap<THREE.Material, THREE.Color>();
+  private ornament: { readonly id: TrinketId; readonly group: THREE.Group } | null = null;
   private quality: Quality = QUALITY.high;
   private post: Post | null = null;
   private world: WorldView | SeaWorld | null = null;
@@ -94,7 +110,7 @@ export class GameRenderer {
     this.aimBeam();
     // Trains are sliced off where the ground is.
     this.renderer.localClippingEnabled = true;
-    this.scene.add(this.truck.group, this.particles.points, this.cargo.group, this.chunks.mesh, this.skids.mesh, this.contact.mesh);
+    this.scene.add(this.truck.group, this.particles.points, this.cargo.group, this.chunks.mesh, this.skids.mesh, this.contact.mesh, this.murk.mesh);
 
     this.sun.castShadow = true;
     this.sun.shadow.bias = -0.0004;
@@ -165,6 +181,7 @@ export class GameRenderer {
     this.beam.position.set(x, y, z);
     this.beam.target.position.set(x + 12, y - 1.55, 0);
     this.truck.mount(this.beam);
+    this.truck.mount(this.beam.target);
   }
 
   private showVehicle(id: VehicleId): void {
@@ -179,6 +196,39 @@ export class GameRenderer {
     this.truck = next;
     this.scene.add(next.group);
     this.aimBeam();
+    this.respray();
+    this.bolt();
+  }
+
+  /** Paint and a roof ornament, on whatever is being driven. */
+  style(paint: PaintId, id: TrinketId): void {
+    if (paint !== this.paint) {
+      this.paint = paint;
+      this.respray();
+    }
+    if (id === (this.ornament?.id ?? 'none')) return;
+    this.ornament?.group.removeFromParent();
+    this.ornament?.group.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
+    const group = trinket(id);
+    this.ornament = group && { id, group };
+    this.bolt();
+  }
+
+  private respray(): void {
+    const colours = PAINTS.find((p) => p.id === this.paint)?.colours;
+    this.truck.coats.forEach((m, i) => {
+      if (!this.factory.has(m)) this.factory.set(m, m.color.clone());
+      if (colours) m.color.set(colours[i] as string);
+      else m.color.copy(this.factory.get(m) as THREE.Color);
+    });
+  }
+
+  private bolt(): void {
+    if (!this.ornament) return;
+    const { top, at, size } = roofOf(VEHICLES[this.driving]);
+    this.ornament.group.position.set(at, top, 0);
+    this.ornament.group.scale.setScalar(size);
+    this.truck.mount(this.ornament.group);
   }
 
   private lightWorkshop(): void {
@@ -236,6 +286,18 @@ export class GameRenderer {
     this.chunks.throw(DEBRIS[item.kind], p.x, p.y, v.x, v.y, Math.round(Math.min(2 + percent * 0.5, 18) * this.quality.particles));
   }
 
+  /** Something odd just happened to an item. */
+  oddEvent(e: OddEvent, item: CargoItem): void {
+    const p = item.body.getPosition();
+    const v = item.body.getLinearVelocity();
+    const many = this.quality.particles;
+    if (e === 'popped') this.chunks.throw(DEBRIS.popcorn, p.x, p.y + 0.4, v.x, v.y + 4, Math.round(22 * many));
+    if (e === 'burst') this.chunks.throw(DEBRIS.balloons, p.x, p.y + 1.6, v.x, v.y + 2, Math.round(20 * many));
+    if (e === 'slide') this.chunks.throw(DEBRIS.cake, p.x, p.y + 0.3, v.x, v.y + 1.5, Math.round(12 * many));
+    if (e === 'grab') this.particles.sparks(p.x, p.y, v.x * 0.5, 10);
+    if (e === 'wake') this.particles.burst(p.x, p.y - 0.3, 0.3);
+  }
+
   /** An item hit the road and is gone for good. */
   spill(item: CargoItem, sim: Simulation): void {
     const p = item.body.getPosition();
@@ -262,7 +324,9 @@ export class GameRenderer {
     this.particles.clear();
     this.chunks.clear();
     this.skids.clear();
+    this.mood.night = sim.job?.modifier === 'night' ? 1 : 0;
     this.mood.set(this.hourOf(sim));
+    this.murk.settle(this.murkiness(sim));
   }
 
   landing(e: LandingEvent, sim: Simulation): void {
@@ -452,6 +516,14 @@ export class GameRenderer {
     });
   }
 
+  /** How thick the fog or the dark is. Thin enough in the yard to see what you're lifting. */
+  private murkiness(sim: Simulation): number {
+    const m = sim.job?.modifier;
+    if (m !== 'fog' && m !== 'night') return 0;
+    // Pilots need to see birds. There is still a moon.
+    return sim.phase === 'loading' || this.hour !== null ? (m === 'fog' ? 0.3 : 0) : sim.plane ? 0.4 : sim.finished ? 0.5 : 1;
+  }
+
   private hourOf(sim: Simulation): number {
     if (this.hour !== null) return this.hour;
     // The day wears on as you drive. Deliveries end in evening sun, the test track at dusk.
@@ -539,7 +611,8 @@ export class GameRenderer {
     // A truck parked in another vehicle's yard has no business with its crane.
     const crane = sim.phase === 'loading' && sim.vehicle === sim.route.delivery?.vehicle ? sim.crane : null;
     if (this.world instanceof WorldView) this.world.hazards.update(sim.hazards, this.time, alpha, dt);
-    this.cargo.update(dt, alpha, crane?.candidate ?? null);
+    this.cargo.update(dt, alpha, crane?.candidate ?? null, sim.cargo, sim.odd, this.time);
+    if (this.ornament) wiggle(this.ornament.group, this.ornament.id, sim.truck.forwardSpeed, sim.truck.chassis.body.getLinearVelocity().y, this.time, dt);
     this.cargo.showLanding(crane?.held ?? null, crane?.landing ?? null, alpha);
     this.cargo.showStraps(sim.truck, alpha);
     this.groundShadows(sim, alpha);
@@ -553,6 +626,10 @@ export class GameRenderer {
     const lookY = view.y + LOOK_LIFT + view.dip;
     this.camera.position.set(lookX, lookY + this.tuning.camera.height * Math.min(distance / 20, 1), distance);
     this.camera.lookAt(lookX, lookY, 0);
+    const kind = sim.job?.modifier;
+    const body = sim.truck.chassis.pose(alpha);
+    const { spec } = sim.truck;
+    this.murk.update(kind === 'fog' || kind === 'night' ? kind : null, this.murkiness(sim), this.mood, { x: body.x + (spec.nose + spec.rear) / 2, y: body.y, angle: body.angle }, spec.nose - spec.rear, this.camera.position, dt);
     this.world?.update(this.mood, this.time, this.camera.position, crane, alpha);
     if (this.world instanceof SeaWorld) this.world.live(sim, this.mood, this.time, alpha, dt, this.camera.position, new THREE.Vector3(lookX, lookY, 0));
     if (this.world instanceof WorldView && this.world.heavens && sim.skies) {

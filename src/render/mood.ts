@@ -78,6 +78,14 @@ const REGIONS: Record<BiomeId, Three> = {
   ],
 };
 
+/** Moonlight, wherever you are. */
+const NIGHT: MoodDef = {
+  sun: [-0.5, 0.66, 0.56], sunColour: '#a9c0f0', sunPower: 1.15,
+  skyTop: '#050b1f', skyMid: '#12234a', skyLow: '#2b3f66', haze: '#1d2b48', hillTint: '#141f3a',
+  bounce: '#28344e', envPower: 0.16, cloud: '#33446a', cloudShade: '#101a33', lamps: 1, exposure: 1.12,
+};
+const MOON = new THREE.Vector3(...NIGHT.sun).normalize();
+
 const COLOURS = ['sunColour', 'skyTop', 'skyMid', 'skyLow', 'haze', 'hillTint', 'bounce', 'cloud', 'cloudShade'] as const;
 const NUMBERS = ['sunPower', 'envPower', 'lamps', 'exposure'] as const;
 
@@ -100,6 +108,16 @@ export class Mood {
   hour = -1;
   private place: BiomeId = 'valley';
   private storm = 0;
+  private dark = 0;
+
+  /** 0 to 1: how much of it is the middle of the night. */
+  set night(k: number) {
+    if (k === this.dark) return;
+    this.dark = k;
+    const { hour } = this;
+    this.hour = -1;
+    this.set(hour);
+  }
 
   /** 0 to 1: a storm overhead, whatever the region. */
   set gloom(k: number) {
@@ -140,5 +158,10 @@ export class Mood {
       for (const k of NUMBERS) this[k] += (c[k] + (d[k] - c[k]) * t - this[k]) * this.storm;
     }
     this.sun.fromArray(a.sun).lerp(new THREE.Vector3().fromArray(b.sun), t).normalize();
+    if (this.dark > 0) {
+      for (const k of COLOURS) this[k].lerp(mix.set(NIGHT[k]), this.dark);
+      for (const k of NUMBERS) this[k] += (NIGHT[k] - this[k]) * this.dark;
+      this.sun.lerp(MOON, this.dark).normalize();
+    }
   }
 }

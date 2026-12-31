@@ -1,7 +1,13 @@
 import './ui/style.css';
 import { Thud } from './audio/Thud';
 import { buy, buyVehicle, cleanName, DEFAULT_NAME, levelOf, newCompany, ownedBy, partsOf, settle, upgradeCost } from './company/company';
-import { CONTRACTS, offers, ROUTE_LEVEL, tariffFor, toJob, vehicleFor, type Contract, type RouteId } from './company/contracts';
+import { grant, type Award, type Trip } from './company/awards';
+import { collect, DRIVERS, hire, MAX_HOURS } from './company/crew';
+import { wear } from './company/style';
+import { BOXES } from './config/cargo';
+import { emptyMass, FLOATS, type OddEvent } from './sim/Oddities';
+import { DESKS, type Desk } from './ui/officeScreens';
+import { board, CONTRACTS, dailyJob, reply, ROUTE_LEVEL, tariffFor, today, toJob, twist, vehicleFor, type Contract, type RouteId } from './company/contracts';
 import { fit, MAX_LEVEL, stats, UPGRADE_IDS, type UpgradeId } from './company/upgrades';
 import { createTuning, STEP_DT, type Tuning } from './config/tuning';
 import { isBoat, isPlane, VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from './config/vehicles';
@@ -14,7 +20,7 @@ import { autopilot } from './sim/autopilot';
 import type { CargoItem } from './sim/Cargo';
 import { createProvingGround, type Route } from './sim/Route';
 import { createDeliveryRoutes, createHaulLoop, createSeaTrial, createTestFlight } from './sim/routes';
-import { STYLE } from './sim/scoring';
+import { MODIFIERS, STYLE, type ModifierId } from './sim/scoring';
 import { Simulation, type Departure, type Job, type LandingEvent } from './sim/Simulation';
 import type { Plane } from './sim/Plane';
 import { NO_INPUT } from './sim/Truck';
@@ -26,7 +32,7 @@ import { DebugPanel } from './ui/DebugPanel';
 import { money, Ui, type Screen, type UiActions } from './ui/Ui';
 
 declare const __COMMIT__: string;
-const PHASE = 7;
+const PHASE = 8;
 const BUILD = `Phase ${PHASE} · ${__COMMIT__}`;
 const RESTART_HOLD = 0.4;
 
@@ -65,6 +71,9 @@ const STOP_HOW: Record<Device, string> = {
 
 /** A truck parked in a yard laid out for something else: nothing to load. */
 const NO_JOB: Job = { yard: [], stars: [0, 0, 0], rate: 1, clause: null, reputation: 0 };
+
+/** Nothing delivered. For awards that are about owning things. */
+const IDLE: Trip = { vehicle: 'pickup', total: 0, stars: 0, kg: 0, kept: [], sent: 0, longestAir: 0, seconds: 0, emergency: false, modifier: null, daily: false, hugs: 0 };
 
 function averageCondition(items: readonly CargoItem[]): number {
   const pay = items.reduce((s, c) => s + c.def.pay, 0);
@@ -122,6 +131,7 @@ function start(): void {
   /** Where leaving a test drive, or the settings, goes back to. */
   let home: Screen = 'menu';
   let settingsFrom: Screen = 'menu';
+  let desk: Desk = 'crew';
   let line: UpgradeId = 'engine';
   /** The vehicle on show in the workshop, owned or not. */
   let shown: VehicleId = company.vehicle;
@@ -151,6 +161,7 @@ function start(): void {
   };
 
   const look = (v: VehicleId): void => renderer.dressUp({ name: company.name, level: levelOf(company.stars) }, partsOf(company, v), v);
+  const wearIt = (): void => renderer.style(company.paint, company.trinket);
 
   const happen = (e: HazardEvent, x: number): void => {
     renderer.hazard(e, x, sim);
@@ -192,6 +203,26 @@ function start(): void {
     thud.play(p);
     input.rumble(p, 180);
   };
+  const act = (e: OddEvent, item: CargoItem, other: CargoItem | null): void => {
+    renderer.oddEvent(e, item);
+    const it = other?.def.name.toLowerCase();
+    const words: Partial<Record<OddEvent, readonly [string, boolean?]>> = {
+      wake: [it ? `The bear is hugging the ${it}` : 'The bear is awake'], sleep: ['The bear nodded off'], popped: ['Popped. Worth more now'], burst: ['Pop. One bunch fewer', true],
+      cat: ['The cat is on the move'], paw: ['The cat reached the fishbowl', true], nap: [`The cat fell asleep on the ${it ?? 'load'}`], grab: ['Got some scrap'], missed: ['Too fast. The scrap stayed put'], slide: ['The cake slid', true],
+    };
+    const text = words[e];
+    if (text) ui.toast(text[0], text[1]);
+    if (e === 'wake') thud.growl();
+    if (e === 'popped') thud.pops();
+    if (e === 'burst') thud.bang();
+    if (e === 'cat' || e === 'paw' || e === 'scared') thud.mew();
+    if (e === 'rattle' || e === 'grab') thud.clink();
+    const power: Partial<Record<OddEvent, number>> = { wake: 0.4, popped: 0.4, burst: 0.4, grab: 0.35, slide: 0.25, paw: 0.15, rattle: 0.12 };
+    const p = power[e];
+    if (!p) return;
+    if (e === 'grab' || e === 'slide') thud.play(p);
+    input.rumble(p, 160);
+  };
   const craft = (): 'plane' | 'boat' | 'truck' => (sim.plane ? 'plane' : sim.boat ? 'boat' : 'truck');
 
   const run = (route: Route, load: Departure | null, vehicle: VehicleId = contract ? vehicleFor(contract) : (sim?.vehicle ?? company.vehicle)): void => {
@@ -201,6 +232,9 @@ function start(): void {
     sim.hazards.onEvent = happen;
     if (sim.waters) sim.waters.onEvent = wash;
     if (sim.skies) sim.skies.onEvent = fly;
+    if (sim.odd) sim.odd.onEvent = act;
+    ui.moods([]);
+    ui.rush(null);
     slap = 0;
     ui.warn(null);
     sim.onLanding = land;
@@ -230,7 +264,7 @@ function start(): void {
     resultsDelay = 0;
     ui.hint('');
     ui.trip(route.delivery !== null, sim.phase === 'loading', craft());
-    if (route.delivery) ui.job(contract?.title ?? route.name, sim.job?.stars ?? route.delivery.stars);
+    if (route.delivery) ui.job(contract ? contract.title + (contract.modifier ? `. ${MODIFIERS[contract.modifier].name}` : '') : route.name, sim.job?.stars ?? route.delivery.stars);
   };
 
   /** Screens that look at the base or the parked truck instead of playing. */
@@ -246,6 +280,14 @@ function start(): void {
       // Lifted a little, clear of the vehicle tabs.
       const distance = renderer.distanceFor((long * w) / gap, spec.id === 'pickup' ? 5 : 7);
       renderer.focus = { x: (from + spec.nose) / 2, y: ground - (spec.id === 'pickup' ? 1.9 : 1.5) - distance * (h <= 460 ? 0.035 : 0.01), distance };
+    } else if (screen === 'company') {
+      // The vehicle stands in what the panel leaves over.
+      const panel = Math.min(w * 0.56, 620) + 24;
+      const { spec } = sim.truck;
+      const from = Math.min(spec.rear, spec.bed.from);
+      const distance = renderer.distanceFor(((spec.nose - from + 1.4) * w) / Math.max(w - panel, 200), 6.4);
+      const wide = (distance * 2 * Math.tan(Math.PI / 12) * w) / h;
+      renderer.focus = { x: (from + spec.nose) / 2 + (wide * panel) / w / 2, y: ground - 0.6, distance };
     } else if (['base', 'board', 'map', 'settings', 'name'].includes(screen) && !(screen === 'settings' && settingsFrom === 'menu')) {
       const wide = seenLevel >= 5;
       const distance = renderer.distanceFor(wide ? 36 : 25.5, 13.5);
@@ -255,7 +297,29 @@ function start(): void {
     } else renderer.focus = null;
   };
 
-  const jobs = (): readonly Contract[] => offers(levelOf(company.stars), company.trips, ownedBy(company));
+  /** The three on the board, then today's, until it's done. */
+  const jobs = (): readonly Contract[] => {
+    const level = levelOf(company.stars);
+    const daily = company.daily === today() ? null : dailyJob(today(), level, ownedBy(company));
+    return [...board(level, company.trips, ownedBy(company)), ...(daily ? [daily] : [])];
+  };
+  /** Today's job pays its bonus once. */
+  const spent = (): boolean => contract?.day !== undefined && contract.day === company.daily;
+  const praise = (won: readonly Award[]): void => {
+    for (const a of won) ui.toast(`Award: ${a.name} +${money(a.prize)}`);
+  };
+  /** Awards for owning things, checked whenever something is bought. */
+  const bought = (): void => {
+    praise(grant(company, IDLE));
+    writeSave(save);
+  };
+  const showOffice = (focus: string | null): void => ui.office(company, desk, focus);
+  const payday = (): void => {
+    const before = company.paidAt;
+    const { pay, hours } = collect(company, Date.now());
+    if (pay > 0) ui.toast(`Your drivers earned ${money(pay)}${hours >= MAX_HOURS ? `, then stopped at ${MAX_HOURS} hours` : ''}`);
+    if (company.paidAt !== before) writeSave(save);
+  };
   const cheapest = (): number | null => {
     const costs = ownedBy(company).flatMap((v) => UPGRADE_IDS.map((id) => upgradeCost(company, id, v))).filter((c) => c !== null);
     return costs.length ? Math.min(...costs) : null;
@@ -295,6 +359,7 @@ function start(): void {
     renderer.hour = title ? 0.8 : playing ? null : ([0.35, 0.85, 1.25][company.trips % 3] ?? 0.5);
     if (next === 'menu') ui.records(save.bestTimes[provingGround.id], company);
     if (next === 'base') ui.base(company, jobs().length, cheapest(), before !== 'menu');
+    if (next === 'company') showOffice(null);
     if (next === 'board') ui.board(jobs(), roads);
     if (next === 'workshop') showWorkshop(null);
     if (next === 'map') showMap(null);
@@ -302,6 +367,10 @@ function start(): void {
     if (next === 'settings') ui.erase((sure = false));
     aim();
     ui.show(next);
+    if (next === 'base') {
+      payday();
+      ui.base(company, jobs().length, cheapest(), true);
+    }
   };
   const play = (): void => go(sim.phase === 'loading' ? 'load' : 'drive');
 
@@ -350,6 +419,7 @@ function start(): void {
 
   /** Same route, same load. In the yard it empties the truck. */
   const restart = (): void => {
+    if (spent()) return park('base');
     run(sim.route, departure);
     play();
   };
@@ -367,6 +437,25 @@ function start(): void {
     input.rumble(0.6, 160);
   };
 
+  const dressAs = (kind: 'paint' | 'trinket', id: string): void => {
+    if (!wear(company, kind, id)) return;
+    writeSave(save);
+    wearIt();
+    shown = sim.vehicle;
+    celebrate();
+    showOffice(`[data-arg="${id}"]`);
+  };
+
+  const begin = (job: Contract): void => {
+    const route = road(job.route);
+    travel(route, route.delivery?.idea ?? job.title, () => {
+      contract = job;
+      company.vehicle = vehicleFor(job);
+      run(route, null);
+      play();
+    });
+  };
+
   const actions: UiActions & { pause(): void } = {
     work: () => (company.named ? park('base') : go('name')),
     openBoard: () => go('board'),
@@ -381,21 +470,29 @@ function start(): void {
     },
     back: () => {
       if (screen === 'settings') go(settingsFrom);
-      else if (screen === 'name') go(company.named ? 'base' : 'menu');
+      else if (screen === 'name') go(company.named ? 'company' : 'menu');
       else if (screen === 'base') go('menu');
       else if (screen === 'delivered') park('base');
-      else if (screen === 'board' || screen === 'workshop' || screen === 'map') go('base');
+      else if (screen === 'board' || screen === 'workshop' || screen === 'map' || screen === 'company') go('base');
     },
+    openCompany: () => go('company'),
+    openDesk: (id) => {
+      desk = DESKS.find((d) => d === id) ?? desk;
+      showOffice('.tab.chosen');
+    },
+    hire: (id) => {
+      const d = DRIVERS.find((x) => x.id === id);
+      if (!d || !hire(company, d.id, Date.now())) return;
+      thud.play(0.35);
+      ui.toast(`${d.name} starts today`);
+      bought();
+      showOffice(`[data-arg="${id}"]`);
+    },
+    wearPaint: (id) => dressAs('paint', id),
+    wearTrinket: (id) => dressAs('trinket', id),
     take: (id) => {
-      const job = CONTRACTS.find((c) => c.id === id);
-      if (!job || screen !== 'board') return;
-      const route = road(job.route);
-      travel(route, route.delivery?.idea ?? job.title, () => {
-        contract = job;
-        company.vehicle = vehicleFor(job);
-        run(route, null);
-        play();
-      });
+      const job = jobs().find((c) => c.id === id);
+      if (job && screen === 'board') begin(job);
     },
     chooseLine: (id) => {
       line = UPGRADE_IDS.find((u) => u === id) ?? line;
@@ -421,22 +518,24 @@ function start(): void {
       refit();
       celebrate();
       ui.toast(`${VEHICLES[shown].name} bought`);
+      bought();
       showWorkshop('line');
     },
     buy: () => {
       if (!buy(company, line, shown)) return;
-      writeSave(save);
+      bought();
       refit();
       celebrate();
       showWorkshop('buy');
     },
     saveName: (text) => {
+      const back = company.named ? 'company' : 'base';
       company.name = cleanName(text);
       company.named = true;
       writeSave(save);
       dressUp();
       thud.play(0.35);
-      go('base');
+      go(back);
     },
     eraseCompany: () => {
       if (!sure) return ui.erase((sure = true));
@@ -444,6 +543,7 @@ function start(): void {
       save.deliveries = {};
       writeSave(save);
       seenLevel = 1;
+      wearIt();
       shown = 'pickup';
       contract = null;
       refit();
@@ -464,6 +564,7 @@ function start(): void {
     },
     depart,
     reload: () => {
+      if (spent()) return park('base');
       run(sim.route, null);
       play();
     },
@@ -566,10 +667,24 @@ function start(): void {
         pay: Math.max(best?.pay ?? 0, sim.result.total),
         stars: Math.max(best?.stars ?? 0, sim.result.stars),
       };
-      const outcome = settle(company, sim.result.total, sim.result.stars);
+      const { load, result, sent } = sim;
+      const words = contract && !result.emergency && result.cargo > 0 ? reply(contract, result.stars, company.trips) : '';
+      const outcome = settle(company, result.total, result.stars);
+      const daily = contract?.day !== undefined && result.total > 0;
+      if (daily && contract?.day) {
+        company.daily = contract.day;
+        company.dailies++;
+      }
+      const story = sim.odd?.story ?? [];
+      const won = grant(company, {
+        vehicle: sim.vehicle, total: result.total, stars: result.stars, kg: load.reduce((n, c) => n + c.def.mass, 0),
+        kept: load.map((c) => ({ kind: c.kind, condition: c.condition, popped: c.look === 'popped', bonus: c.bonus })), sent,
+        longestAir: sim.stats.longestAir, seconds: sim.stats.time, emergency: result.emergency === true, modifier: contract?.modifier ?? null, daily, hugs: story.filter((l) => l.includes('hugged')).length,
+      });
       writeSave(save);
-      const sent = sim.cargo.filter((c) => c.aboard).length;
-      ui.payslip(sim.result, sim.load.length, sent, averageCondition(sim.load), record, sim.job?.clause ?? null);
+      ui.payslip(result, load.filter((c) => !c.bonus).length, sent, averageCondition(load), record, sim.job?.clause ?? null, contract?.modifier ?? null, words);
+      const box = contract?.box && load.some((c) => c.kind === 'mystery') ? [`In the mystery box: ${BOXES[contract.box].name}.`] : [];
+      ui.news([...box, ...story].slice(0, 2), won.map((a) => `${a.name} +${money(a.prize)}`), !spent());
       ui.growth(company, outcome);
       return go('delivered');
     }
@@ -587,12 +702,37 @@ function start(): void {
     const { crane, load } = sim;
     if (!crane) return;
     const kg = load.reduce((s, c) => s + c.def.mass, 0);
-    ui.scale(kg, sim.payNow(), sim.frontShare, load.length > 0 && !crane.held, sim.tuning.cargo.rated, tariffFor(sim.vehicle), sim.truck.trailer !== null);
+    const felt = load.reduce((s, c) => s + c.felt, 0);
+    const floats = felt < kg && emptyMass(sim.tuning, sim.truck.spec) + felt < FLOATS && !sim.boat && !sim.plane;
+    ui.scale(Math.round(felt), sim.payNow(), sim.frontShare, load.length > 0 && !crane.held, sim.tuning.cargo.rated, tariffFor(sim.vehicle), sim.truck.trailer !== null, kg, floats);
     const hook = crane.hookPose(1);
     const at = renderer.toScreen(hook.x, hook.y);
     const state = crane.held ? 'drop' : crane.candidate ? 'grab' : null;
     ui.tag(input.device === 'touch' || drops < 3 ? state : null, at.x, at.y);
-    ui.hint(load.length === 0 && !crane.held ? sim.plane ? 'Load the hold. Keep the weight over the wing' : `Pick something up and put it on the ${craft()}` : '');
+    ui.hint(traitOf(crane.held ?? crane.candidate, crane.held !== null) || (load.length === 0 && !crane.held ? sim.plane ? 'Load the hold. Keep the weight over the wing' : `Pick something up and put it on the ${craft()}` : ''));
+  };
+
+  /** What an odd item does, while it's on the hook or about to be. */
+  const traitOf = (item: CargoItem | null, held: boolean): string => {
+    if (!item?.def.trait) return '';
+    const { box } = item.packing;
+    if (box && held) return `${item.def.mass} kg. ${BOXES[box].clue}`;
+    return `${item.def.name}. ${item.def.trait}`;
+  };
+
+  const updateMoods = (): void => {
+    const live = screen === 'drive' && !sim.finished && sim.odd;
+    const list = live ? [...sim.cargo, ...live.scrap] : [];
+    ui.moods(
+      list.filter((c) => c.mood && !c.lost && (c.mood.text !== 'Barely touching the road' || c === list.find((o) => o.mood?.text === c.mood?.text)))
+        .sort((a, b) => Number(b.mood?.warn) - Number(a.mood?.warn)).slice(0, 5)
+        .map((c) => {
+          const p = c.body.getPosition();
+          return { ...(c.mood as NonNullable<CargoItem['mood']>), ...renderer.toScreen(p.x, p.y + c.def.size[1] / 2 + 0.25) };
+        }),
+    );
+    const limit = sim.job?.modifier === 'rush' ? sim.job.limit : undefined;
+    ui.rush(limit === undefined || !sim.route.delivery ? null : limit - sim.stats.time);
   };
 
   const flyHint = (plane: Plane): string => {
@@ -705,8 +845,10 @@ function start(): void {
     if (sim.plane) updateFlight(sim.plane, dt);
     if (sim.route.delivery) {
       const { load } = sim;
-      ui.cargo(averageCondition(load), load.length, sim.cargo.filter((c) => c.aboard).length, sim.payNow());
+      const extra = load.filter((c) => c.bonus).length;
+      ui.cargo(averageCondition(load), load.length - extra, sim.sent, sim.payNow(), extra);
     }
+    updateMoods();
     if (sim.finished && screen === 'drive') {
       resultsDelay += dt;
       if (resultsDelay > 0.9) return finish();
@@ -765,6 +907,7 @@ function start(): void {
   };
 
   ui.device(input.device);
+  wearIt();
   ui.sound(thud.enabled);
   ui.quality(quality, renderer.qualityName);
   run(yardFor(company.vehicle), null, company.vehicle);
@@ -779,6 +922,12 @@ function start(): void {
         toScreen: (x: number, y: number) => renderer.toScreen(x, y),
         renderer,
         company,
+        jobs,
+        /** Any job, with or without a twist, whatever is on the board. */
+        play: (id: string, m?: ModifierId) => {
+          const c = CONTRACTS.find((x) => x.id === id);
+          if (c) begin(m ? twist(c, m, id) : c);
+        },
         autopilot,
         BUILD,
       },
