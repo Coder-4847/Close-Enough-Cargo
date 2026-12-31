@@ -1,10 +1,7 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 
-export type TextureName =
-  | 'asphalt_02_diff' | 'asphalt_02_nor_gl' | 'concrete_floor_worn_001_diff' | 'concrete_floor_worn_001_nor_gl'
-  | 'painted_plaster_wall_nor_gl' | 'brown_planks_03_diff' | 'brown_planks_03_nor_gl' | 'leafy_grass_diff'
-  | 'brown_mud_02_diff' | 'brown_mud_02_nor_gl';
+export type TextureName = 'asphalt_02_diff' | 'asphalt_02_nor_gl' | 'concrete_floor_worn_001_diff' | 'leafy_grass_diff' | 'brown_mud_02_diff';
 
 const cache = new Map<string, THREE.Texture>();
 const loader = new THREE.TextureLoader();
@@ -30,13 +27,6 @@ export function texture(name: TextureName): THREE.Texture {
     if (name.endsWith('_diff')) t.colorSpace = THREE.SRGBColorSpace;
     cache.set(name, t);
   }
-  return t;
-}
-
-/** Keeps a texture made in code on the same anisotropy setting. */
-export function track(name: string, t: THREE.Texture): THREE.Texture {
-  t.anisotropy = anisotropy;
-  cache.set(name, t);
   return t;
 }
 

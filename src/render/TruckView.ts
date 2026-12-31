@@ -260,7 +260,7 @@ export class TruckView {
       // Tread blocks, staggered
       for (let i = 0; i < 34; i++) for (const row of [-1, 1]) {
         const t = ((i + (row > 0 ? 0.5 : 0)) / 34) * Math.PI * 2;
-        b.add(rbox(0.024, 0.052, 0.115, 0.007, 1), rubber, at(Math.cos(t) * (r - 0.012), Math.sin(t) * (r - 0.012), row * 0.066), [0, 0, t]);
+        b.add(new THREE.BoxGeometry(0.024, 0.052, 0.115), rubber, at(Math.cos(t) * (r - 0.012), Math.sin(t) * (r - 0.012), row * 0.066), [0, 0, t]);
       }
       // Whitewall, dish, slots and hub cap
       b.add(new THREE.RingGeometry(0.262, 0.31, 56), plain('#e6dcc4', 0.8), at(0, 0, 0.1445), [0, s > 0 ? 0 : Math.PI, 0]);
@@ -296,7 +296,7 @@ export class TruckView {
       const t = i / 79;
       return new THREE.Vector3(Math.cos(t * Math.PI * 12) * 0.075, t - 0.5, Math.sin(t * Math.PI * 12) * 0.075);
     }));
-    const g = new THREE.TubeGeometry(coil, 200, 0.014, 6);
+    const g = new THREE.TubeGeometry(coil, 110, 0.014, 5);
     const m = paint(PALETTE.mustard, { wear: 0.6, dirt: 0.4, scale: 4 });
     for (let i = 0; i < 4; i++) {
       const s = new THREE.Mesh(g, m);

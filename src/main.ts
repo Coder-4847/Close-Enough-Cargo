@@ -51,6 +51,13 @@ function start(): void {
   let quality: QualitySetting = QUALITY_SETTINGS.find((q) => q === params.get('quality')) ?? save.settings.quality;
   let auto = new AutoQuality(guess);
   const renderer = new GameRenderer(document.querySelector('canvas') as HTMLCanvasElement, tuning, quality === 'auto' ? guess : quality);
+  // The automated playtest runs without a graphics card, so it draws small and seldom.
+  const fast = params.has('fast');
+  if (fast) {
+    renderer.scale = 0.35;
+    renderer.resize();
+  }
+  let frames = 0;
   input.toWorld = (x, y) => renderer.toWorld(x, y);
   const stepper = new FixedStepper(STEP_DT);
 
@@ -306,7 +313,7 @@ function start(): void {
     if (screen === 'load') updateLoad();
     else if (screen !== 'menu' && screen !== 'paused') updateDrive(dt);
     updateRestart(dt);
-    renderer.render(sim, alpha, screen === 'paused' ? 0 : Math.min(dt, 0.1) * timeScale);
+    if (!fast || frames++ % 10 === 0) renderer.render(sim, alpha, screen === 'paused' ? 0 : Math.min(dt, 0.1) * timeScale);
     if (quality === 'auto' && !document.hidden) {
       const level = auto.sample(dt);
       if (level) {
@@ -360,9 +367,18 @@ function fail(message: string): void {
   document.body.append(box);
 }
 
-try {
-  start();
-} catch (error) {
-  console.error(error);
-  fail('The game could not start. Check that WebGL is turned on in your browser.');
+const splash = document.querySelector('#splash');
+function begin(): void {
+  try {
+    start();
+    // Two frames on, the scene has really been drawn.
+    requestAnimationFrame(() => requestAnimationFrame(() => splash?.classList.add('gone')));
+    window.setTimeout(() => splash?.remove(), 6000);
+  } catch (error) {
+    splash?.remove();
+    console.error(error);
+    fail('The game could not start. Check that WebGL is turned on in your browser.');
+  }
 }
+// Give the title card a chance to appear before the heavy lifting.
+window.setTimeout(begin, 40);

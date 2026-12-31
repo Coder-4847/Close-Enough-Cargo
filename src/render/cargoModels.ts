@@ -199,7 +199,7 @@ function tyres(): Build {
       b.add(new THREE.LatheGeometry(profile, 56), rubber, [lean * 0.4, y, 0], [0, i * 0.4, lean * 0.5]);
       for (let k = 0; k < 44; k++) for (const row of [-1, 1]) {
         const a = ((k + (row > 0 ? 0.5 : 0)) / 44) * Math.PI * 2;
-        b.add(rbox(0.02, 0.085, 0.034, 0.006, 1), rubber, [lean * 0.4 + Math.cos(a) * 0.41, y + row * 0.047 * flat, Math.sin(a) * 0.41], [row * 0.35, -a, 0]);
+        b.add(new THREE.BoxGeometry(0.02, 0.085, 0.034), rubber, [lean * 0.4 + Math.cos(a) * 0.41, y + row * 0.047 * flat, Math.sin(a) * 0.41], [row * 0.35, -a, 0]);
       }
       b.add(new THREE.TorusGeometry(0.3, 0.012, 6, 56), wall, [lean * 0.4, y + 0.115 * flat, 0], [Math.PI / 2, 0, 0]);
     }
@@ -293,9 +293,9 @@ function vase(): Build {
   const white = surface('#f3ecdc', { rough: 0.6 });
   const inside = surface('#57483a', { rough: 1 });
   return (b, stage) => {
-    const profile = new THREE.SplineCurve([[0.1, -0.36], [0.122, -0.35], [0.135, -0.31], [0.18, -0.19], [0.215, -0.05], [0.2, 0.08], [0.13, 0.2], [0.096, 0.265], [0.11, 0.32], [0.138, 0.355]].map(([x, y]) => new THREE.Vector2(x, y))).getPoints(72);
+    const profile = new THREE.SplineCurve([[0.1, -0.36], [0.122, -0.35], [0.135, -0.31], [0.18, -0.19], [0.215, -0.05], [0.2, 0.08], [0.13, 0.2], [0.096, 0.265], [0.11, 0.32], [0.138, 0.355]].map(([x, y]) => new THREE.Vector2(x, y))).getPoints(40);
     const cut = stage === 2 ? 0.17 : 9;
-    const g = new THREE.LatheGeometry(profile, 96);
+    const g = new THREE.LatheGeometry(profile, 72);
     if (stage > 0) {
       // Pull a jagged rim down where the neck used to be, or nick the lip.
       const p = g.attributes.position as THREE.BufferAttribute;

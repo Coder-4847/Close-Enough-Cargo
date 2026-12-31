@@ -45,6 +45,8 @@ export class GameRenderer {
   menuShift = 0;
   /** Set to hold one time of day, for the menu. */
   hour: number | null = null;
+  /** Extra pixel scale, lowered by the automated playtest. */
+  scale = 1;
   private shift = 0;
   private colliders: THREE.LineSegments | null = null;
 
@@ -102,7 +104,7 @@ export class GameRenderer {
   resize(): void {
     const w = Math.max(window.innerWidth, 1);
     const h = Math.max(window.innerHeight, 1);
-    const ratio = Math.min(window.devicePixelRatio, this.quality.maxPixelRatio);
+    const ratio = Math.min(window.devicePixelRatio, this.quality.maxPixelRatio) * this.scale;
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     this.post?.resize(w, h, ratio);
@@ -205,11 +207,11 @@ export class GameRenderer {
       const ground = p.y - PICKUP.wheelRadius + 0.05;
       if (slip > 1.5 && Math.random() < Math.min(slip / 25, 0.35) * amount) {
         const v = -Math.sign(axle.slip) * Math.min(slip * 0.3, 3);
-        this.particles.puff('dust', p.x, ground, v, 0.4 + Math.random(), 0.45, 0.42);
+        this.particles.puff('dust', p.x, ground, v, 0.4 + Math.random(), 0.5, 0.34);
       }
       // Fine road dust trails behind at speed.
       const speed = Math.abs(truck.forwardSpeed);
-      if (speed > 7 && Math.random() < Math.min((speed - 7) / 90, 0.12) * amount) this.particles.puff('dust', p.x - 0.3, ground, speed * 0.25, 0.35, 0.36, 0.2);
+      if (speed > 7 && Math.random() < Math.min((speed - 7) / 90, 0.12) * amount) this.particles.puff('dust', p.x - 0.3, ground, speed * 0.25, 0.35, 0.42, 0.16);
     });
   }
 

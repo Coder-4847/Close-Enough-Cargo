@@ -34,6 +34,7 @@ export const QUALITY_SETTINGS: readonly QualitySetting[] = ['auto', ...ORDER];
 export class AutoQuality {
   private samples: number[] = [];
   private smoothFor = 0;
+  private stalls = 0;
   private wait = 2;
   private ceiling: number;
 
@@ -51,8 +52,9 @@ export class AutoQuality {
 
   /** Feed one frame time in seconds. Returns the new level when it changes. */
   sample(dt: number): QualityName | null {
-    // Loading hitches and tab switches aren't the renderer's fault.
-    if (dt <= 0 || dt > 0.5) return null;
+    // A lone long frame is loading or a tab switch. Several in a row means it's really this slow.
+    this.stalls = dt > 0.5 ? this.stalls + 1 : 0;
+    if (dt <= 0 || (dt > 0.5 && this.stalls < 4)) return null;
     if (this.wait > 0) {
       this.wait -= dt;
       return null;

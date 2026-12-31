@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 2 (Crane, cargo and the full loop). Waiting for the owner to say "next" before starting Phase 3.
+**Current phase:** 3 (The visual target). Waiting for the owner to say "next" before starting Phase 4.
 
 ## Decisions
 - Layers: `sim` and `physics` never import rendering, UI or the DOM. `render` reads the simulation and never writes to it.
@@ -23,6 +23,19 @@
 - Stars are pay targets: $250, $600 and $1,000 on Mill Lane.
 - Save version 2 adds `deliveries`. Version 1 saves migrate.
 
+## How the look works (Phase 3)
+- `Mood` blends three times of day: morning (0), golden hour (1), dusk (2). Deliveries run from 0.1 to 1.2, the test drive from 0.6 to 2. The menu holds 0.8.
+- The tone curve and colour grade live in Three's own tone-mapping hook (`installGrade`), so Low and Ultra match exactly. Post adds only bloom, vignette and grain.
+- Bloom threshold is 1.75. Lit white paint peaks near 1.3, so only lamps, sparks and glints pass.
+- The sun is clipped out of the HDRIs, because the game's own sun provides it.
+- `Baker` welds small parts into one mesh per material and per stretch of route. `scatter` does the same for instances. Never add loose meshes in a loop.
+- Surface wear, grain, cracks and dirt are worked out in shaders from one noise texture.
+- Cargo has three models per item (from 85% and 45% condition) plus a damage shader that changes smoothly.
+- Quality: Low, Medium, High, Ultra. Auto steps down below about 47 fps, climbs slowly to High at most, and never goes back to a level that failed.
+- Save version 3 adds `settings.quality`. Older saves start on auto.
+- `?quality=ultra` forces a preset for one visit. `?fast` draws small and only every tenth frame, for the automated playtest.
+- Run playtest scenarios at most two at a time here. More, and they starve each other and fail.
+
 ## Tuning notes (Phase 2)
 - Safe weight 350 kg, "are you serious?" from 600 kg. The whole yard weighs about 900 kg.
 - Same five-item stack: about $915 driven gently, about $515 driven flat out.
@@ -34,6 +47,7 @@
 - Proving Ground times: about 55 s careful, 44 s normal, 36 s fast with air control. Holding the gas flips the truck.
 
 ## Known issues
-- Tags can't be pushed from the cloud session (HTTP 403). `phase-1` belongs on `187eeed`. `phase-2` belongs on the deployed Phase 2 commit.
+- Tags can't be pushed from the cloud session (HTTP 403). `phase-1` belongs on `187eeed`. `phase-2` belongs on the deployed Phase 2 commit, `8335dc1`.
 - The horn from the controls table isn't built yet. It needs a phase: suggest Phase 9 with the other sounds.
+- Real frame rates are unmeasured: the cloud machine has no graphics card.
 - No gameplay bugs confirmed. Real phones, real controllers, rumble, Firefox and Safari are untested.

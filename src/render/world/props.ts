@@ -363,7 +363,7 @@ export class Props {
         g.fillRect(i * 32, j * 32, 32, 32);
       }
     });
-    const beam = new THREE.Mesh(rbox(0.22, 0.8, ROAD_NEAR - ROAD_FAR + 1.6, 0.04), new THREE.MeshStandardMaterial({ map: chequer, roughness: 0.7 }));
+    const beam = new THREE.Mesh(rbox(0.22, 0.8, ROAD_NEAR - ROAD_FAR + 1.6, 0.04).clone(), new THREE.MeshStandardMaterial({ map: chequer, roughness: 0.7 }));
     beam.position.set(route.finishX, y + 5.1, (ROAD_NEAR + ROAD_FAR) / 2);
     beam.castShadow = true;
     this.group.add(beam);

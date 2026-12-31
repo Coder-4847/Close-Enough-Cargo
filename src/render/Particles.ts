@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Mood } from './mood';
 
 const MAX = 700;
+const WHITE = new THREE.Color('#ffffff');
 export type PuffKind = 'dust' | 'smoke' | 'haze' | 'spark';
 interface Look {
   readonly colour: string;
@@ -12,7 +13,7 @@ interface Look {
   readonly glow: number;
 }
 const LOOKS: Record<PuffKind, Look> = {
-  dust: { colour: '#cdb088', gravity: 0.15, drag: 2.4, grow: 2.2, life: 0.95, glow: 0 },
+  dust: { colour: '#c9b99f', gravity: 0.2, drag: 2.2, grow: 3.2, life: 1.05, glow: 0 },
   smoke: { colour: '#8f8a84', gravity: 0.9, drag: 1.7, grow: 3.2, life: 1.1, glow: 0 },
   haze: { colour: '#f1e8da', gravity: 0.35, drag: 0.3, grow: 3.4, life: 6, glow: 0 },
   spark: { colour: '#ffb648', gravity: -12, drag: 0.4, grow: -0.7, life: 0.5, glow: 7 },
@@ -65,14 +66,18 @@ export class Particles {
             if (vLook.z > 0.0) {
               float a = smoothstep(1.0, 0.1, d) * vLook.y;
               gl_FragColor = vec4(vTint * vLook.z * a, a * 0.4);
+              #include <tonemapping_fragment>
+              #include <colorspace_fragment>
             } else {
               float cloud = n(p * 1.8 + vLook.w * 40.0) * 0.65 + n(p * 4.2 + vLook.w * 17.0) * 0.35;
               float a = smoothstep(1.0, 0.25, d + (cloud - 0.5) * 0.75) * vLook.y;
               float lit = clamp(0.55 - p.x * 0.28 - p.y * 0.42 + (cloud - 0.5) * 0.4, 0.0, 1.0);
-              gl_FragColor = vec4(vTint * mix(shade, sunColour, lit) * a, a);
+              gl_FragColor = vec4(vTint * mix(shade, sunColour, lit), 1.0);
+              #include <tonemapping_fragment>
+              #include <colorspace_fragment>
+              // Fade after toning, or thin dust turns a burnt orange.
+              gl_FragColor *= a;
             }
-            #include <tonemapping_fragment>
-            #include <colorspace_fragment>
           }`,
       }),
     );
@@ -134,7 +139,7 @@ export class Particles {
     }
     const u = this.points.material.uniforms;
     u.scale!.value = pixelsPerUnit;
-    u.sunColour!.value.copy(mood.sunColour).multiplyScalar(0.45 + mood.sunPower * 0.21);
+    u.sunColour!.value.copy(mood.sunColour).lerp(WHITE, 0.55).multiplyScalar(0.4 + mood.sunPower * 0.13);
     u.shade!.value.copy(mood.skyMid).multiplyScalar(0.55);
     for (const a of ['position', 'look', 'tint']) this.points.geometry.attributes[a]!.needsUpdate = true;
   }

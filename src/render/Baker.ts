@@ -1,12 +1,18 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 export type Vec3 = readonly [number, number, number];
 
-/** A box with softened edges. */
-export const rbox = (w: number, h: number, d: number, r = 0.03, segments = 3): THREE.BufferGeometry =>
-  new RoundedBoxGeometry(w, h, d, segments, Math.min(r, w / 2.05, h / 2.05, d / 2.05));
+const boxes = new Map<string, THREE.BufferGeometry>();
+/** A box with softened edges. Shared between callers, so clone it before changing it. */
+export function rbox(w: number, h: number, d: number, r = 0.03, segments = r < 0.022 ? 1 : 2): THREE.BufferGeometry {
+  const key = [w, h, d, r, segments].map((v) => v.toFixed(3)).join();
+  let g = boxes.get(key);
+  if (!g) boxes.set(key, (g = mergeVertices(new RoundedBoxGeometry(w, h, d, segments, Math.min(r, w / 2.05, h / 2.05, d / 2.05)))));
+  return g;
+}
+
 /** A cylinder along x, y or z. */
 export function tube(r: number, length: number, axis: 'x' | 'y' | 'z' = 'y', segments = 24, r2 = r): THREE.BufferGeometry {
   const g = new THREE.CylinderGeometry(r2, r, length, segments);
@@ -36,7 +42,8 @@ export class Baker {
   constructor(private readonly section = 0) {}
 
   add(g: THREE.BufferGeometry, m: THREE.Material, at: Vec3 = [0, 0, 0], turn: Vec3 = [0, 0, 0], scale: Vec3 = [1, 1, 1]): this {
-    const flat = g.index ? g.toNonIndexed() : g.clone();
+    // Corners stay shared, so each is only worked out once per frame.
+    const flat = g.index ? g.clone() : mergeVertices(g);
     for (const name of Object.keys(flat.attributes)) {
       if (name !== 'position' && name !== 'normal' && name !== 'uv') flat.deleteAttribute(name);
     }

@@ -1,5 +1,5 @@
 // Plays the built game in a real browser: node scripts/playtest.mjs [url] [outDir] [scenario,...]
-// Scenarios: keyboard, route, phone, controller, debug, delivery, phoneload, padload. Run them as separate processes to save time.
+// Scenarios: keyboard, route, phone, controller, debug, delivery, phoneload, padload, graphics. Run them as separate processes to save time.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -37,7 +37,7 @@ const desktop = { viewport: { width: 1280, height: 720 } };
 
 // Keyboard: menu, drive, tilt, pause, hold R.
 if (wants('keyboard')) {
-  const page = await open('?debug', desktop);
+  const page = await open('?debug&quality=low&fast', desktop);
   await page.addStyleTag({ content: '.debug{display:none}' });
   await page.waitForTimeout(600);
   await shot(page, '01-menu');
@@ -74,7 +74,7 @@ if (wants('keyboard')) {
 
 // Full route with screenshots along the way, then the results screen.
 if (wants('route')) {
-  const page = await open('?autopilot', desktop);
+  const page = await open('?autopilot&quality=low&fast', desktop);
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   const marks = [[70, 'rollers'], [135, 'hill'], [243, 'dip'], [305, 'washboard'], [385, 'climb'], [522, 'jump-air'], [640, 'big-rollers']];
@@ -98,7 +98,7 @@ if (wants('route')) {
 // Phone, landscape: real touch events.
 if (wants('phone')) {
   const phone = { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
-  const page = await open('?debug', phone);
+  const page = await open('?debug&quality=low&fast', phone);
   await page.addStyleTag({ content: '.debug{display:none}' });
   await page.waitForTimeout(400);
   await shot(page, '30-phone-menu');
@@ -127,7 +127,7 @@ if (wants('phone')) {
 
 // Controller, simulated through the Gamepad API.
 if (wants('controller')) {
-  const page = await open('?debug', desktop);
+  const page = await open('?debug&quality=low&fast', desktop);
   await page.addStyleTag({ content: '.debug{display:none}' });
   await page.evaluate(() => {
     const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
@@ -160,7 +160,7 @@ if (wants('controller')) {
 
 // Debug panel.
 if (wants('debug')) {
-  const page = await open('?debug', desktop);
+  const page = await open('?debug&quality=low&fast', desktop);
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await page.click('.debug summary >> nth=3');
@@ -195,7 +195,7 @@ const yard = (page) =>
       result: sim.result,
     };
   });
-const until = async (page, test, ms = 20000) => {
+const until = async (page, test, ms = 45000) => {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     const s = await yard(page);
@@ -237,7 +237,7 @@ const driveKeys = async (page, down, up, shots) => {
 
 // A whole delivery with a real mouse and keyboard.
 if (wants('delivery')) {
-  const page = await open('?debug', desktop);
+  const page = await open('?debug&quality=low&fast', desktop);
   await hideDebug(page);
   await page.keyboard.press('Enter');
   await page.waitForTimeout(700);
@@ -309,7 +309,7 @@ if (wants('delivery')) {
 
 // Crane by touch on a phone.
 if (wants('phoneload')) {
-  const page = await open('?debug', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await open('?debug&quality=low&fast', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   await hideDebug(page);
   await page.tap('[data-do=deliver]');
   await page.waitForTimeout(700);
@@ -359,7 +359,7 @@ if (wants('phoneload')) {
 
 // Crane by controller.
 if (wants('padload')) {
-  const page = await open('?debug', desktop);
+  const page = await open('?debug&quality=low&fast', desktop);
   await hideDebug(page);
   await page.evaluate(() => {
     const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
@@ -405,6 +405,27 @@ if (wants('padload')) {
   check('X drives off', (await yard(page)).screen === 'drive');
   await press(9);
   await shot(page, '81-pad-pause');
+  await page.context().close();
+}
+
+// Graphics: every preset draws, the choice survives a reload, and auto backs off when slow.
+if (wants('graphics')) {
+  const page = await open('?debug&fast', desktop);
+  const level = () => page.evaluate(() => window.__game.renderer.qualityName);
+  const button = page.locator('.screen[data-for="menu"] [data-quality]');
+  for (const name of ['low', 'medium', 'high', 'ultra']) {
+    await button.click();
+    await page.waitForTimeout(300);
+    check(`graphics set to ${name}`, (await level()) === name, await button.textContent());
+    await shot(page, `90-${name}`);
+  }
+  await page.reload();
+  await page.waitForFunction(() => window.__game);
+  check('graphics choice is kept', (await level()) === 'ultra');
+  await button.click();
+  check('graphics back to auto', (await button.textContent()).includes('Auto'));
+  await page.waitForFunction(() => window.__game.renderer.qualityName === 'low', null, { timeout: 60000 });
+  check('auto drops to low on a slow machine', true, await button.textContent());
   await page.context().close();
 }
 

@@ -45,7 +45,9 @@ function meadow(): THREE.MeshStandardMaterial {
         vec3 lush = vec3(0.205, 0.300, 0.062), dry = vec3(0.47, 0.42, 0.13), deep = vec3(0.105, 0.205, 0.062);
         vec3 turf = mix(lush, dry, smoothstep(0.42, 0.72, big) * 0.75);
         turf = mix(turf, deep, smoothstep(0.55, 0.3, small) * 0.45);
-        float detail = dot(texture2D(uDetail, g * 0.24).rgb, vec3(0.4, 0.5, 0.1));
+        float detail = 0.4;
+        if (vWorld.z > -64.0) {
+        detail = dot(texture2D(uDetail, g * 0.24).rgb, vec3(0.4, 0.5, 0.1));
         float broad = dot(texture2D(uDetail, g * 0.061 + 0.3).rgb, vec3(0.4, 0.5, 0.1));
         turf *= mix(1.0, 0.22 + detail * 1.7 + broad * 1.35, smoothstep(-64.0, -14.0, vWorld.z));
         // Clumps, daisies and mowing left by sheep.
@@ -53,7 +55,9 @@ function meadow(): THREE.MeshStandardMaterial {
         turf *= 1.0 - smoothstep(0.62, 0.8, clump) * 0.3;
         float daisy = smoothstep(0.9, 0.93, cecNoise(vec3(g * 7.0, 8.0))) * smoothstep(0.5, 0.7, big);
         turf = mix(turf, vec3(0.9, 0.86, 0.7), daisy * smoothstep(-40.0, -10.0, vWorld.z));
+        }
 
+        if (vWorld.z < -39.0) {
         // Fields: warped cells, each with its own crop and its own furrows.
         vec2 f = g + vec2(cecNoise(vec3(g * 0.02, 2.0)), cecNoise(vec3(g * 0.02, 9.0))) * 16.0;
         f = mat2(0.94, 0.34, -0.34, 0.94) * f;
@@ -69,6 +73,7 @@ function meadow(): THREE.MeshStandardMaterial {
         crop = mix(crop, vec3(0.055, 0.115, 0.045), hedge * 0.9);
         float farther = smoothstep(-44.0, -58.0, vWorld.z + (small - 0.5) * 8.0);
         turf = mix(turf, crop, farther);
+        }
 
         // The lane that distant traffic uses.
         float lane = abs(vWorld.z - (${LANE_Z.toFixed(1)}));

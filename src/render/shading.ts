@@ -1,17 +1,40 @@
 import * as THREE from 'three';
 
+/**
+ * One small random texture stands in for 3D noise: green holds the slice behind red,
+ * so a single filtered lookup gives a smooth value. Much cheaper than working it out per pixel.
+ */
+function noiseTexture(): THREE.DataTexture {
+  const n = 256;
+  const data = new Uint8Array(n * n * 4);
+  let seed = 7;
+  for (let i = 0; i < n * n; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    data[i * 4] = seed >>> 24;
+  }
+  // The next slice is this one shifted, matching SLICE in the shader.
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) data[(y * n + x) * 4 + 1] = data[(((y + 239) % n) * n + ((x + 37) % n)) * 4] ?? 0;
+  const t = new THREE.DataTexture(data, n, n);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
 /** Uniforms shared by every material that moves or lights up. */
 export const shared = {
   time: { value: 0 },
   lamps: { value: 0 },
+  noise: { value: noiseTexture() },
 };
 
 export const NOISE = /* glsl */ `
 float cecHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+uniform sampler2D uNoise;
 float cecNoise(vec3 x) {
   vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(cecHash(i), cecHash(i + vec3(1,0,0)), f.x), mix(cecHash(i + vec3(0,1,0)), cecHash(i + vec3(1,1,0)), f.x), f.y),
-             mix(mix(cecHash(i + vec3(0,0,1)), cecHash(i + vec3(1,0,1)), f.x), mix(cecHash(i + vec3(0,1,1)), cecHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+  vec2 rg = texture2D(uNoise, (i.xy + vec2(37.0, 239.0) * i.z + f.xy + 0.5) / 256.0).rg;
+  return mix(rg.x, rg.y, f.z);
 }
 float cecFbm(vec3 p) { return cecNoise(p) * 0.55 + cecNoise(p * 2.1 + 7.0) * 0.3 + cecNoise(p * 4.3 + 3.0) * 0.15; }
 `;
@@ -41,7 +64,10 @@ vec3 CustomToneMapping( vec3 color ) { return cecGrade(AgXToneMapping(color)); }
 
 type Patch = (shader: THREE.WebGLProgramParametersWithUniforms) => void;
 export function patch<M extends THREE.Material>(material: M, key: string, apply: Patch): M {
-  material.onBeforeCompile = apply;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uNoise = shared.noise;
+    apply(shader);
+  };
   material.customProgramCacheKey = () => key;
   return material;
 }

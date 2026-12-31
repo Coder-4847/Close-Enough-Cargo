@@ -29,8 +29,16 @@ describe('automatic quality', () => {
 
   it('ignores loading hitches', () => {
     const a = new AutoQuality('high');
-    for (let i = 0; i < 20; i++) a.sample(0.9);
-    run(a, 1 / 60, 10);
+    for (let i = 0; i < 20; i++) {
+      a.sample(0.9);
+      run(a, 1 / 60, 0.5);
+    }
     expect(a.level).toBe('high');
+  });
+
+  it('still steps down when every frame is dreadful', () => {
+    const a = new AutoQuality('high');
+    for (let i = 0; i < 30; i++) a.sample(0.8);
+    expect(a.level).toBe('low');
   });
 });
