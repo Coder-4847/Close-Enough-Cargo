@@ -1,0 +1,22 @@
+/** Phase 1 greybox palette: quiet paper tones, so the truck is the only strong colour. */
+export const PALETTE = {
+  skyTop: '#8fb4bd',
+  skyMid: '#cfdcd2',
+  skyLow: '#f3e6cc',
+  haze: '#e6e0cd',
+  grass: '#a9b48c',
+  grassFar: '#b9c1a0',
+  grassEdge: '#8b9a70',
+  soilTop: '#a5835f',
+  soilDeep: '#74594a',
+  road: '#8d8a84',
+  hills: ['#9fb3a0', '#b3c3b4', '#c8d2c4'],
+  paint: '#c8452c',
+  paintDark: '#8f2f20',
+  cream: '#efe5d0',
+  metal: '#6e7274',
+  dark: '#2b2c2e',
+  rubber: '#232426',
+  glass: '#3d5560',
+  ink: '#2a2622',
+} as const;
