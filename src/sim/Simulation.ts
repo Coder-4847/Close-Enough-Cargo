@@ -76,6 +76,8 @@ export class Simulation {
   finished = false;
   /** Seconds spent upside down and stuck. */
   flippedFor = 0;
+  /** Cargo doing something of its own accord. Set it any time: the cargo only wakes up at departure. */
+  onOdd: Oddities['onEvent'] = null;
   onLanding: ((e: LandingEvent) => void) | null = null;
   onLost: ((item: CargoItem) => void) | null = null;
   /** Called with the percent of condition lost in one hit. */
@@ -289,6 +291,7 @@ export class Simulation {
       if (this.tuning.cargo.strapPull > 0) item.strap = { x, y, angle: item.body.getAngle() - this.truck.deck.body.getAngle() };
     }
     this.odd = new Oddities(this.physics, this.tuning, this.route, this.truck, this.cargo);
+    this.odd.onEvent = (...event) => this.onOdd?.(...event);
     this.odd.harm = (item, percent) => {
       const lost = Math.min(percent, item.condition);
       item.condition -= lost;

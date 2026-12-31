@@ -1,5 +1,5 @@
 // Plays the built game in a real browser: node scripts/playtest.mjs [url] [outDir] [scenario,...]
-// Scenarios: keyboard, route, phone, controller, debug, delivery, company, phoneload, padload, graphics, flatbed, lorry, phonelorry, coaster, barge, phoneboat, padboat, prop, heavy, phoneplane, padplane. Run them as separate processes to save time.
+// Scenarios: keyboard, route, phone, controller, debug, delivery, company, phoneload, padload, graphics, flatbed, lorry, phonelorry, coaster, barge, phoneboat, padboat, prop, heavy, phoneplane, padplane, strange, daily. Run them as separate processes to save time.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -274,6 +274,13 @@ const mouseCrane = (page) => {
     // In a wide yard the view follows the pointer, so aim again once it has caught up.
     await settled(page);
     await point(item.x, top + 1.6, 4);
+    // On a slow machine the view may still be drifting, so keep aiming until the hook is really there.
+    for (let i = 0; i < 40; i++) {
+      const q = await yard(page);
+      if (Math.abs(q.hook.x - item.x) < 0.12 && q.swing < 0.3) break;
+      await point(item.x, top + 1.6, 1);
+      await page.waitForTimeout(250);
+    }
     await until(page, (q) => Math.abs(q.hook.x - item.x) < 0.12 && q.swing < 0.3);
     await point(item.x, top, 3);
     await until(page, (q) => q.candidate === item.kind && q.hook.y < top + 0.35);
@@ -389,6 +396,8 @@ if (wants('company')) {
         for (const el of document.querySelectorAll('.screen.on :is(button, input)')) {
           // Tabs may sit in a strip that slides sideways.
           el.closest('.tabs')?.scrollTo({ left: el.offsetLeft - el.closest('.tabs').offsetLeft - 8 });
+          // Long lists and wide boards scroll.
+          if (el.closest('.page, .jobs')) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
           const b = el.getBoundingClientRect();
           if (!b.width) continue;
           const what = el.textContent.trim().slice(0, 18);
@@ -398,7 +407,7 @@ if (wants('company')) {
           if (!el.contains(hit)) out.push(`${what} is covered`);
         }
         for (const [t, left] of strips) t.scrollLeft = left;
-        for (const el of document.querySelectorAll('.screen.on *')) if (el.scrollWidth > el.clientWidth + 2 && el.clientWidth && getComputedStyle(el).display !== 'inline' && getComputedStyle(el).overflow !== 'hidden' && !el.closest('svg, input') && !el.matches('.tabs')) out.push(`${el.className || el.tagName} overflows`);
+        for (const el of document.querySelectorAll('.screen.on *')) if (el.scrollWidth > el.clientWidth + 2 && el.clientWidth && getComputedStyle(el).display !== 'inline' && getComputedStyle(el).overflow !== 'hidden' && !el.closest('svg, input') && !el.matches('.tabs, .jobs, .page')) out.push(`${el.className || el.tagName} overflows`);
         return [...new Set(out)];
       });
       await shot(page, `75-${name.replace(' ', '-')}-${screen}`);
@@ -406,7 +415,7 @@ if (wants('company')) {
     };
     await press('[data-do=work]');
     await look('base');
-    for (const [button, screen] of [['openBoard', 'board'], ['openWorkshop', 'workshop'], ['openMap', 'map'], ['openName', 'name'], ['openSettings', 'settings']]) {
+    for (const [button, screen] of [['openBoard', 'board'], ['openWorkshop', 'workshop'], ['openMap', 'map'], ['openCompany', 'company'], ['openSettings', 'settings']]) {
       await press(`[data-do=${button}]`);
       await look(screen);
       if (screen === 'workshop') {
@@ -436,6 +445,25 @@ if (wants('company')) {
         await look('workshop');
         check('the test drive comes back to the same truck', await page.evaluate(() => window.__game.sim.vehicle === 'flatbed'));
       }
+      if (screen === 'company') {
+        const before = await page.evaluate(() => window.__game.company.money);
+        await press('[data-arg=dot]');
+        check('a driver can be hired', await page.evaluate((m) => window.__game.company.crew.join() === 'dot' && window.__game.company.money === m - 150, before));
+        await press('[data-arg=style]');
+        await look('company');
+        await press('[data-arg=custard]');
+        await press('[data-arg=duck]');
+        await look('company');
+        await shot(page, `75-${name.replace(' ', '-')}-paint`);
+        check('paint and a roof duck can be bought', await page.evaluate(() => window.__game.company.paint === 'custard' && window.__game.company.trinket === 'duck'));
+        await press('[data-arg=awards]');
+        await look('company');
+        await shot(page, `75-${name.replace(' ', '-')}-awards`);
+        await press('[data-do=openName]');
+        await look('name');
+        await press('[data-do=back]');
+        await arrive(page, 'company');
+      }
       if (screen === 'map') {
         for (const region of ['coral', 'storm', 'cloud', 'peaks']) {
           await press(`[data-arg=${region}]`);
@@ -456,10 +484,10 @@ if (wants('company')) {
     }
     if (name === 'desktop') {
       // Arrow keys alone reach every button on every screen, and Escape always leads back out.
-      for (const open of ['', 'openBoard', 'openWorkshop', 'openMap', 'openName', 'openSettings']) {
+      for (const open of ['', 'openBoard', 'openWorkshop', 'openMap', 'openCompany', 'openSettings']) {
         if (open) await press(`[data-do=${open}]`);
         const missed = await page.evaluate(() => {
-          const all = [...document.querySelectorAll('.screen.on :is(button, input)')].filter((e) => e.offsetParent);
+          const all = [...document.querySelectorAll('.screen.on :is(button, input, li[tabindex])')].filter((e) => e.offsetParent);
           const seen = new Set([document.activeElement]);
           const queue = [document.activeElement];
           while (queue.length) {
@@ -628,7 +656,7 @@ if (wants('padload')) {
 
 // The two trucks, from a save that can afford them: buy one, take its job, load it, drive it there.
 const fleetSave = (stars, money, owned) => ({
-  version: 7, settings: { sound: false, quality: 'low' }, bestTimes: {}, deliveries: {},
+  version: 8, settings: { sound: false, quality: 'low' }, bestTimes: {}, deliveries: {},
   company: { name: 'Bump & Sons', named: true, money, stars, reputation: 60, trips: 0, vehicle: 'pickup', fleet: Object.fromEntries(owned.map((v) => [v, { engine: 0, suspension: 0, grip: 0, brakes: 0, capacity: 0, straps: 0 }])) },
 });
 const openWith = async (save, options) => {
@@ -1020,6 +1048,95 @@ if (wants('graphics')) {
   await page.waitForFunction(() => window.__game.renderer.qualityName === 'low', null, { timeout: 60000 });
   check('auto drops to low on a slow machine', true, await button.textContent());
   await page.context().close();
+}
+
+/** The rest of the trip at once: the robot drives, then somebody has to brake for the bay. */
+const robotHome = (page) => page.evaluate(() => {
+  const { sim, autopilot } = window.__game;
+  const { bay } = sim.route.delivery;
+  for (let i = 0; i < 30000 && !sim.finished; i++) {
+    const left = (bay.from + bay.to) / 2 - (sim.truck.reach.back + sim.truck.reach.front) / 2 - sim.truck.chassis.body.getPosition().x;
+    const v = sim.truck.forwardSpeed;
+    const want = left < 0 ? 0 : Math.min(11, Math.sqrt(4 * left));
+    if (left > 60) sim.step(autopilot(sim, 11));
+    else sim.step({ gas: v < want - 0.3 ? 0.6 : 0, brake: v > want + 0.3 && v > 0.2 ? 0.7 : 0, tilt: 0 });
+  }
+});
+
+// Cargo with ideas: put the cat next to the fish on purpose, and see it warned about, acted on and written up.
+if (wants('strange')) {
+  const page = await openWith(fleetSave(12, 900, ['pickup']), desktop);
+  await page.evaluate(() => window.__game.play('cat-lady'));
+  await arrive(page, 'load');
+  const put = mouseCrane(page);
+  const seen = [];
+  await page.exposeFunction('__note', (t) => seen.push(t));
+  await page.evaluate(() => new MutationObserver(() => {
+    for (const el of document.querySelectorAll('.mood.on b, .hint.on, .toasts p')) window.__note(el.textContent);
+  }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true }));
+  await put(0, -2.1, '90-cat');
+  await put(2, -0.7, '90-fish');
+  check('the yard says what odd cargo does', seen.some((t) => t.includes('Goes looking for fish')), '');
+  await page.keyboard.press('Enter');
+  await arrive(page, 'drive');
+  await page.waitForFunction(() => document.querySelector('.mood.on'), null, { timeout: 20000 }).catch(() => {});
+  await shot(page, '91-spotted');
+  // Slowly, so the cat dares to walk.
+  for (let i = 0; i < 90 && !seen.some((t) => t.includes('reached the fishbowl')); i++) {
+    const slow = await page.evaluate(() => window.__game.sim.truck.forwardSpeed < 2.5);
+    await page.keyboard[slow ? 'down' : 'up']('d');
+    await page.waitForTimeout(250);
+  }
+  await page.keyboard.up('d');
+  await shot(page, '92-fishing');
+  const said = (t) => seen.findIndex((s) => s.includes(t));
+  check('the cat is announced before it gets there', said('Spotted the fish') >= 0 && said('Spotted the fish') < said('reached the fishbowl'), JSON.stringify([...new Set(seen)]).slice(0, 300));
+  // The rest of the way, at the robot's pace.
+  await robotHome(page);
+  await arrive(page, 'delivered');
+  await page.waitForTimeout(1600);
+  await shot(page, '93-reply');
+  const slip = await page.textContent('.slip');
+  check('the client has something to say', slip.includes('\u201c'), slip.slice(0, 140));
+  check('the payslip says what the cat did', slip.includes('The cat reached the fishbowl'));
+  check('a first award is won', await page.evaluate(() => window.__game.company.awards.includes('first')) && slip.includes('Close enough +$50'));
+  await page.context().close();
+}
+
+// The job of the day: on the board once, paid once, gone after a refresh.
+if (wants('daily')) {
+  for (const [name, options] of [['desktop', desktop], ['phone', { hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } }]]) {
+    const page = await openWith(fleetSave(12, 900, ['pickup']), options);
+    const press = (sel) => (options.hasTouch ? page.tap(`.screen.on ${sel} >> nth=0`) : page.click(`.screen.on ${sel} >> nth=0`));
+    await press('[data-do=work]');
+    await arrive(page, 'base');
+    await press('[data-do=openBoard]');
+    await arrive(page, 'board');
+    await page.waitForTimeout(400);
+    await shot(page, `94-${name}-board`);
+    check('four different tickets, one of them for today', (await page.locator('.job').count()) === 4 && new Set(await page.locator('.job-title').allTextContents()).size === 4 && (await page.locator('.job.daily').count()) === 1);
+    await press('.job.daily');
+    await arrive(page, 'load');
+    await page.waitForTimeout(500);
+    await shot(page, `95-${name}-daily`);
+    // Loading by hand is played elsewhere. Here one item is set down on the bed.
+    await page.evaluate(() => { const { sim } = window.__game; const d = sim.truck.deck.body; const it = sim.cargo.at(-1); const at = d.getWorldPoint({ x: -1.2, y: it.def.size[1] / 2 + 0.05 }); it.body.setTransform({ x: at.x, y: at.y }, d.getAngle()); it.body.setAwake(true); });
+    await page.waitForTimeout(1500);
+    await (options.hasTouch ? page.tap('.depart') : page.click('.depart'));
+    await arrive(page, 'drive');
+    await page.waitForTimeout(1200);
+    await shot(page, `96-${name}-daily-drive`);
+    await robotHome(page);
+    await arrive(page, 'delivered');
+    await page.waitForTimeout(1600);
+    await shot(page, `97-${name}-daily-paid`);
+    check('today is paid', await page.evaluate(() => window.__game.company.daily.length === 10 && window.__game.company.dailies === 1));
+    check('and cannot be paid twice', !(await page.isVisible('[data-id=sameLoad]')) && !(await page.isVisible('[data-id=newLoad]')));
+    await page.reload();
+    await page.waitForFunction(() => window.__game);
+    check('the board is back to three after a refresh', await page.evaluate(() => window.__game.jobs().length === 3 && !window.__game.jobs().some((j) => j.day)));
+    await page.context().close();
+  }
 }
 
 await browser.close();

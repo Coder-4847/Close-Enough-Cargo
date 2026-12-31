@@ -232,7 +232,7 @@ function start(): void {
     sim.hazards.onEvent = happen;
     if (sim.waters) sim.waters.onEvent = wash;
     if (sim.skies) sim.skies.onEvent = fly;
-    if (sim.odd) sim.odd.onEvent = act;
+    sim.onOdd = act;
     ui.moods([]);
     ui.rush(null);
     slap = 0;
@@ -728,7 +728,7 @@ function start(): void {
         .sort((a, b) => Number(b.mood?.warn) - Number(a.mood?.warn)).slice(0, 5)
         .map((c) => {
           const p = c.body.getPosition();
-          return { ...(c.mood as NonNullable<CargoItem['mood']>), ...renderer.toScreen(p.x, p.y + c.def.size[1] / 2 + 0.25) };
+          return { ...(c.mood as NonNullable<CargoItem['mood']>), ...renderer.toScreen(p.x, p.y + c.def.size[1] / 2 + 0.55) };
         }),
     );
     const limit = sim.job?.modifier === 'rush' ? sim.job.limit : undefined;

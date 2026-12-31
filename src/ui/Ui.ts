@@ -242,7 +242,7 @@ const TEMPLATE = `
     </div>
     <table><tbody data-id="slip"></tbody></table>
     <div class="slip-foot">
-      <ul class="news" data-id="news"></ul>
+      <ul class="tidings" data-id="news"></ul>
       <div class="growth"><span data-id="growthTitle"></span><div class="bar"><i data-id="growthBar"></i></div><p class="fine" data-id="growthNote"></p></div>
       <div class="menu">
         <button data-do="quit" data-first>Back to base</button>

@@ -404,6 +404,15 @@ export const DAILY_RATE = 1.5;
 /** Company level from which there's a daily job. */
 export const DAILY_LEVEL = 2;
 const GUESTS: readonly CargoKind[] = ['bear', 'popcorn', 'balloons', 'cat', 'magnet', 'cake'];
+/** Today's job is about whoever is riding along. */
+const ERRANDS: Partial<Record<CargoKind, Pick<Contract, 'title' | 'client' | 'note'>>> = {
+  bear: { title: 'Gerald, again', client: 'The zoo', note: 'He liked the last one. We think.' },
+  popcorn: { title: 'Matinee today', client: 'The drive-in', note: 'Keep it off the engine. It gets ideas.' },
+  balloons: { title: 'Somebody turned forty', client: 'A surprised person', note: 'The balloons do help. Up to a point.' },
+  cat: { title: 'Cat, fish, one road', client: 'A hopeful owner', note: 'They have been seated together. Sorry.' },
+  magnet: { title: 'A strong attraction', client: 'The scrapyard', note: 'Anything it picks up, we never saw.' },
+  cake: { title: 'The second wedding', client: 'A nervous baker', note: 'We do not talk about the first cake.' },
+};
 
 /** One job a day, worked out from the date, so everybody with the same company gets the same one. */
 export function dailyJob(day: string, level: number, owned: readonly VehicleId[] = ['pickup']): Contract | null {
@@ -414,7 +423,7 @@ export function dailyJob(day: string, level: number, owned: readonly VehicleId[]
   const guest = choose(GUESTS, `${day} guest`);
   const extra: CargoKind[] = guest === 'cat' ? ['cat', 'fishbowl'] : guest === 'balloons' ? ['balloons', 'balloons'] : [guest];
   const twists = twistsFor(base).filter((m) => m !== 'fragile');
-  const job = twist({ ...base, cargo: [...extra, ...base.cargo.slice(0, 9)], rate: base.rate * DAILY_RATE }, choose(twists, `${day} twist`), day);
+  const job = twist({ ...base, ...ERRANDS[guest], cargo: [...extra, ...base.cargo.slice(0, 9)], rate: base.rate * DAILY_RATE }, choose(twists, `${day} twist`), day);
   return { ...job, id: 'daily', day };
 }
 
