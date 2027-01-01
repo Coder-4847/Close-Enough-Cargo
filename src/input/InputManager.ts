@@ -20,6 +20,7 @@ const MENU_KEYS: Record<string, MenuCommand> = {
   ArrowRight: 'right',
   KeyD: 'right',
   Enter: 'accept',
+  NumpadEnter: 'accept',
   Space: 'accept',
   Escape: 'pause',
 };
@@ -200,7 +201,7 @@ export class InputManager {
       e.preventDefault();
       if (!e.repeat) {
         if (command && (this.mode === 'menu' || command === 'pause')) this.onMenu?.(command);
-        else if (this.mode === 'load' && e.code === 'Enter') this.onMenu?.('depart');
+        else if (this.mode === 'load' && command === 'accept' && e.code.endsWith('Enter')) this.onMenu?.('depart');
       }
     }
     if (!e.repeat) {

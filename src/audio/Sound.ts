@@ -7,6 +7,10 @@ import { Music, type ThemeId } from './Music';
 /** Everything you can hear. Silent, and free, until the first key, tap or button. */
 export class Sound {
   readonly fx = new Effects(() => (this.on && this.ctx?.state === 'running' ? this.desk : null));
+  /** Browsers keep this suspended until the player touches something. */
+  get state(): string {
+    return this.ctx?.state ?? 'none';
+  }
   private ctx: AudioContext | null = null;
   private desk: Mixer | null = null;
   private engine: Engine | null = null;
