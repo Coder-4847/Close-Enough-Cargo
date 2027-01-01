@@ -59,6 +59,8 @@ export class GameRenderer {
   private readonly fog = new THREE.Fog('#ffffff', 40, 400);
   private readonly mood = new Mood();
   private readonly skyLight: SkyLight;
+  /** The browser has taken the graphics memory away. */
+  lost = false;
   /** Built the first time each is needed. */
   private readonly vehicles = new Map<VehicleId, VehicleView>();
   private truck: VehicleView = new TruckView();
@@ -167,6 +169,7 @@ export class GameRenderer {
     if (this.route === route) return;
     if (this.world) {
       this.scene.remove(this.world.group);
+      if (this.world instanceof SeaWorld) this.world.water.dispose();
       this.retired.push(this.world.group);
     }
     this.route = route;
@@ -618,6 +621,7 @@ export class GameRenderer {
   }
 
   render(sim: Simulation, alpha: number, dt: number): void {
+    if (this.lost) return;
     this.time += dt;
     this.light(sim, dt);
     this.truck.update(sim.truck, alpha, dt, this.mood.lamps);
@@ -689,6 +693,12 @@ export class GameRenderer {
     return `${calls} calls, ${(triangles / 1000).toFixed(0)}k triangles`;
   }
 
+  /** What is held on the graphics card. */
+  get held(): { geometries: number; textures: number; programs: number } {
+    const { memory, programs } = this.renderer.info;
+    return { geometries: memory.geometries, textures: memory.textures, programs: programs?.length ?? 0 };
+  }
+
   setCollidersVisible(on: boolean): void {
     if (on && !this.colliders) {
       this.colliders = new THREE.LineSegments(
@@ -728,10 +738,20 @@ export class GameRenderer {
     lines.geometry.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
   }
 
-  onContextLost(handler: () => void): void {
+  /** Phones take the graphics memory away from tabs in the background. Three uploads meshes and textures again, the rest is done here. */
+  onContext(lost: () => void, back: () => void): void {
     this.canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
-      handler();
+      this.lost = true;
+      lost();
+    });
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      this.skyLight.relight();
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+      this.setQuality(this.quality.name);
+      this.lost = false;
+      back();
     });
   }
 }

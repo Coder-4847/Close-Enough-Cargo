@@ -780,7 +780,17 @@ function start(): void {
     renderer.resize();
     aim();
   });
-  renderer.onContextLost(() => fail('The graphics driver stopped. Reload the page to keep playing.'));
+  let notice: HTMLElement | null = null;
+  renderer.onContext(
+    () => {
+      autoPause();
+      notice ??= fail('Graphics stopped. Trying to bring them back. If nothing happens, reload: your company is saved.');
+    },
+    () => {
+      notice?.remove();
+      notice = null;
+    },
+  );
 
   const debug = params.has('debug')
     ? new DebugPanel(tuning, {
@@ -1180,12 +1190,13 @@ function start(): void {
   requestAnimationFrame(frame);
 }
 
-function fail(message: string): void {
+function fail(message: string): HTMLElement {
   const box = document.createElement('p');
   box.className = 'hint on';
   box.setAttribute('role', 'alert');
   box.textContent = message;
   document.body.append(box);
+  return box;
 }
 
 const splash = document.querySelector('#splash');

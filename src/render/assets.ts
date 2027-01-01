@@ -37,12 +37,12 @@ const STEP = 0.125;
  * of day, and a painted sky stands in until they have loaded.
  */
 export class SkyLight {
-  private readonly pmrem: THREE.PMREMGenerator;
+  private pmrem: THREE.PMREMGenerator;
   private readonly scene = new THREE.Scene();
   private readonly material: THREE.ShaderMaterial;
   private readonly ready = new Map<number, THREE.WebGLRenderTarget>();
 
-  constructor(renderer: THREE.WebGLRenderer) {
+  constructor(private readonly renderer: THREE.WebGLRenderer) {
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.material = new THREE.ShaderMaterial({
       side: THREE.BackSide,
@@ -82,6 +82,13 @@ export class SkyLight {
     } catch {
       console.warn('The sky light did not load, using the painted one');
     }
+  }
+
+  /** The graphics memory was wiped, so light everything again. */
+  relight(): void {
+    for (const t of this.ready.values()) t.dispose();
+    this.ready.clear();
+    this.pmrem = new THREE.PMREMGenerator(this.renderer);
   }
 
   at(hour: number): THREE.Texture {

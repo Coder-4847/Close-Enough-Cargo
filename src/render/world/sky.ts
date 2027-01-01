@@ -7,6 +7,9 @@ import { canvasTexture } from '../textures';
 
 const TONE = '\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n';
 
+/** The same four clouds hang over every route, so they are painted once and kept. */
+const CLOUDS = new Map<number, THREE.CanvasTexture>();
+
 /** Poster sky, sun, clouds, three ranges of hills and birds. */
 export class Sky {
   readonly group = new THREE.Group();
@@ -113,7 +116,9 @@ export class Sky {
 
   /** Flat-bottomed heaps of circles, shaded by height like a screen print. */
   private cloudTexture(seed: number): THREE.CanvasTexture {
-    return canvasTexture(512, 256, (c) => {
+    const ready = CLOUDS.get(seed);
+    if (ready) return ready;
+    const painted = canvasTexture(512, 256, (c) => {
       const puffs = Array.from({ length: 17 }, (_, i) => {
         const t = i / 16;
         const arch = Math.sin(t * Math.PI) ** 0.75;
@@ -154,6 +159,8 @@ export class Sky {
       c.fillRect(0, 0, 512, 256);
       c.restore();
     });
+    CLOUDS.set(seed, painted);
+    return painted;
   }
 
   private buildClouds(base: number): void {
