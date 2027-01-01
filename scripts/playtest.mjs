@@ -1,5 +1,5 @@
 // Plays the built game in a real browser: node scripts/playtest.mjs [url] [outDir] [scenario,...]
-// Scenarios: keyboard, route, phone, controller, debug, delivery, company, phoneload, padload, graphics, flatbed, lorry, phonelorry, coaster, barge, phoneboat, padboat, prop, heavy, phoneplane, padplane, strange, daily, solokeys, solopad, solotouch, options. Run them as separate processes to save time.
+// Scenarios: keyboard, route, phone, controller, debug, delivery, company, phoneload, padload, graphics, flatbed, offroad, lorry, phonelorry, coaster, barge, phoneboat, padboat, prop, heavy, phoneplane, padplane, strange, daily, solokeys, solopad, solotouch, options. Run them as separate processes to save time.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -737,6 +737,7 @@ const flyKeys = (page) => {
 };
 const haul = [
   { name: 'flatbed', stars: 9, money: 2600, owned: ['pickup'], kind: 'log', at: [2.4, 2.4], road: 'timber-line', top: 11, shots: [[120, 'mud'], [320, 'bog'], [500, 'nearly']] },
+  { name: 'offroad', price: 3200, stars: 17, money: 3300, owned: ['pickup'], kind: 'tyres', at: [0.5, 1.7], job: 'quarry', road: 'quarry-road', top: 12, least: 80, shots: [[120, 'early'], [300, 'middle']] },
   { name: 'lorry', id: 'artic', stars: 30, money: 6100, owned: ['pickup', 'flatbed'], kind: 'container', at: [2, 5.4], road: 'rattle-pass', top: 9, shots: [[170, 'rocks'], [300, 'middle'], [440, 'nearly']] },
   { name: 'coaster', price: 4000, stars: 18, money: 4400, owned: ['pickup', 'flatbed'], kind: 'barrel', at: [2.6, 4], job: 'beach-bar', road: 'lagoon-run', top: 8, shots: [[60, 'swell'], [185, 'big'], [330, 'nearly']] },
   { name: 'barge', price: 9000, stars: 60, money: 9100, owned: ['pickup', 'flatbed', 'artic', 'coaster'], kind: 'container', at: [5.2, 8.6], job: 'boxes-again', road: null, top: 7, shots: [[90, 'early'], [220, 'middle'], [380, 'nearly']] },
@@ -788,7 +789,7 @@ for (const h of haul) {
   await page.waitForTimeout(1900);
   await shot(page, `105-${h.name}-paid`);
   const done = await yard(page);
-  check(`${h.name} delivery is paid`, done.screen === 'delivered' && done.result?.total > 400, JSON.stringify(done.result));
+  check(`${h.name} delivery is paid`, done.screen === 'delivered' && done.result?.total > (h.least ?? 400), JSON.stringify(done.result));
   await page.context().close();
 }
 

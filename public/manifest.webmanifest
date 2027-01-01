@@ -1,0 +1,16 @@
+{
+  "name": "Close Enough Cargo",
+  "short_name": "Close Enough",
+  "description": "A physics delivery game. Load what you dare, get it there, get paid for what's left.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#f4ecda",
+  "theme_color": "#b93f27",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

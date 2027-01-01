@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Upgrades } from '../company/upgrades';
-import { PICKUP } from '../config/tuning';
+import { PICKUP, type PickupShape } from '../config/tuning';
 import { Baker, rbox, slabOf, tube, type Vec3 } from './Baker';
 import { PALETTE } from './palette';
 import { lamp, paint, plain } from './shading';
@@ -22,9 +22,8 @@ const rubber = plain('#1e1f21', 0.92);
 const caliper = paint('#c8321f', { wear: 0.05, dirt: 0.1, scale: 4, clearcoat: 0.6 });
 
 /** Parts fixed to the body: every upgrade level adds or swaps something you can see. */
-export function bodyKit(u: Readonly<Upgrades>, m: TruckMaterials): THREE.Group {
+export function bodyKit(u: Readonly<Upgrades>, m: TruckMaterials, p: PickupShape = PICKUP): THREE.Group {
   const b = new Baker();
-  const p = PICKUP;
   const { chrome, dark, red, cream } = m;
 
   // Engine

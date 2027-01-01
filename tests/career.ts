@@ -2,7 +2,7 @@ import { grant, type Trip } from '../src/company/awards';
 import { buy, buyVehicle, levelOf, newCompany, ownedBy, partsOf, reputationBonus, saleState, settle, upgradeCost, type Company } from '../src/company/company';
 import { board, CONTRACTS, rushLimit, starTargets, tariffFor, vehicleFor, type Contract } from '../src/company/contracts';
 import { UPGRADE_IDS } from '../src/company/upgrades';
-import { VEHICLE_IDS, VEHICLES, type VehicleId } from '../src/config/vehicles';
+import { standsFor, VEHICLE_IDS, VEHICLES, type VehicleId } from '../src/config/vehicles';
 import { routePar } from '../src/sim/routes';
 import { payslip, type Payslip, type StyleId } from '../src/sim/scoring';
 import measured from './measured.json';
@@ -111,7 +111,7 @@ export function career(p: Player, seed: number, minutes = 240): Career {
     // To the workshop: the next vehicle first, then whatever part feels cheap next to it.
     for (let again = true; again; ) {
       again = false;
-      const next = VEHICLE_IDS.filter((x) => !c.fleet[x]).sort((a, b) => VEHICLES[a].level - VEHICLES[b].level || VEHICLES[a].price - VEHICLES[b].price)[0];
+      const next = VEHICLE_IDS.filter((x) => !c.fleet[x] && standsFor(x) === x).sort((a, b) => VEHICLES[a].level - VEHICLES[b].level || VEHICLES[a].price - VEHICLES[b].price)[0];
       if (next && saleState(c, next) === 'ready') {
         buyVehicle(c, next);
         bought[next] = time / 60;

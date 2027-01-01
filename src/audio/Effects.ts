@@ -222,6 +222,7 @@ export class Effects {
   /** Yours. Every vehicle has its own opinion of itself. */
   horn(vehicle: VehicleId): void {
     if (vehicle === 'pickup') for (const delay of [0, 0.19]) this.tone([415, 523], 'square', 0.13, 0.15, 0.012, delay);
+    else if (vehicle === 'offroad') this.tone([311, 392], 'square', 0.13, 0.4, 0.02);
     else if (vehicle === 'flatbed') this.tone([277, 349], 'sawtooth', 0.17, 0.5, 0.03);
     else if (vehicle === 'artic') this.tone([185, 233, 277, 370], 'sawtooth', 0.13, 0.9, 0.05);
     else if (vehicle === 'coaster') this.tone([116, 174, 233], 'sawtooth', 0.14, 1, 0.1);

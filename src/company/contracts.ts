@@ -1,5 +1,5 @@
 import { BOX_IDS, CARGO, LOAD_LIMITS, layOut, type BoxId, type CargoKind } from '../config/cargo';
-import { VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
+import { standsFor, type VehicleId, VEHICLES, vehicleTuning } from '../config/vehicles';
 import { ROUTE_IDS, routePar, routeVehicle, routeYard, type RouteId } from '../sim/routes';
 import type { Job } from '../sim/Simulation';
 import { MODIFIER_IDS, overloadMultiplier, type Clause, type ModifierId } from '../sim/scoring';
@@ -344,8 +344,15 @@ export const CONTRACTS: readonly Contract[] = [
 const roundTo = (n: number, step: number): number => Math.round(n / step) * step;
 
 export const vehicleFor = (c: Contract): VehicleId => routeVehicle(c.route);
+/** The off-roader does pickup work, except under bridges it doesn't fit. */
+export const fits = (r: RouteId, v: VehicleId): boolean => routeVehicle(r) === standsFor(v) && !(v === 'offroad' && r === 'lowbridge-canyon');
+/** The one that will really go. Pickup work goes to whichever pickup is parked outside, or the off-roader if neither is. */
+export function sentOn(c: Contract, fleet: Partial<Record<VehicleId, unknown>>, parked: VehicleId): VehicleId {
+  const v = vehicleFor(c);
+  return !fleet.offroad || !fits(c.route, 'offroad') ? v : parked === 'pickup' ? 'pickup' : 'offroad';
+}
 /** What the vehicle carries before it counts as a heavy load, whatever upgrades it has. */
-export const tariffFor = (id: VehicleId): number => (id === 'pickup' ? LOAD_LIMITS.safe : vehicleTuning(id).cargo.rated);
+export const tariffFor = (id: VehicleId): number => (standsFor(id) === 'pickup' ? LOAD_LIMITS.safe : vehicleTuning(id).cargo.rated);
 
 /** Star targets, from what a sensible full load would be worth. */
 export function starTargets(c: Contract): readonly [number, number, number] {
@@ -361,10 +368,10 @@ export function starTargets(c: Contract): readonly [number, number, number] {
   return [roundTo(top * 0.3, 10), roundTo(top * 0.63, 25), roundTo(top, 25)];
 }
 
-export function toJob(c: Contract, reputation: number): Job {
+export function toJob(c: Contract, reputation: number, vehicle: VehicleId = vehicleFor(c)): Job {
   const yard = routeYard(c.route);
   const items = layOut(c.cargo, yard.to - yard.from - 0.5).map((i) => (i.kind === 'mystery' && c.box ? { ...i, box: c.box } : i));
-  return { ...(c.modifier && { modifier: c.modifier, limit: rushLimit(c.route) }), yard: items, tariff: tariffFor(vehicleFor(c)), rate: c.rate, clause: c.clause, stars: starTargets(c), reputation: reputationBonus(reputation) };
+  return { ...(c.modifier && { modifier: c.modifier, limit: rushLimit(c.route) }), yard: items, tariff: tariffFor(vehicle), rate: c.rate, clause: c.clause, stars: starTargets(c), reputation: reputationBonus(reputation) };
 }
 
 /** A number from 0 up to 1 that is always the same for the same words. */
@@ -460,7 +467,9 @@ export function board(level: number, trips: number, owned: readonly VehicleId[] 
 }
 
 /** Three jobs on the board. The same company at the same point always sees the same ones. */
-export function offers(level: number, trips: number, owned: readonly VehicleId[] = ['pickup']): readonly Contract[] {
+export function offers(level: number, trips: number, fleet: readonly VehicleId[] = ['pickup']): readonly Contract[] {
+  // Two pickups still do one pickup's work.
+  const owned = fleet.filter((v) => standsFor(v) === v);
   const open = CONTRACTS.filter((c) => c.level <= level && owned.includes(vehicleFor(c)));
   // Newest work first, so a level-up changes the board straight away.
   const fresh = open.filter((c) => c.level >= level - 1);
@@ -488,7 +497,7 @@ export function offers(level: number, trips: number, owned: readonly VehicleId[]
 /** What the next level brings, for the base screen. */
 export const newRoutesAt = (level: number): readonly RouteId[] => (level > 1 ? ROUTE_IDS.filter((r) => ROUTE_LEVEL[r] === level) : []);
 /** What goes on sale at this level. */
-export const newVehicleAt = (level: number): VehicleId | null => (level > 1 ? (Object.values(VEHICLES).find((v) => v.level === level)?.id ?? null) : null);
+export const newVehicleAt = (level: number): VehicleId | null => (level > 1 ? (Object.values(VEHICLES).find((v) => v.level === level && standsFor(v.id) === v.id)?.id ?? null) : null);
 
 export const summary = (cargo: readonly CargoKind[]): string => {
   const count = new Map<CargoKind, number>();

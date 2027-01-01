@@ -16,6 +16,7 @@ interface Motor {
 
 const MOTORS: Record<VehicleId, Motor> = {
   pickup: { idle: 34, max: 138, gears: [6, 11, 17, 28], level: 0.136, rough: 0.5, tone: [260, 1500] },
+  offroad: { idle: 30, max: 120, gears: [5, 10, 16, 26], level: 0.15, rough: 0.6, tone: [230, 1300] },
   flatbed: { idle: 27, max: 92, gears: [4, 7, 11, 16, 25], level: 0.163, rough: 0.7, tone: [200, 1050] },
   artic: { idle: 23, max: 78, gears: [3, 5, 8, 12, 17, 25], level: 0.184, rough: 0.8, tone: [170, 900] },
   coaster: { idle: 13, max: 34, gears: [99], level: 0.177, rough: 0.35, tone: [240, 900] },

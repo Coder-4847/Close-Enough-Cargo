@@ -1,15 +1,12 @@
 import * as THREE from 'three';
 import { NO_UPGRADES, type Upgrades } from '../company/upgrades';
-import { PICKUP } from '../config/tuning';
+import { OFFROAD, PICKUP, type PickupShape } from '../config/tuning';
 import type { Craft } from '../sim/Truck';
 import { Baker, rbox, slabOf, tube } from './Baker';
 import { PALETTE } from './palette';
 import { chrome, lamp, paint, plain } from './shading';
 import { canvasTexture, DISPLAY, lettering } from './textures';
 import { bodyKit, buildAxle, buildDiscs, HALF, type TruckMaterials } from './truckKit';
-
-const ARCH = 0.53;
-const ARCH_Y = -0.38;
 
 /** Where the headlight beam starts, in cab space. */
 export interface Headlight {
@@ -32,12 +29,14 @@ export interface VehicleView {
   mount(thing: THREE.Object3D): void;
 }
 
+const OFFROAD_PAINT = '#d08a24';
+
 /** The pickup. Its outline matches its colliders, so cargo rests on what you see. */
 export class TruckView implements VehicleView {
   readonly group = new THREE.Group();
-  readonly headlight: Headlight = { x: PICKUP.nose, y: 0.15, z: 0.3 };
+  readonly headlight: Headlight;
   /** Tail pipe in body space. Moves up when stacks are fitted. */
-  exhaust = { x: PICKUP.rear - 0.12, y: -0.3, z: 0.62 };
+  exhaust: { x: number; y: number; z: number };
   private readonly body = new THREE.Group();
   private readonly driver: THREE.Group;
   private readonly wheels: readonly [THREE.Group, THREE.Group] = [new THREE.Group(), new THREE.Group()];
@@ -50,13 +49,17 @@ export class TruckView implements VehicleView {
   private springWidth = 1;
   private readonly brakeLight = new THREE.MeshStandardMaterial({ color: '#8c1d13', emissive: '#ff2d14', emissiveIntensity: 0, roughness: 0.25 });
   private readonly reverseLight = new THREE.MeshStandardMaterial({ color: '#d8d4c8', emissive: '#fff0d8', emissiveIntensity: 0, roughness: 0.25 });
-  private readonly red = paint(PALETTE.paint, { roughness: 0.38, clearcoat: 0.75, wear: 0.42, dirt: 0.85, dirtTop: 0.12, scale: 1 });
+  private readonly red: THREE.MeshPhysicalMaterial;
   private readonly cream = paint(PALETTE.cream, { roughness: 0.4, clearcoat: 0.6, wear: 0.28, dirt: 0.3, dirtTop: 0, scale: 1.3 });
   private readonly chrome = chrome();
   private readonly dark = plain('#222325', 0.85);
   private nod = 0;
 
-  constructor() {
+  /** The off-roader is the same truck to other measurements, with more bolted on. */
+  constructor(private readonly p: PickupShape = PICKUP) {
+    this.red = paint(p === OFFROAD ? OFFROAD_PAINT : PALETTE.paint, { roughness: 0.38, clearcoat: 0.75, wear: 0.42, dirt: 0.85, dirtTop: 0.12, scale: 1 });
+    this.headlight = { x: p.nose, y: 0.15, z: 0.3 };
+    this.exhaust = { x: p.rear - 0.12, y: -0.3, z: 0.62 };
     this.buildBody();
     this.driver = buildDriver(this.dark);
     this.driver.position.set(0.33, 0.82, 0.38);
@@ -68,7 +71,8 @@ export class TruckView implements VehicleView {
   }
 
   private buildBody(): void {
-    const p = PICKUP;
+    const { p } = this;
+    const { arch: ARCH, archY: ARCH_Y } = p;
     const b = new Baker();
     const { red, cream, dark } = this;
     const sill = p.frameBottom + 0.05;
@@ -162,14 +166,46 @@ export class TruckView implements VehicleView {
 
     this.buildCab(b);
     this.buildLights(b);
+    if (p === OFFROAD) this.buildExtras(b);
     this.body.add(b.build());
+  }
+
+  /** What makes it an off-roader: bull bar, roof rack with lamps, snorkel, steps and a can of something. */
+  private buildExtras(b: Baker): void {
+    const { p, dark } = this;
+    const steel = this.chrome;
+    for (const s of [-0.5, 0.5]) b.add(tube(0.036, 0.62, 'y', 14), dark, [p.nose + 0.16, 0.08, s], [0, 0, 0.08]);
+    for (const y of [-0.12, 0.14, 0.38]) b.add(tube(0.032, y > 0.3 ? 1.06 : 1.5, 'z', 14), dark, [p.nose + 0.17 - y * 0.08, y, 0]);
+    for (const s of [-1, 1]) {
+      const z = s * (HALF + 0.04);
+      b.add(tube(0.045, 1.5, 'x', 14), dark, [0.1, p.frameBottom - 0.07, z]);
+      for (const x of [-0.45, 0.65]) b.add(tube(0.025, 0.2, 'y', 10), dark, [x, p.frameBottom + 0.01, z - s * 0.06]);
+      // Rack rails along the roof
+      b.add(tube(0.02, 1.02, 'x', 12), dark, [0.2, p.roof + 0.13, s * 0.66]);
+      for (const x of [-0.2, 0.55]) b.add(tube(0.016, 0.14, 'y', 10), dark, [x, p.roof + 0.06, s * 0.66]);
+    }
+    for (let i = 0; i < 5; i++) b.add(tube(0.015, 1.32, 'z', 10), dark, [-0.28 + i * 0.24, p.roof + 0.12, 0]);
+    const beam = lamp('#fff4d6', '#ffe0a0', 8, 0.4);
+    for (const z of [-0.48, -0.16, 0.16, 0.48]) {
+      b.add(tube(0.085, 0.1, 'x', 24), dark, [0.64, p.roof + 0.2, z]);
+      b.add(tube(0.07, 0.02, 'x', 24), beam, [0.695, p.roof + 0.2, z]);
+    }
+    // Snorkel up the windscreen pillar
+    b.add(tube(0.042, 0.36, 'x', 14), dark, [1.02, p.hoodRear - 0.02, 0.84]);
+    b.add(tube(0.042, 0.8, 'y', 14), dark, [0.76, p.hoodRear + 0.36, 0.84], [0, 0, 0.32]);
+    b.add(rbox(0.16, 0.13, 0.12, 0.03), dark, [0.66, p.roof + 0.12, 0.84]);
+    // A can and a shovel on the bed side
+    b.add(rbox(0.3, 0.36, 0.1, 0.035), plain('#5d6b3c', 0.6), [p.cabRear - 0.55, 0.22, HALF + 0.07]);
+    b.add(rbox(0.12, 0.04, 0.05, 0.012), steel, [p.cabRear - 0.55, 0.42, HALF + 0.07]);
+    b.add(tube(0.018, 0.9, 'x', 10), plain('#a9834f', 0.9), [p.rear + 0.95, 0.34, HALF + 0.04]);
+    b.add(rbox(0.24, 0.17, 0.02, 0.008), steel, [p.rear + 0.42, 0.34, HALF + 0.045]);
   }
 
   private readonly lining = new THREE.MeshStandardMaterial({ color: '#171615', roughness: 1, side: THREE.DoubleSide });
 
   /** Open pillars and thin roof, so the driver shows through real glass. */
   private buildCab(b: Baker): void {
-    const p = PICKUP;
+    const { p } = this;
     const { cream, dark } = this;
     const base = p.hoodRear - 0.03;
     const outer = new THREE.Shape();
@@ -218,7 +254,7 @@ export class TruckView implements VehicleView {
   }
 
   private buildLights(b: Baker): void {
-    const p = PICKUP;
+    const { p } = this;
     const { dark } = this;
     // Grille
     b.add(rbox(0.05, 0.27, 1.02, 0.02), dark, [p.nose - 0.005, 0.03, 0]);
@@ -261,12 +297,14 @@ export class TruckView implements VehicleView {
       holder.clear();
       if (part) holder.add(part);
     };
-    swap(this.kit, bodyKit(u, m));
+    swap(this.kit, bodyKit(u, m, this.p));
     this.wheels.forEach((w) => swap(w, buildAxle(m, this.rim, u.grip, u.brakes)));
     this.discs.forEach((d, i) => swap(d, buildDiscs(u.brakes, i === 1, m)));
+    const size = this.p.wheelRadius / PICKUP.wheelRadius;
+    for (const g of [...this.wheels, ...this.discs]) g.scale.set(size, size, 1 + (size - 1) * 0.25);
     this.springWidth = 1 + u.suspension * 0.09;
     this.dampers.forEach((d, i) => (d.visible = u.suspension >= (i % 4 < 2 ? 1 : 4)));
-    this.exhaust = u.engine >= 4 ? { x: -0.24, y: 1.85, z: 0.88 } : { x: PICKUP.rear - 0.18, y: -0.3, z: 0.62 };
+    this.exhaust = u.engine >= 4 ? { x: -0.24, y: 1.85, z: 0.88 } : { x: this.p.rear - 0.18, y: -0.3, z: 0.62 };
     const map = doorSign(name);
     for (const d of this.doors) {
       d.material.map?.dispose();
@@ -319,7 +357,7 @@ export class TruckView implements VehicleView {
       this.discs[i]?.position.set(p.x, p.y, 0);
       const disc = this.discs[i];
       if (disc) disc.rotation.z = pose.angle;
-      const mountX = i === 0 ? PICKUP.rearAxleX : PICKUP.frontAxleX;
+      const mountX = i === 0 ? this.p.rearAxleX : this.p.frontAxleX;
       const top = new THREE.Vector3(pose.x + mountX * cos - 0.06 * sin, pose.y + mountX * sin + 0.06 * cos, 0);
       const base = new THREE.Vector3(p.x, p.y, 0);
       for (const s of [0, 1]) {

@@ -5,6 +5,7 @@ import { Baker, rbox } from './Baker';
 import { plain } from './shading';
 import { HALF, STRAP_COLOUR } from './truckKit';
 import type { Craft } from '../sim/Truck';
+import { standsFor } from '../config/vehicles';
 import { HEAVY_HALF } from './HeavyView';
 import type { Pose } from '../physics/PhysicsWorld';
 import type { Oddities } from '../sim/Oddities';
@@ -191,8 +192,8 @@ export class CargoView {
     const c = truck.deck.pose(alpha);
     const { bed, id } = truck.spec;
     const { hull, wing } = truck.spec;
-    const half = wing ? (id === 'heavy' ? 1.36 : 1.02) : hull ? hull.beam - 0.1 : id === 'pickup' ? HALF : HEAVY_HALF;
-    const anchor = wing ? 0.02 : hull ? hull.side : id === 'pickup' ? bed.wall : -0.12;
+    const half = wing ? (id === 'heavy' ? 1.36 : 1.02) : hull ? hull.beam - 0.1 : standsFor(id) === 'pickup' ? HALF : HEAVY_HALF;
+    const anchor = wing ? 0.02 : hull ? hull.side : standsFor(id) === 'pickup' ? bed.wall : -0.12;
     const cos = Math.cos(c.angle);
     const sin = Math.sin(c.angle);
     for (const { item, root } of this.views) {

@@ -1,7 +1,7 @@
 import { CONTRACTS, toJob, vehicleFor, type Contract } from '../src/company/contracts';
 import { UPGRADE_IDS, type Upgrades } from '../src/company/upgrades';
 import type { Tuning } from '../src/config/tuning';
-import { VEHICLES, vehicleTuning } from '../src/config/vehicles';
+import { VEHICLES, vehicleTuning, type VehicleId } from '../src/config/vehicles';
 import type { HazardEvent } from '../src/sim/Hazards';
 import { createRoute, type RouteId } from '../src/sim/routes';
 import { Simulation, type Departure } from '../src/sim/Simulation';
@@ -38,9 +38,9 @@ function balance(s: Simulation, t: Tuning, share: number): Plan {
 }
 
 /** Heaviest first, from the headboard back, in one layer. */
-export function pack(c: Contract, t: Tuning, share = 1.1): Departure {
-  const { bed } = VEHICLES[vehicleFor(c)];
-  const s = new Simulation(createRoute(c.route), t, null, toJob(c, 40));
+export function pack(c: Contract, t: Tuning, share = 1.1, v: VehicleId = vehicleFor(c)): Departure {
+  const { bed } = VEHICLES[v];
+  const s = new Simulation(createRoute(c.route), t, null, toJob(c, 40, v), v);
   if (s.plane) {
     loadWithCrane(s, balance(s, t, share));
     const d = s.depart();

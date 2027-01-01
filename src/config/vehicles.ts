@@ -1,6 +1,6 @@
-import { createTuning, PICKUP, type Tuning } from './tuning';
+import { createTuning, OFFROAD, PICKUP, type PickupShape, type Tuning } from './tuning';
 
-export type VehicleId = 'pickup' | 'flatbed' | 'artic' | 'coaster' | 'barge' | 'prop' | 'heavy';
+export type VehicleId = 'pickup' | 'offroad' | 'flatbed' | 'artic' | 'coaster' | 'barge' | 'prop' | 'heavy';
 type Point = readonly [number, number];
 
 export interface AxleSpec {
@@ -88,26 +88,47 @@ export interface VehicleSpec {
   readonly tune: (t: Tuning) => void;
 }
 
-const p = PICKUP;
+/** Both pickups are built the same way, from different measurements. */
+const pickupShape = (p: PickupShape): Pick<VehicleSpec, 'wheelRadius' | 'droopY' | 'axles' | 'rear' | 'nose' | 'cab' | 'bed'> => ({
+  wheelRadius: p.wheelRadius, droopY: p.droopY,
+  axles: [
+    { x: p.rearAxleX, on: 'cab', role: 'rear', carries: 0.5 },
+    { x: p.frontAxleX, on: 'cab', role: 'front', carries: 0.5 },
+  ],
+  rear: p.rear, nose: p.nose,
+  cab: [
+    // Frame, with both ends cut away so ramps don't snag the bumpers.
+    [[p.rear, -0.12], [p.rear + 0.3, p.frameBottom], [p.nose - 0.35, p.frameBottom], [p.nose, -0.1], [p.nose, p.bedFloor], [p.rear, p.bedFloor]],
+    [[p.cabRear, p.bedFloor], [p.cabFront, p.bedFloor], [p.cabFront, p.hoodRear], [p.cabFront - 0.42, p.roof], [p.cabRear, p.roof]],
+    [[p.cabFront, p.bedFloor], [p.nose, p.bedFloor], [p.nose - 0.06, p.hoodFront], [p.cabFront, p.hoodRear]],
+  ],
+  bed: { from: p.rear, to: p.cabRear, wall: p.bedWall, deck: [] },
+});
+
 export const VEHICLES: Record<VehicleId, VehicleSpec> = {
   pickup: {
     id: 'pickup', name: 'Pickup', blurb: 'Small, eager and easily overwhelmed.', price: 0, level: 1, partsCost: 1,
-    wheelRadius: p.wheelRadius, droopY: p.droopY,
-    axles: [
-      { x: p.rearAxleX, on: 'cab', role: 'rear', carries: 0.5 },
-      { x: p.frontAxleX, on: 'cab', role: 'front', carries: 0.5 },
-    ],
-    rear: p.rear, nose: p.nose,
-    cab: [
-      // Frame, with both ends cut away so ramps don't snag the bumpers.
-      [[p.rear, -0.12], [p.rear + 0.3, p.frameBottom], [p.nose - 0.35, p.frameBottom], [p.nose, -0.1], [p.nose, p.bedFloor], [p.rear, p.bedFloor]],
-      [[p.cabRear, p.bedFloor], [p.cabFront, p.bedFloor], [p.cabFront, p.hoodRear], [p.cabFront - 0.42, p.roof], [p.cabRear, p.roof]],
-      [[p.cabFront, p.bedFloor], [p.nose, p.bedFloor], [p.nose - 0.06, p.hoodFront], [p.cabFront, p.hoodRear]],
-    ],
-    bed: { from: p.rear, to: p.cabRear, wall: p.bedWall, deck: [] },
+    ...pickupShape(PICKUP),
     trailer: null,
     crane: { height: 6.6, strength: 500 },
     tune: () => undefined,
+  },
+  offroad: {
+    id: 'offroad', name: 'Off-roader', blurb: 'Pickup work, with a longer bed and far bigger wheels. Too tall for Lowbridge Canyon.', price: 3200, level: 4, partsCost: 1.25,
+    ...pickupShape(OFFROAD),
+    trailer: null,
+    crane: { height: 6.6, strength: 700 },
+    tune: (t) => {
+      Object.assign(t.engine, { maxTorque: 6600, powerKw: 128, topSpeed: 30, rearBias: 0.55, coastTorque: 260 });
+      Object.assign(t.brakes, { maxTorque: 8200, frontBias: 0.6 });
+      Object.assign(t.suspension, { stiffness: 54000, damping: 4700, travel: 0.42, bumpStiffness: 320000, bumpDamping: 7000 });
+      Object.assign(t.chassis, { mass: 1550, inertia: 4200, comX: -0.08, comY: -0.02, wheelie: 62000 });
+      Object.assign(t.wheels, { mass: 64, grip: 1.3 });
+      Object.assign(t.air, { tiltAccel: 5.6, maxSpin: 3 });
+      Object.assign(t.cargo, { rated: 560 });
+      Object.assign(t.crane, { trolleySpeed: 7.5 });
+      Object.assign(t.camera, { distance: 24 });
+    },
   },
   flatbed: {
     id: 'flatbed', name: 'Flatbed', blurb: 'Six wheels, no sides, no hurry. Everything takes twice as long, including stopping.', price: 2400, level: 3, partsCost: 1.5,
@@ -291,6 +312,8 @@ export const VEHICLES: Record<VehicleId, VehicleSpec> = {
 };
 export const isPlane = (id: VehicleId): boolean => VEHICLES[id].wing !== undefined;
 export const isBoat = (id: VehicleId): boolean => VEHICLES[id].hull !== undefined;
+/** Which of the vehicles a route can be built for this one counts as. */
+export const standsFor = (id: VehicleId): VehicleId => (id === 'offroad' ? 'pickup' : id);
 export const VEHICLE_IDS = Object.keys(VEHICLES) as VehicleId[];
 
 /** Base tuning for a vehicle. `base` is the pickup's, as changed by the debug sliders. */

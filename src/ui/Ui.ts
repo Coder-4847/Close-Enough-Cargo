@@ -215,7 +215,7 @@ const TEMPLATE = `
       <button data-do="testDrive">Test drive<small data-id="best"></small></button>
       <button data-do="openSettings">Settings</button>
     </div>
-    <dl class="prompts"></dl>
+    <ol class="pitch"><li>Load what you dare</li><li>Get it there</li><li>Get paid for what's left</li></ol>
     <footer><span data-id="build"></span></footer>
   </div>
 </section>
@@ -753,8 +753,8 @@ export class Ui {
     if (strip && tab) strip.scrollLeft = tab.offsetLeft - strip.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
   }
 
-  board(jobs: readonly Contract[], routes: readonly Route[]): void {
-    this.fill('jobs', jobCards(jobs, routes));
+  board(jobs: readonly Contract[], routes: readonly Route[], sent: (c: Contract) => VehicleId): void {
+    this.fill('jobs', jobCards(jobs, routes, sent));
   }
 
   /** `focus` says where the highlight goes after the redraw. */

@@ -195,7 +195,16 @@ export const PICKUP = {
   roof: 1.15,
   hoodRear: 0.46,
   hoodFront: 0.32,
+  /** Wheel arches: radius, and height of the middle. */
+  arch: 0.53,
+  archY: -0.38,
 } as const;
+export type PickupShape = { readonly [K in keyof typeof PICKUP]: number };
+
+/** The off-roader: the same idea with a longer bed, on much bigger wheels. */
+export const OFFROAD: PickupShape = {
+  ...PICKUP, wheelRadius: 0.56, rearAxleX: -1.72, frontAxleX: 1.56, droopY: -0.8, rear: -3.2, nose: 2.4, bedWall: 0.5, roof: 1.22, hoodRear: 0.52, hoodFront: 0.42, arch: 0.66, archY: -0.42,
+};
 
 /** Physics rate. Changing this changes how the game feels, so it isn't a slider. */
 export const STEP_HZ = 120;

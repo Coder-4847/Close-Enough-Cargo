@@ -144,10 +144,10 @@ function readCompany(from: Record<string, unknown>, to: Company): void {
   to.dailies = whole(from.dailies, 1e6, 0);
 }
 
-type Store = Pick<Storage, 'getItem' | 'setItem'>;
+export type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
 /** Storage can be missing or blocked, so every access is guarded. */
-export function loadSave(store: () => Store = () => window.localStorage): SaveData {
+export function loadSave(store: () => Store): SaveData {
   try {
     const s = store();
     const text = s.getItem(KEY);
@@ -161,7 +161,7 @@ export function loadSave(store: () => Store = () => window.localStorage): SaveDa
   return newSave();
 }
 
-export function writeSave(save: SaveData, store: () => Store = () => window.localStorage): boolean {
+export function writeSave(save: SaveData, store: () => Store): boolean {
   try {
     store().setItem(KEY, JSON.stringify(save));
     return true;

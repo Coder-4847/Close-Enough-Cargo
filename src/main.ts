@@ -9,17 +9,19 @@ import { wear } from './company/style';
 import { BOXES } from './config/cargo';
 import { emptyMass, FLOATS, type OddEvent } from './sim/Oddities';
 import { DESKS, type Desk } from './ui/officeScreens';
-import { board, CONTRACTS, dailyJob, FIRST_JOB, reply, ROUTE_LEVEL, tariffFor, today, toJob, twist, vehicleFor, type Contract, type RouteId } from './company/contracts';
+import { board, CONTRACTS, dailyJob, FIRST_JOB, reply, ROUTE_LEVEL, tariffFor, today, toJob, twist, sentOn, type Contract, type RouteId } from './company/contracts';
 import { fit, MAX_LEVEL, stats, UPGRADE_IDS, type UpgradeId } from './company/upgrades';
 import { createTuning, STEP_DT, type Tuning } from './config/tuning';
-import { isBoat, isPlane, VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from './config/vehicles';
+import { isBoat, isPlane, standsFor, VEHICLE_IDS, type VehicleId, VEHICLES, vehicleTuning } from './config/vehicles';
 import { InputManager, type Device } from './input/InputManager';
 import { FixedStepper } from './physics/FixedStepper';
 import { GameRenderer } from './render/GameRenderer';
 import { AutoQuality, QUALITY_SETTINGS, type QualitySetting } from './render/quality';
+import { platform } from './platform';
 import { loadSave, writeSave } from './save/save';
 import { bind, DEFAULT_KEYS, KEY_ACTIONS, type KeyAction } from './save/settings';
 import { autopilot } from './sim/autopilot';
+import { tourLoad, tourOver } from './sim/tour';
 import type { CargoItem } from './sim/Cargo';
 import { dangerOf, Drama } from './sim/Drama';
 import { Playback, Recorder } from './sim/Replay';
@@ -39,8 +41,8 @@ import { DebugPanel } from './ui/DebugPanel';
 import { money, Ui, type Screen, type UiActions } from './ui/Ui';
 
 declare const __COMMIT__: string;
-const PHASE = 9;
-const BUILD = `Phase ${PHASE} · ${__COMMIT__}`;
+declare const __VERSION__: string;
+const BUILD = `v${__VERSION__} · Phase 10 · ${__COMMIT__}`;
 const RESTART_HOLD = 0.4;
 
 const RESTART_HOW: Record<Device, string> = {
@@ -106,7 +108,7 @@ function start(): void {
     if (now && delivery && (special(v) ? delivery.vehicle === v : !now.sea && !now.air)) return now;
     return special(v) ? (roads.find((r) => r.delivery?.vehicle === v) as Route) : road('mill-lane');
   };
-  const save = loadSave();
+  const save = loadSave(platform.storage);
   const { company } = save;
   /** Each vehicle as it stands: base tuning plus upgrades. Runs keep a reference, so these are changed in place. */
   const setups = Object.fromEntries(VEHICLE_IDS.map((v) => [v, createTuning()])) as Record<VehicleId, Tuning>;
@@ -135,6 +137,9 @@ function start(): void {
   const stepper = new FixedStepper(STEP_DT);
 
   let sim!: Simulation;
+  /** The title screen drives itself about. */
+  let touring = false;
+  let fading = 0;
   let screen: Screen = 'menu';
   /** The current load, so a restart can put it straight back. */
   let departure: Departure | null = null;
@@ -267,10 +272,10 @@ function start(): void {
   };
   const craft = (): 'plane' | 'boat' | 'truck' => (sim.plane ? 'plane' : sim.boat ? 'boat' : 'truck');
 
-  const run = (route: Route, load: Departure | null, vehicle: VehicleId = contract ? vehicleFor(contract) : (sim?.vehicle ?? company.vehicle)): void => {
+  const run = (route: Route, load: Departure | null, vehicle: VehicleId = contract ? sentOn(contract, company.fleet, company.vehicle) : (sim?.vehicle ?? company.vehicle)): void => {
     departure = load;
     look(vehicle);
-    sim = new Simulation(route, setups[vehicle], load, route.delivery && contract ? toJob(contract, company.reputation) : vehicle === 'pickup' && route.delivery?.vehicle === 'pickup' ? null : NO_JOB, vehicle);
+    sim = new Simulation(route, setups[vehicle], load, route.delivery && contract ? toJob(contract, company.reputation, vehicle) : standsFor(vehicle) === 'pickup' && route.delivery?.vehicle === 'pickup' ? null : NO_JOB, vehicle);
     sim.hazards.onEvent = happen;
     if (sim.waters) sim.waters.onEvent = wash;
     if (sim.skies) sim.skies.onEvent = fly;
@@ -313,6 +318,7 @@ function start(): void {
       const s = STYLE[id];
       if ((sim.styles[id] ?? 0) <= s.max) ui.toast(`${s.name} +${money(s.pay)}`);
     };
+    touring = false;
     stepper.reset();
     renderer.restart(sim);
     resultsDelay = 0;
@@ -320,6 +326,22 @@ function start(): void {
     ui.trip(route.delivery !== null, sim.phase === 'loading', craft());
     ui.lesson(learning());
     if (route.delivery) ui.job(contract ? contract.title + (contract.modifier ? `. ${MODIFIERS[contract.modifier].name}` : '') : route.name, sim.job?.stars ?? route.delivery.stars);
+  };
+
+  /** An optimistic load sets off behind the title. Nobody is playing, so nothing makes a noise or a message. */
+  const tour = (): void => {
+    const now = sim ? sim.route : null;
+    const route = now?.delivery ? now : yardFor(company.vehicle);
+    const vehicle = special(route.delivery?.vehicle ?? 'pickup') ? (route.delivery?.vehicle ?? 'pickup') : special(company.vehicle) ? 'pickup' : company.vehicle;
+    contract = null;
+    refit();
+    const load = tourLoad(route, setups[vehicle], standsFor(vehicle) === 'pickup' && route.delivery?.vehicle === 'pickup' ? toJob(FIRST_JOB, 0) : null, vehicle);
+    run(route, load, vehicle);
+    sim.hazards.onEvent = sim.onLanding = sim.onDamage = sim.onKnock = sim.onSnap = sim.onStyle = sim.onOdd = null;
+    if (sim.waters) sim.waters.onEvent = null;
+    if (sim.skies) sim.skies.onEvent = null;
+    sim.onLost = (item) => renderer.spill(item, sim);
+    touring = true;
   };
 
   /** Screens that look at the base or the parked truck instead of playing. */
@@ -333,8 +355,8 @@ function start(): void {
       const from = Math.min(spec.rear, spec.bed.from);
       const long = spec.nose - from + 0.6;
       // Lifted a little, clear of the vehicle tabs.
-      const distance = renderer.distanceFor((long * w) / gap, spec.id === 'pickup' ? 5 : 7);
-      renderer.focus = { x: (from + spec.nose) / 2, y: ground - (spec.id === 'pickup' ? 1.9 : 1.5) - distance * (h <= 460 ? 0.035 : 0.01), distance };
+      const distance = renderer.distanceFor((long * w) / gap, standsFor(spec.id) === 'pickup' ? 5 : 7);
+      renderer.focus = { x: (from + spec.nose) / 2, y: ground - (standsFor(spec.id) === 'pickup' ? 1.9 : 1.5) - distance * (h <= 460 ? 0.035 : 0.01), distance };
     } else if (screen === 'company') {
       // The vehicle stands in what the panel leaves over.
       const panel = Math.min(w * 0.56, 620) + 24;
@@ -367,14 +389,14 @@ function start(): void {
   /** Awards for owning things, checked whenever something is bought. */
   const bought = (): void => {
     praise(grant(company, IDLE));
-    writeSave(save);
+    writeSave(save, platform.storage);
   };
   const showOffice = (focus: string | null): void => ui.office(company, desk, focus);
   const payday = (): void => {
     const before = company.paidAt;
     const { pay, hours } = collect(company, Date.now());
     if (pay > 0) ui.toast(`Your drivers earned ${money(pay)}${hours >= MAX_HOURS ? `, then stopped at ${MAX_HOURS} hours` : ''}`);
-    if (company.paidAt !== before) writeSave(save);
+    if (company.paidAt !== before) writeSave(save, platform.storage);
   };
   const cheapest = (): number | null => {
     const costs = ownedBy(company).flatMap((v) => UPGRADE_IDS.map((id) => upgradeCost(company, id, v))).filter((c) => c !== null);
@@ -422,7 +444,7 @@ function start(): void {
   };
   const setting = (focus: string | null): void => {
     applySettings();
-    writeSave(save);
+    writeSave(save, platform.storage);
     showSettings(focus);
   };
 
@@ -431,19 +453,24 @@ function start(): void {
     // A vehicle that was only being looked at goes back where it came from.
     if (before === 'workshop' && !company.fleet[shown] && next !== 'workshop') rollOut(company.vehicle);
     screen = next;
+    const live = next === 'load' || next === 'drive';
+    if (live !== (before === 'load' || before === 'drive')) platform.playing(live);
+    if (next === 'menu' && !touring && !settings.calm) tour();
+    // The yard again, to put a name to.
+    if (next === 'name' && touring) run(sim.route, null);
     input.capture = waiting = null;
     input.setMode(next === 'drive' || next === 'load' ? next : 'menu');
     const title = next === 'menu' || (next === 'settings' && settingsFrom === 'menu');
     const { innerWidth: w, innerHeight: h } = window;
     // Slide the view so the truck stands beside the card instead of behind it.
-    renderer.menuShift = title && h <= 460 ? 0.13 : next === 'delivered' && w >= 1000 ? (w * 0.94 - 720) / w / 2 - (sim.vehicle === 'pickup' ? 0.5 : 0.59) : 0;
+    renderer.menuShift = title && touring ? (h <= 460 ? 0.48 : 0.3) : title && h <= 460 ? 0.13 : next === 'delivered' && w >= 1000 ? (w * 0.94 - 720) / w / 2 - (standsFor(sim.vehicle) === 'pickup' ? 0.5 : 0.59) : 0;
     // Time passes at the base too: a different light after every job.
     const playing = ['load', 'drive', 'paused', 'finished', 'delivered', 'replay'].includes(next) || frozen();
     renderer.hour = title ? 0.8 : playing ? null : ([0.35, 0.85, 1.25][company.trips % 3] ?? 0.5);
     if (next === 'menu') ui.records(save.bestTimes[provingGround.id], company);
     if (next === 'base') ui.base(company, jobs().length, cheapest(), before !== 'menu');
     if (next === 'company') showOffice(null);
-    if (next === 'board') ui.board(jobs(), roads);
+    if (next === 'board') ui.board(jobs(), roads, (c) => sentOn(c, company.fleet, company.vehicle));
     if (next === 'workshop') showWorkshop(null);
     if (next === 'map') showMap(null);
     if (next === 'name') ui.naming(company.name);
@@ -497,6 +524,7 @@ function start(): void {
       seenLevel = level;
       aim();
       ui.toast(`Level ${level}`);
+      platform.happy();
       fx.play(0.7);
       const ground = yard.yardY;
       // Dust where the new part of the base went up.
@@ -516,7 +544,7 @@ function start(): void {
   const celebrate = (): void => {
     run(sim.route, null, shown);
     const { chassis, trailer, spec } = sim.truck;
-    for (const b of [chassis, trailer]) b?.body.setLinearVelocity({ x: 0, y: shown === 'pickup' ? 1.9 : 1.1 });
+    for (const b of [chassis, trailer]) b?.body.setLinearVelocity({ x: 0, y: standsFor(shown) === 'pickup' ? 1.9 : 1.1 });
     const { x } = chassis.body.getPosition();
     const y = sim.surfaceAt(x);
     if (sim.boat) fx.splash(0.4);
@@ -527,7 +555,7 @@ function start(): void {
 
   const dressAs = (kind: 'paint' | 'trinket', id: string): void => {
     if (!wear(company, kind, id)) return;
-    writeSave(save);
+    writeSave(save, platform.storage);
     fx.coin();
     wearIt();
     shown = sim.vehicle;
@@ -539,7 +567,7 @@ function start(): void {
     const route = road(job.route);
     travel(route, route.delivery?.idea ?? job.title, () => {
       contract = job;
-      company.vehicle = vehicleFor(job);
+      company.vehicle = sentOn(job, company.fleet, company.vehicle);
       run(route, null);
       play();
     });
@@ -606,7 +634,7 @@ function start(): void {
     buyVehicle: () => {
       if (!buyVehicle(company, shown)) return;
       fx.coin();
-      writeSave(save);
+      writeSave(save, platform.storage);
       refit();
       celebrate();
       ui.toast(`${VEHICLES[shown].name} bought`);
@@ -625,7 +653,7 @@ function start(): void {
       const fresh = !company.named;
       company.name = cleanName(text);
       company.named = true;
-      writeSave(save);
+      writeSave(save, platform.storage);
       dressUp();
       fx.press();
       if (!fresh) go('company');
@@ -638,7 +666,7 @@ function start(): void {
       }
       Object.assign(company, newCompany(), { name: DEFAULT_NAME });
       save.deliveries = {};
-      writeSave(save);
+      writeSave(save, platform.storage);
       seenLevel = 1;
       wearIt();
       shown = 'pickup';
@@ -652,7 +680,7 @@ function start(): void {
     testDrive: () => {
       home = screen === 'workshop' ? 'workshop' : 'menu';
       const vehicle = home === 'workshop' ? shown : company.vehicle;
-      const track = isPlane(vehicle) ? testFlight : isBoat(vehicle) ? seaTrial : vehicle === 'pickup' ? provingGround : haulLoop;
+      const track = isPlane(vehicle) ? testFlight : isBoat(vehicle) ? seaTrial : standsFor(vehicle) === 'pickup' ? provingGround : haulLoop;
       travel(track, home === 'workshop' ? 'Proving the new parts' : 'No cargo, no customers', () => {
         contract = null;
         run(track, null, vehicle);
@@ -674,7 +702,7 @@ function start(): void {
     },
     skipLesson: () => {
       company.taught = true;
-      writeSave(save);
+      writeSave(save, platform.storage);
       park('base');
     },
     replay: () => {
@@ -713,7 +741,7 @@ function start(): void {
     slide: (id, value) => {
       settings[id] = value;
       applySettings();
-      writeSave(save);
+      writeSave(save, platform.storage);
       // Something to judge it by.
       if (id === 'effects') fx.knock('crate', 80, 0.6);
       if (id === 'shake') renderer.landing({ impact: 11, airTime: 0, x: 0, y: 0 }, sim);
@@ -768,9 +796,9 @@ function start(): void {
   const autoPause = (): void => {
     if (screen === 'drive' || screen === 'load') go('paused');
   };
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) autoPause();
-    sound.hide(document.hidden);
+  platform.onHold((held) => {
+    if (held) autoPause();
+    sound.hide(held);
   });
   const portrait = window.matchMedia('(orientation: portrait) and (pointer: coarse)');
   portrait.addEventListener('change', () => {
@@ -815,7 +843,7 @@ function start(): void {
         input.rumble(0.25, 60);
       }
     } else {
-      sim.step(screen !== 'drive' ? NO_INPUT : robot ? autopilot(sim) : input.drive());
+      sim.step(touring ? autopilot(sim, sim.route.delivery?.cruise) : screen !== 'drive' ? NO_INPUT : robot ? autopilot(sim) : input.drive());
     }
     renderer.step(sim);
     if (screen !== 'drive') return;
@@ -908,19 +936,20 @@ function start(): void {
         kept: load.map((c) => ({ kind: c.kind, condition: c.condition, popped: c.look === 'popped', bonus: c.bonus })), sent,
         longestAir: sim.stats.longestAir, seconds: sim.stats.time, emergency: result.emergency === true, modifier: contract?.modifier ?? null, daily, hugs: story.filter((l) => l.includes('hugged')).length,
       });
-      writeSave(save);
+      writeSave(save, platform.storage);
       ui.payslip(result, load.filter((c) => !c.bonus).length, sent, averageCondition(load), record, sim.job?.clause ?? null, contract?.modifier ?? null, words);
       const box = contract?.box && load.some((c) => c.kind === 'mystery') ? [`In the mystery box: ${BOXES[contract.box].name}.`] : [];
       ui.news([...box, ...story].slice(0, 2), won.map((a) => `${a.name} +${money(a.prize)}`), !spent());
       ui.growth(company, outcome);
       go('delivered');
+      if (result.stars === 3 || won.length > 0) platform.happy();
       return sound.flourish(result.stars);
     }
     const previous = save.bestTimes[route.id];
     const record = previous === undefined || sim.stats.time < previous;
     if (record) {
       save.bestTimes[route.id] = sim.stats.time;
-      writeSave(save);
+      writeSave(save, platform.storage);
     }
     ui.results(sim.stats, save.bestTimes[route.id] ?? sim.stats.time, record);
     go('finished');
@@ -1125,6 +1154,14 @@ function start(): void {
       ui.reel(playback.time / playback.length);
       if (playback.done && (linger -= dt) <= 0) endReplay();
     }
+    if (touring && !fading && tourOver(sim)) {
+      document.body.classList.add('cut');
+      fading = window.setTimeout(() => {
+        fading = 0;
+        document.body.classList.remove('cut');
+        if (touring) tour();
+      }, 260);
+    }
     hear(dt);
     if (screen === 'load') updateLoad();
     else if (screen === 'drive' || screen === 'finished' || screen === 'delivered') updateDrive(dt);
@@ -1204,7 +1241,10 @@ function begin(): void {
   try {
     start();
     // Two frames on, the scene has really been drawn.
-    requestAnimationFrame(() => requestAnimationFrame(() => splash?.classList.add('gone')));
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      splash?.classList.add('gone');
+      platform.ready();
+    }));
     window.setTimeout(() => splash?.remove(), 6000);
   } catch (error) {
     splash?.remove();

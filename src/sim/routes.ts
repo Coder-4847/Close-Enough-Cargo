@@ -12,6 +12,7 @@ type RoadId =
 /** How much room each vehicle needs at both ends of a road. */
 const ROOM: Record<VehicleId, { lead: number; yard: { from: number; to: number }; bay: number; stop: number; pad: number }> = {
   pickup: { lead: 44, yard: { from: -17, to: -3.6 }, bay: 17, stop: 5, pad: 4.6 },
+  offroad: { lead: 44, yard: { from: -17, to: -3.6 }, bay: 17, stop: 5, pad: 4.6 },
   flatbed: { lead: 60, yard: { from: -30, to: -7 }, bay: 21, stop: 8.5, pad: 6 },
   artic: { lead: 74, yard: { from: -41, to: -13.6 }, bay: 29, stop: 15, pad: 6 },
   coaster: { lead: 52, yard: { from: -25, to: -5.8 }, bay: 21, stop: 9, pad: 5.2 },

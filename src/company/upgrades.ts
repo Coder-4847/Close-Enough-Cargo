@@ -1,6 +1,6 @@
 import type { Tuning } from '../config/tuning';
 import { liftAt } from '../sim/lift';
-import { isBoat, isPlane, VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
+import { isBoat, isPlane, standsFor, VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
 
 export type UpgradeId = 'engine' | 'suspension' | 'grip' | 'brakes' | 'capacity' | 'straps';
 export type Upgrades = Record<UpgradeId, number>;
@@ -202,7 +202,7 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
 export function partInfo(id: UpgradeId, v: VehicleId): { readonly name: string; readonly about: string; readonly parts: readonly string[] } {
   const def = UPGRADES[id];
   if (isPlane(v)) return def.plane;
-  return isBoat(v) ? def.boat : { name: def.name, about: def.about, parts: v === 'pickup' ? def.parts : def.truckParts };
+  return isBoat(v) ? def.boat : { name: def.name, about: def.about, parts: standsFor(v) === 'pickup' ? def.parts : def.truckParts };
 }
 export const UPGRADE_IDS = Object.keys(UPGRADES) as UpgradeId[];
 
@@ -277,7 +277,7 @@ export function stats(id: UpgradeId, t: Tuning, vehicle: VehicleId = 'pickup'): 
       return [
         { name: 'Wheel travel', value: t.suspension.travel * 100, unit: 'cm', digits: 0 },
         { name: 'Damping', value: t.suspension.damping / 100, unit: '', digits: 0 },
-        { name: 'Ride height', value: Math.round((vehicle === 'pickup' ? 0.27 : -droopY - 0.51) * 100) + t.suspension.lift * 100, unit: 'cm', digits: 0 },
+        { name: 'Ride height', value: Math.round((vehicle === 'pickup' ? 0.27 : vehicle === 'offroad' ? 0.55 : -droopY - 0.51) * 100) + t.suspension.lift * 100, unit: 'cm', digits: 0 },
       ];
     case 'grip':
       return [

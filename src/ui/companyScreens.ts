@@ -1,9 +1,9 @@
 import { partsOf, saleState, upgradeCost, type Company } from '../company/company';
-import { isBoat, isPlane, VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
+import { isBoat, isPlane, standsFor, VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from '../config/vehicles';
 import { ROUTE_IDS, routeVehicle } from '../sim/routes';
 import { LEVELS, levelOf, MAX_NAME, nextLevel, reputationBonus, reputationWord } from '../company/company';
 import { wages } from '../company/crew';
-import { newRoutesAt, newVehicleAt, ROUTE_LEVEL, starTargets, summary, vehicleFor, type Contract, type RouteId } from '../company/contracts';
+import { fits, newRoutesAt, newVehicleAt, ROUTE_LEVEL, starTargets, summary, vehicleFor, type Contract, type RouteId } from '../company/contracts';
 import { MAX_LEVEL, partInfo, UPGRADE_IDS, type Stat, type UpgradeId } from '../company/upgrades';
 import { CARGO, type CargoKind } from '../config/cargo';
 import type { DeliveryRecord } from '../save/save';
@@ -81,7 +81,9 @@ export function baseNotes(c: Company, jobs: number, cheapest: number | null): Re
   const vehicle = newVehicleAt(level + 1);
   const gifts = [road ? ROAD_NAME[road] : '', vehicle ? `a ${VEHICLES[vehicle].name.toLowerCase()} for sale` : '', (upcoming?.base ?? '').replace(/^A/, 'a')].filter(Boolean);
   // Vehicles you could buy come before parts you could fit.
-  const sale = VEHICLE_IDS.find((v) => ['ready', 'short'].includes(saleState(c, v)));
+  const sales = VEHICLE_IDS.filter((v) => ['ready', 'short'].includes(saleState(c, v)));
+  // One that opens new routes first.
+  const sale = sales.find((v) => standsFor(v) === v) ?? sales[0];
   const bonus = reputationBonus(c.reputation);
   return {
     companyName: c.name,
@@ -114,7 +116,7 @@ function goods(cargo: readonly CargoKind[]): string {
   return [...count].map(([k, n]) => `<li>${cargoIcon(k)}${n > 1 ? `<b>${n}</b>` : ''}</li>`).join('');
 }
 
-export function jobCards(jobs: readonly Contract[], routes: readonly Route[]): string {
+export function jobCards(jobs: readonly Contract[], routes: readonly Route[], sent: (c: Contract) => VehicleId = vehicleFor): string {
   return jobs
     .map((c, i) => {
       const route = routes.find((r) => r.id === c.route);
@@ -122,7 +124,7 @@ export function jobCards(jobs: readonly Contract[], routes: readonly Route[]): s
       const stars = starTargets(c);
       const twist = c.modifier && MODIFIERS[c.modifier];
       return `<button class="job${c.day ? ' daily' : ''}" data-do="take" data-arg="${c.id}"${i === 0 ? ' data-first' : ''} aria-label="${c.day ? 'Job of the day. ' : ''}${twist ? `${twist.name}. ` : ''}${c.title} for ${safe(c.client)}. ${summary(c.cargo)}">
-  <span class="stub"><b>${c.day ? "Today's job ×1.5" : ROAD_NAME[c.route]}</b><span>${c.day ? ROAD_NAME[c.route] : `${VEHICLES[vehicleFor(c)].name}<i>, ${route?.finishX.toFixed(0)} m</i>`}</span></span>
+  <span class="stub"><b>${c.day ? "Today's job ×1.5" : ROAD_NAME[c.route]}</b><span>${c.day ? ROAD_NAME[c.route] : `${VEHICLES[sent(c)].name}<i>, ${route?.finishX.toFixed(0)} m</i>`}</span></span>
   <span class="job-title">${c.title}</span>
   <span class="client">${safe(c.client)}</span>
   ${twist ? `<span class="twist"><b>${twist.name} +${Math.round(twist.share * 100)}%</b><span>${twist.about}</span></span>` : `<span class="note">${c.note}</span>`}
@@ -150,8 +152,8 @@ export function fleetTabs(c: Company, chosen: VehicleId): string {
 export function upgradeLines(c: Company, chosen: UpgradeId, v: VehicleId): string {
   if (!c.fleet[v]) {
     // Not yours yet, so show what it's for.
-    const roads = ROUTE_IDS.filter((r) => routeVehicle(r) === v).map((r) => `<li><b>${ROAD_NAME[r]}</b><span>Level ${ROUTE_LEVEL[r]}, ${REGION_NAME[regionOf(r)]}</span></li>`);
-    return `<div class="opens"><p class="label">${isPlane(v) ? 'Flights' : isBoat(v) ? 'Crossings' : 'Roads'} it opens</p><ul>${roads.join('')}</ul></div>`;
+    const roads = ROUTE_IDS.filter((r) => fits(r, v)).map((r) => `<li><b>${ROAD_NAME[r]}</b><span>Level ${ROUTE_LEVEL[r]}, ${REGION_NAME[regionOf(r)]}</span></li>`);
+    return `<div class="opens"><p class="label">${isPlane(v) ? 'Flights' : isBoat(v) ? 'Crossings' : 'Roads'} it ${standsFor(v) === v ? 'opens' : 'can take'}</p><ul>${roads.join('')}</ul></div>`;
   }
   return UPGRADE_IDS.map((id) => {
     const level = partsOf(c, v)[id];

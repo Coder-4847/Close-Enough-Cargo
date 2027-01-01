@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { Tuning } from '../config/tuning';
-import { VEHICLES, type VehicleId, type VehicleSpec } from '../config/vehicles';
+import { OFFROAD, type Tuning } from '../config/tuning';
+import { standsFor, type VehicleId, VEHICLES, type VehicleSpec } from '../config/vehicles';
 import type { CargoItem } from '../sim/Cargo';
 import type { Route } from '../sim/Route';
 import type { LandingEvent, Simulation } from '../sim/Simulation';
@@ -194,7 +194,7 @@ export class GameRenderer {
     Object.assign(this.sun.shadow.camera, { left: -this.span, right: this.span, top: this.span, bottom: -this.span });
     this.sun.shadow.camera.updateProjectionMatrix();
     let next = this.vehicles.get(id);
-    if (!next) this.vehicles.set(id, (next = VEHICLES[id].wing ? new PlaneView(VEHICLES[id]) : VEHICLES[id].hull ? new BoatView(VEHICLES[id]) : new HeavyView(VEHICLES[id])));
+    if (!next) this.vehicles.set(id, (next = VEHICLES[id].wing ? new PlaneView(VEHICLES[id]) : VEHICLES[id].hull ? new BoatView(VEHICLES[id]) : id === 'offroad' ? new TruckView(OFFROAD) : new HeavyView(VEHICLES[id])));
     this.scene.remove(this.truck.group);
     this.truck = next;
     this.scene.add(next.group);
@@ -554,7 +554,7 @@ export class GameRenderer {
       if (!sim.hazards.gone(x) && (!sim.route.sea || x < sim.route.sea.quay[0])) contact.add(sim.route, x, ...rest);
     };
     const { spec } = sim.truck;
-    const heavy = spec.id !== 'pickup';
+    const heavy = standsFor(spec.id) !== 'pickup';
     const c = sim.truck.chassis.pose(alpha);
     if (sim.plane) {
       // Its shadow on the ground is the best altimeter there is.
@@ -627,7 +627,7 @@ export class GameRenderer {
     this.truck.update(sim.truck, alpha, dt, this.mood.lamps);
     this.beam.intensity = this.mood.lamps * 90;
     // A truck parked in another vehicle's yard has no business with its crane.
-    const crane = sim.phase === 'loading' && sim.vehicle === sim.route.delivery?.vehicle ? sim.crane : null;
+    const crane = sim.phase === 'loading' && standsFor(sim.vehicle) === sim.route.delivery?.vehicle ? sim.crane : null;
     if (this.world instanceof WorldView) this.world.hazards.update(sim.hazards, this.time, alpha, dt);
     this.cargo.update(dt, alpha, crane?.candidate ?? null, sim.cargo, sim.odd, this.time);
     if (this.ornament) wiggle(this.ornament.group, this.ornament.id, sim.truck.forwardSpeed, sim.truck.chassis.body.getLinearVelocity().y, this.time, dt);
