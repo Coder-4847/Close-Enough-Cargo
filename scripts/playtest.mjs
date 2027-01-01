@@ -853,8 +853,9 @@ if (wants('phoneboat')) {
     check(`${name} is big enough to hold`, Math.min(b.width, b.height) >= 48);
   }
   const held = new Set();
-  const send = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...held].map((k) => at[k]) });
-  await driveKeys(page, async (k) => { held.add(k); await send('touchStart'); }, async (k) => { held.delete(k); await send('touchEnd'); }, [[60, '122-phone-boat-sea'], [330, '123-phone-boat-nearly']], 8);
+  // A start lists every finger that is down. An end lists the one that lifts.
+  const send = (type, fingers) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: fingers.map((k) => at[k]) });
+  await driveKeys(page, async (k) => { held.add(k); await send('touchStart', [...held]); }, async (k) => { held.delete(k); await send('touchEnd', [k]); }, [[60, '122-phone-boat-sea'], [330, '123-phone-boat-nearly']], 8);
   await page.waitForTimeout(1900);
   await shot(page, '124-phone-boat-paid');
   const done = await yard(page);
@@ -1194,13 +1195,15 @@ const soloists = {
   async solotouch(page) {
     const cdp = await page.context().newCDPSession(page);
     const fingers = new Map();
-    const send = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...fingers.values()] });
+    const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
     const press = async (k, on) => {
       const b = await page.locator(`[data-action=${k}]`).boundingBox().catch(() => null);
       if (on && !b) return;
       if (on) fingers.set(k, { x: b.x + b.width / 2, y: b.y + b.height / 2, id: k === 'gas' ? 1 : 2 });
-      else fingers.delete(k);
-      await send(on ? 'touchStart' : 'touchEnd');
+      const lifted = fingers.get(k);
+      if (!on) fingers.delete(k);
+      // A start lists every finger that is down. An end lists the one that lifts.
+      await send(on ? 'touchStart' : 'touchEnd', on ? [...fingers.values()] : [lifted].filter(Boolean));
     };
     return {
       words: 'Drag', tap: (sel) => page.tap(`${sel} >> nth=0`), pause: () => page.tap('.pause'), drag: await touchCrane(page).catch(() => null),

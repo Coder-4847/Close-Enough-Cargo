@@ -77,8 +77,8 @@ const PROMPTS: Record<Device, readonly (readonly [string, string])[]> = {
     ['Menu', 'Pause'],
   ],
   touch: [
-    ['Right pedal', 'Accelerate'],
-    ['Left pedal', 'Brake, reverse'],
+    ['Gas', 'Accelerate'],
+    ['Brake', 'Slow down, reverse'],
     ['Arrows', 'Tilt in the air'],
     ['Pause', 'Restart or quit'],
   ],

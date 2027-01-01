@@ -65,7 +65,7 @@ td { text-align: right; font: 700 calc(20px * var(--text))/1 var(--display); fon
 .track b { position: absolute; top: -5px; left: calc(var(--p) * 100% - 6px); width: 13px; height: 13px; border-radius: 50%; background: var(--accent); }
 .speed { align-items: baseline; gap: 6px; padding-top: 11px; }
 .speed .value { font-size: calc(28px * var(--text)); min-width: 46px; text-align: right; }
-.icon { display: grid; place-items: center; width: 48px; height: 48px; pointer-events: auto; background: var(--paper); border-radius: 4px; box-shadow: 0 4px 14px rgb(42 38 34 / 0.16); }
+.icon { flex: none; display: grid; place-items: center; width: 48px; height: 48px; pointer-events: auto; background: var(--paper); border-radius: 4px; box-shadow: 0 4px 14px rgb(42 38 34 / 0.16); }
 .icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 svg { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .icon svg { width: 24px; }
@@ -110,6 +110,8 @@ kbd:empty { display: none; }
 .tag { position: absolute; left: 0; top: 0; padding: 7px 11px; white-space: nowrap; background: var(--ink); color: var(--paper); border-radius: 4px; font-weight: 600; font-size: calc(14px * var(--text)); opacity: 0; transition: opacity var(--ease); }
 .tag.on { opacity: 1; }
 .scale { --kg: 0; --front: 0.7; position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); width: min(440px, 44vw); padding: 13px 18px 11px; transform: translateX(-50%); background: var(--paper); border-radius: 4px; box-shadow: 0 4px 14px rgb(42 38 34 / 0.16); }
+/* Bigger touch buttons need more room on the left. */
+body[data-device='touch'] .scale { margin-left: calc((var(--pads) - 1) * 100px); }
 .scale .row { display: flex; align-items: baseline; gap: 10px; }
 .scale .right { margin-left: auto; }
 .scale .zone { font-weight: 600; transition: color var(--ease); white-space: nowrap; }
@@ -568,6 +570,9 @@ body.large .fine, body.large :not([data-first]) > small { color: var(--ink); }
   .cargo > span:not(:first-child, .water) .label, .route .label { display: none; }
   .route { width: auto; }
   .route .track { flex: none; width: 56px; }
+  body[data-craft='boat'] .route .track { display: none; }
+  body.large .goal { font-size: 11.5px; letter-spacing: -0.02em; }
+  body.large .dock button { font-size: 15.5px; }
   .ticket:not(.speed) { padding: 0 10px; }
   .speed { padding: 11px 10px 0; }
   .scale.level { width: 46vw; }
