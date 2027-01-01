@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 9 (Sound, onboarding and polish). Waiting for the owner to say "next" before starting Phase 10.
+**Current phase:** 10 (Balance, performance and release). Version 1.0.0. This was the last planned phase.
 
 ## Decisions
 - Layers: `sim` and `physics` never import rendering, UI or the DOM. `render` reads the simulation and never writes to it.
@@ -21,6 +21,16 @@
 - `chassis.wheelie` is a deliberate cheat: true physics alone never lifted the nose with a tail-heavy load.
 - Stars are pay targets, worked out per contract from what a sensible load is worth.
 - Save version 2 adds `deliveries`. Version 1 saves migrate.
+
+## How balance and release work (Phase 10)
+- The economy is tuned on measurements. `scripts/measure.sh` drives every contract in the real physics at three parts levels and writes `tests/measured.json`. `tests/career.ts` plays whole careers with those numbers as five kinds of player, and `tests/balance.test.ts` fails if the pace, the dry spells or any single job drifts. **Run `measure.sh` after changing physics, routes, cargo or contracts.**
+- Levels need 0, 3, 16, 44, 62, 80, 104 and 130 stars. Save version 10 moves old companies to the same place on the new ladder.
+- The off-roader was in the plan from the start and was only built now. It is the pickup's model and colliders with other measurements (`OFFROAD` in `tuning.ts`). It opens no routes: `sentOn` gives it pickup work unless the old pickup is parked outside, or the job is in Lowbridge Canyon, where a lifted one gets stuck. It is paid by the pickup's load scale, or its extra bed would earn nothing.
+- The title screen is a real trip (`sim/tour.ts`) driven by the autopilot with nobody listening to its events. With Less motion on, the truck stays parked.
+- `src/platform` is everything the host provides: storage, hold (hidden tab, or an ad), ready, playing and happy moments. A portal build swaps `web.ts` and the one line in `index.ts`.
+- A lost graphics context pauses the game and says so. `SkyLight.relight` rebuilds what Three can't restore by itself.
+- Clouds are shared between routes, and the sea's wave texture is thrown away with its route. `scripts/soak.mjs` fails if textures, shapes or memory grow over three rounds of all 24 routes.
+- Vehicles and scenery are built the first time they are needed. The whole game is about 3 MB, so there is nothing to download later.
 
 ## How sound, the lesson and the replay work (Phase 9)
 - `audio/Mixer.ts` has three channels (effects, engine, music) into one limiter. `Effects` holds one-shot sounds, with a ring for each material. `Engine` holds everything continuous: motor with gearbox, tyres, skids, wind, sea, crane. `Music` writes its tunes from a few rules per region and tightens with `dangerOf(sim)`. `Sound` is the only class the game talks to.
@@ -104,6 +114,12 @@
 - `?quality=ultra` forces a preset for one visit. `?fast` draws small and only every tenth frame, for the automated playtest.
 - Run playtest scenarios at most two at a time here. More, and they starve each other and fail.
 
+## Tuning notes (Phase 10)
+- Simulated careers, in minutes, for a steady player: flatbed 26, coaster 55, lorry 75, barge 92, prop 114, heavy 174. Bold: 22, 46, 67, 84, 106, 145. Beginner: 43, 88, 118, 147, 187. Nobody goes more than five trips without a level, a part or a vehicle, except a saver by choice.
+- Prices: off-roader $3,200 (level 4), flatbed $2,400, coaster $4,000, lorry $6,000, barge $9,000, prop $14,000, heavy $26,000. Parts $300, $600, $1,100, $1,900, $3,200, times the vehicle's own factor. Older prices further down are out of date.
+- The off-roader earns about 13% more than the pickup on the same jobs when a robot loads it in one layer.
+- High draws 380 to 470 batches and 730,000 to 950,000 triangles on every route. A physics step takes 0.1 to 0.15 ms and preparing a frame 2.4 to 3.6 ms here. The graphics card's share can't be measured without one.
+
 ## Tuning notes (Phase 9)
 - Loudest 100 ms at the default sliders: engines 0.07 to 0.12 flat out, music 0.11 to 0.15, hard landing 0.17, horns and the train about 0.08.
 - Crane keys start at a fifth of full speed and reach it in half a second. At full speed from the start, one tap moved the hook 0.6 m.
@@ -148,7 +164,9 @@
 - Proving Ground times: about 55 s careful, 44 s normal, 36 s fast with air control. Holding the gas flips the truck.
 
 ## Known issues
-- Tags can't be pushed from the cloud session (HTTP 403). `phase-1` belongs on `187eeed`. `phase-2` belongs on the deployed Phase 2 commit, `8335dc1`. `phase-3` belongs on `f697398`. `phase-4` belongs on `d9bc37f`. `phase-5` belongs on `beed0e4`. `phase-6` belongs on `cfb6d87`. `phase-7` belongs on `9350cba`. `phase-8` belongs on `eb58cef`.
+- Tags can't be pushed from the cloud session (HTTP 403). `phase-1` belongs on `187eeed`. `phase-2` belongs on the deployed Phase 2 commit, `8335dc1`. `phase-3` belongs on `f697398`. `phase-4` belongs on `d9bc37f`. `phase-5` belongs on `beed0e4`. `phase-6` belongs on `cfb6d87`. `phase-7` belongs on `9350cba`. `phase-8` belongs on `eb58cef`. `phase-9` belongs on `ea77e68`. `phase-10` and `v1.0` belong on the deployed Phase 10 commit.
 - Nobody has listened to the sound yet: levels were measured offline (`OfflineAudioContext`), not heard. Judge the mix by ear.
 - Real frame rates are unmeasured: the cloud machine has no graphics card.
-- No gameplay bugs confirmed. Real phones, real controllers, rumble, Firefox and Safari are untested.
+- Firefox 162 and WebKit 2.52 (Safari's engine, on Linux) run a short session without errors. Edge uses the same engine as Chrome. Real Safari, iPhones, Android phones, controllers and rumble are untested.
+- A prop plane with no upgrades, loaded right up to its limit, can stall on the climb. The robot pilot crashed two such trips. Less cargo or one engine part fixes it.
+- Cargo is rarely damaged at sea; the danger there is losing it or the boat. A bow-heavy barge can sink late in a trip.

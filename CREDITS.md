@@ -1,6 +1,7 @@
 # Credits
 
 Models, signs, plants, clouds, sounds, music, icons and routes are original and generated in code.
+The app icon is an original drawing. The social preview and the pictures in `docs` are taken from the game.
 Menus use fonts already on the player's device.
 
 ## Downloaded assets

@@ -43,7 +43,8 @@ npm run dev
 | `npm test` | Rules, physics, pace and balance. Drives, sails and flies every route and delivers every contract |
 | `npm run build` | Type-checks and builds to `dist` |
 | `node scripts/playtest.mjs [url] [outDir] [scenario]` | Plays the built game in Chromium and takes screenshots |
-| `node scripts/soak.mjs [url]` | Visits every route three times, looking for leaks, and takes the graphics away |
+| `node scripts/menus.mjs [url]` | Opens every menu, buys every part for every vehicle, hides the tab and takes the graphics away |
+| `node scripts/soak.mjs [url]` | Visits every route three times, looking for leaks |
 | `node scripts/browsers.mjs firefox\|webkit <driver> <browser> [url]` | A short session in Firefox or Safari's engine |
 | `bash scripts/measure.sh` | Measures every contract for the balance tests. Run it after changing physics, routes or contracts |
 | `node scripts/pictures.mjs [url]` | Retakes the pictures above, the social preview and the icons |
