@@ -455,6 +455,12 @@ if (wants('company')) {
         await look('workshop');
         check('the test drive comes back to the same truck', await page.evaluate(() => window.__game.sim.vehicle === 'flatbed'));
       }
+      if (screen === 'settings') {
+        for (const tab of ['picture', 'controls', 'keys', 'company']) {
+          await press(`[data-arg=${tab}]`);
+          await look('settings');
+        }
+      }
       if (screen === 'company') {
         const before = await page.evaluate(() => window.__game.company.money);
         await press('[data-arg=dot]');
@@ -515,6 +521,7 @@ if (wants('company')) {
         await arrive(page, 'base');
       }
       await press('[data-do=openSettings]');
+      await press('[data-arg=company]');
       await press('[data-do=eraseCompany]');
       check('erasing asks first', await page.evaluate(() => window.__game.company.stars === 17));
       await press('[data-do=eraseCompany]');
