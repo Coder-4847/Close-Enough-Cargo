@@ -528,6 +528,7 @@ function start(): void {
   const dressAs = (kind: 'paint' | 'trinket', id: string): void => {
     if (!wear(company, kind, id)) return;
     writeSave(save);
+    fx.coin();
     wearIt();
     shown = sim.vehicle;
     celebrate();
@@ -573,7 +574,7 @@ function start(): void {
     hire: (id) => {
       const d = DRIVERS.find((x) => x.id === id);
       if (!d || !hire(company, d.id, Date.now())) return;
-      fx.play(0.35);
+      fx.coin();
       ui.toast(`${d.name} starts today`);
       bought();
       showOffice(`[data-arg="${id}"]`);
@@ -604,6 +605,7 @@ function start(): void {
     },
     buyVehicle: () => {
       if (!buyVehicle(company, shown)) return;
+      fx.coin();
       writeSave(save);
       refit();
       celebrate();
@@ -613,6 +615,7 @@ function start(): void {
     },
     buy: () => {
       if (!buy(company, line, shown)) return;
+      fx.coin();
       bought();
       refit();
       celebrate();
