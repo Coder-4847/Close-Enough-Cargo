@@ -10,7 +10,7 @@ import { newSave, parseSave } from '../src/save/save';
 import { MODIFIER_IDS, overloadMultiplier, payslip } from '../src/sim/scoring';
 
 const HOUR = 3600000;
-const rich = (stars = 80) => ({ ...newCompany(), money: 1e6, stars });
+const rich = (stars = 130) => ({ ...newCompany(), money: 1e6, stars });
 const quiet: Trip = { vehicle: 'pickup', total: 100, stars: 1, kg: 100, kept: [{ kind: 'crate', condition: 90, popped: false, bonus: false }], sent: 2, longestAir: 0, seconds: 40, emergency: false, modifier: null, daily: false, hugs: 0 };
 
 describe('drivers', () => {
@@ -192,7 +192,7 @@ describe('the Phase 8 save', () => {
   it('opens a Phase 7 save with everything still there', () => {
     const { crew, paidAt, awards, paint, trinket, wardrobe, daily, dailies, ...company } = { ...newCompany(), money: 777, stars: 61, vehicle: 'prop' as const, fleet: { pickup: newCompany().fleet.pickup, prop: newCompany().fleet.pickup } };
     const save = parseSave(JSON.stringify({ ...newSave(), version: 7, company }))!;
-    expect(save.company).toEqual({ ...company, crew, paidAt, awards, paint, trinket, wardrobe, daily, dailies });
+    expect(save.company).toEqual({ ...company, stars: 105, crew, paidAt, awards, paint, trinket, wardrobe, daily, dailies });
   });
   it('throws out nonsense and keeps the rest', () => {
     const save = newSave();

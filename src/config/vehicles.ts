@@ -110,7 +110,7 @@ export const VEHICLES: Record<VehicleId, VehicleSpec> = {
     tune: () => undefined,
   },
   flatbed: {
-    id: 'flatbed', name: 'Flatbed', blurb: 'Six wheels, no sides, no hurry. Everything takes twice as long, including stopping.', price: 2500, level: 3, partsCost: 2,
+    id: 'flatbed', name: 'Flatbed', blurb: 'Six wheels, no sides, no hurry. Everything takes twice as long, including stopping.', price: 2400, level: 3, partsCost: 1.5,
     wheelRadius: 0.54, droopY: -0.92,
     axles: [
       { x: -3.95, on: 'cab', role: 'rear', carries: 0.31 },
@@ -138,7 +138,7 @@ export const VEHICLES: Record<VehicleId, VehicleSpec> = {
     },
   },
   artic: {
-    id: 'artic', name: 'Lorry', blurb: 'A cab with opinions, towing a trailer with different ones.', price: 9000, level: 5, partsCost: 3,
+    id: 'artic', name: 'Lorry', blurb: 'A cab with opinions, towing a trailer with different ones.', price: 6000, level: 5, partsCost: 2,
     wheelRadius: 0.54, droopY: -0.92,
     axles: [
       { x: -1.95, on: 'cab', role: 'rear', carries: 0.52 },
@@ -174,7 +174,7 @@ export const VEHICLES: Record<VehicleId, VehicleSpec> = {
     },
   },
   coaster: {
-    id: 'coaster', name: 'Coaster', blurb: 'A small cargo boat. Put the heavy things in the middle, or go home by swimming.', price: 5000, level: 4, partsCost: 2.5,
+    id: 'coaster', name: 'Coaster', blurb: 'A small cargo boat. Put the heavy things in the middle, or go home by swimming.', price: 4000, level: 4, partsCost: 1.5,
     wheelRadius: 0.4, droopY: -1.15, axles: [],
     rear: -4.7, nose: 5,
     cab: [
@@ -198,7 +198,7 @@ export const VEHICLES: Record<VehicleId, VehicleSpec> = {
     },
   },
   barge: {
-    id: 'barge', name: 'Container barge', blurb: 'Carries anything. Turns up eventually. Do not ask it to hurry over a reef.', price: 14000, level: 6, partsCost: 4,
+    id: 'barge', name: 'Container barge', blurb: 'Carries anything. Turns up eventually. Do not ask it to hurry over a reef.', price: 9000, level: 6, partsCost: 2.5,
     wheelRadius: 0.4, droopY: -1.5, axles: [],
     rear: -10.5, nose: 8.6,
     cab: [
@@ -223,7 +223,7 @@ export const VEHICLES: Record<VehicleId, VehicleSpec> = {
     },
   },
   prop: {
-    id: 'prop', name: 'Prop plane', blurb: 'One engine, one hold, one chance to get the balance right.', price: 22000, level: 7, partsCost: 5,
+    id: 'prop', name: 'Prop plane', blurb: 'One engine, one hold, one chance to get the balance right.', price: 14000, level: 7, partsCost: 3,
     wheelRadius: 0.46, droopY: -1.02,
     axles: [
       { x: -2, on: 'cab', role: 'rear', carries: 0.7 },
@@ -255,7 +255,7 @@ export const VEHICLES: Record<VehicleId, VehicleSpec> = {
     },
   },
   heavy: {
-    id: 'heavy', name: 'Heavy plane', blurb: 'Four engines, fourteen metres of hold and the reactions of a cathedral.', price: 48000, level: 8, partsCost: 8,
+    id: 'heavy', name: 'Heavy plane', blurb: 'Four engines, fourteen metres of hold and the reactions of a cathedral.', price: 26000, level: 8, partsCost: 4,
     wheelRadius: 0.62, droopY: -1.5,
     axles: [
       { x: -5.1, on: 'cab', role: 'rear', carries: 0.36 },

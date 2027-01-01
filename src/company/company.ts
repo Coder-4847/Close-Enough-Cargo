@@ -51,12 +51,12 @@ export interface CompanyLevel {
 export const LEVELS: readonly CompanyLevel[] = [
   { stars: 0, title: 'One tired truck', base: 'A garage with one door' },
   { stars: 3, title: 'Local nuisance', base: 'A petrol pump, sign lamps and glass in the windows' },
-  { stars: 8, title: 'Proper business', base: 'A second workshop bay' },
-  { stars: 16, title: 'Known in the valley', base: 'An office upstairs' },
-  { stars: 28, title: 'Regional concern', base: 'A warehouse and a delivery van' },
-  { stars: 44, title: 'Household name', base: 'A lit sign on the roof' },
-  { stars: 60, title: 'Cleared for take-off', base: 'A radio mast and a windsock' },
-  { stars: 80, title: 'Frankly, an airline', base: 'An old plane on a pole' },
+  { stars: 16, title: 'Proper business', base: 'A second workshop bay' },
+  { stars: 44, title: 'Known in the valley', base: 'An office upstairs' },
+  { stars: 62, title: 'Regional concern', base: 'A warehouse and a delivery van' },
+  { stars: 80, title: 'Household name', base: 'A lit sign on the roof' },
+  { stars: 104, title: 'Cleared for take-off', base: 'A radio mast and a windsock' },
+  { stars: 130, title: 'Frankly, an airline', base: 'An old plane on a pole' },
 ];
 
 export function levelOf(stars: number): number {

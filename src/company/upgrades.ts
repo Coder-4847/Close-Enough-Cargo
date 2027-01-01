@@ -6,7 +6,7 @@ export type UpgradeId = 'engine' | 'suspension' | 'grip' | 'brakes' | 'capacity'
 export type Upgrades = Record<UpgradeId, number>;
 export const MAX_LEVEL = 5;
 /** Price of each step, first to fifth. */
-export const UPGRADE_COST = [350, 750, 1500, 2800, 5000] as const;
+export const UPGRADE_COST = [300, 600, 1100, 1900, 3200] as const;
 export const NO_UPGRADES: Readonly<Upgrades> = { engine: 0, suspension: 0, grip: 0, brakes: 0, capacity: 0, straps: 0 };
 
 export interface UpgradeDef {

@@ -6,7 +6,7 @@ import { MAX_LEVEL, NO_UPGRADES, UPGRADE_IDS } from '../company/upgrades';
 import { VEHICLE_IDS } from '../config/vehicles';
 import { newSettings, readSettings, type Settings } from './settings';
 
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 const KEY = 'close-enough-cargo';
 const BACKUP_KEY = `${KEY}.corrupt`;
 
@@ -31,6 +31,15 @@ export const newSave = (): SaveData => ({
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const OLD_STEPS = [0, 3, 8, 16, 28, 44, 60, 80];
+const NEW_STEPS = [0, 3, 16, 44, 62, 80, 104, 130];
+function rescale(stars: number): number {
+  const i = OLD_STEPS.filter((s) => stars >= s).length - 1;
+  const [from, to] = [OLD_STEPS[i] ?? 0, OLD_STEPS[i + 1]];
+  const [base, top] = [NEW_STEPS[i] ?? 0, NEW_STEPS[i + 1]];
+  return to === undefined || top === undefined ? base + stars - from : base + Math.floor(((stars - from) / (to - from)) * (top - base));
+}
 
 /** `migrations[n]` upgrades a version n save to n + 1. */
 const migrations: Record<number, (old: Record<string, unknown>) => Record<string, unknown>> = {
@@ -58,6 +67,12 @@ const migrations: Record<number, (old: Record<string, unknown>) => Record<string
   7: (old) => old,
   // Phase 9 added more settings, and a first delivery that teaches. Anyone who has delivered before doesn't need it.
   8: (old) => (isRecord(old.company) ? { ...old, company: { ...old.company, taught: old.company.named === true } } : old),
+  // Version 1.0 moved the stars each level needs. Everybody keeps their level, and their progress to the next.
+  9: (old) => {
+    const company = isRecord(old.company) ? old.company : {};
+    const stars = typeof company.stars === 'number' ? company.stars : 0;
+    return { ...old, company: { ...company, stars: rescale(stars) } };
+  },
 };
 
 /** Reads any JSON into a valid save. Returns null if it can't be trusted. */

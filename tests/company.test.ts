@@ -36,13 +36,13 @@ describe('company', () => {
     expect(reputationBonus(40)).toBe(0);
     expect(reputationBonus(100)).toBe(0.2);
     expect(levelOf(1e6)).toBe(LEVELS.length);
-    expect(nextLevel(3)).toMatchObject({ have: 0, need: 5 });
+    expect(nextLevel(3)).toMatchObject({ have: 0, need: 13 });
     expect(nextLevel(1e6).need).toBeNull();
   });
 
   it('only sells what you can afford, up to level five', () => {
     const c = newCompany();
-    c.money = 349;
+    c.money = UPGRADE_COST[0] - 1;
     expect(buy(c, 'engine')).toBe(false);
     c.money = UPGRADE_COST.reduce((a, b) => a + b, 0);
     for (let i = 0; i < 5; i++) expect(buy(c, 'engine')).toBe(true);
@@ -57,17 +57,17 @@ describe('company', () => {
     c.money = 1e5;
     expect(saleState(c, 'flatbed')).toBe('locked');
     expect(buyVehicle(c, 'flatbed')).toBe(false);
-    c.stars = 8;
+    c.stars = 16;
     expect(buyVehicle(c, 'flatbed')).toBe(true);
     expect(buyVehicle(c, 'flatbed')).toBe(false);
-    expect(c).toMatchObject({ money: 1e5 - 2500, vehicle: 'flatbed' });
+    expect(c).toMatchObject({ money: 1e5 - VEHICLES.flatbed.price, vehicle: 'flatbed' });
     expect(buy(c, 'engine', 'artic')).toBe(false);
-    expect(upgradeCost(c, 'engine', 'flatbed')).toBe(UPGRADE_COST[0] * 2);
+    expect(upgradeCost(c, 'engine', 'flatbed')).toBe(UPGRADE_COST[0] * VEHICLES.flatbed.partsCost);
     expect(buy(c, 'engine', 'flatbed')).toBe(true);
     expect(c.fleet.flatbed?.engine).toBe(1);
     expect(c.fleet.pickup.engine).toBe(0);
-    c.stars = 28;
-    c.money = 8999;
+    c.stars = 62;
+    c.money = VEHICLES.artic.price - 1;
     expect(saleState(c, 'artic')).toBe('short');
   });
 

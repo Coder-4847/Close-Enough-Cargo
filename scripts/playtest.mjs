@@ -376,11 +376,11 @@ if (wants('delivery')) {
   await page.click('.screen.on [data-do=buy]');
   await page.waitForTimeout(500);
   await shot(page, '69-fitted');
-  check('first upgrade is affordable after one delivery', (await money()) === earned - 350 && (await power()) > stock, `${stock} to ${await power()} kW`);
+  check('first upgrade is affordable after one delivery', (await money()) === earned - 300 && (await power()) > stock, `${stock} to ${await power()} kW`);
   await page.reload();
   await page.waitForFunction(() => window.__game);
   const kept = await page.evaluate(() => window.__game.company);
-  check('company survives a refresh', kept.money === earned - 350 && kept.fleet.pickup.engine === 1 && kept.trips === 1 && (await power()) > stock, JSON.stringify(kept));
+  check('company survives a refresh', kept.money === earned - 300 && kept.fleet.pickup.engine === 1 && kept.trips === 1 && (await power()) > stock, JSON.stringify(kept));
   await page.context().close();
 }
 
@@ -432,7 +432,7 @@ if (wants('company')) {
         check('a finished line has nothing to sell', !(await page.isVisible('.part [data-do=buy]')));
         await press('[data-arg=brakes]');
         await press('[data-do=buy]');
-        check('buying takes the money and fits the part', await page.evaluate(() => window.__game.company.money === 12345 - 350 && window.__game.company.fleet.pickup.brakes === 1));
+        check('buying takes the money and fits the part', await page.evaluate(() => window.__game.company.money === 12345 - 300 && window.__game.company.fleet.pickup.brakes === 1));
         await press('[data-arg=capacity]');
         await look('workshop');
         await press('[data-arg=artic]');
@@ -446,7 +446,7 @@ if (wants('company')) {
         await press('[data-arg=flatbed]');
         await look('workshop');
         await press('[data-do=buyVehicle]');
-        check('a flatbed can be bought', await page.evaluate(() => window.__game.company.money === 12345 - 350 - 2500 && !!window.__game.company.fleet.flatbed));
+        check('a flatbed can be bought', await page.evaluate(() => window.__game.company.money === 12345 - 300 - 2400 && !!window.__game.company.fleet.flatbed));
         await look('workshop');
         await press('[data-do=testDrive]');
         await arrive(page, 'drive');
@@ -737,11 +737,11 @@ const flyKeys = (page) => {
 };
 const haul = [
   { name: 'flatbed', stars: 9, money: 2600, owned: ['pickup'], kind: 'log', at: [2.4, 2.4], road: 'timber-line', top: 11, shots: [[120, 'mud'], [320, 'bog'], [500, 'nearly']] },
-  { name: 'lorry', id: 'artic', stars: 30, money: 9100, owned: ['pickup', 'flatbed'], kind: 'container', at: [2, 5.4], road: 'rattle-pass', top: 9, shots: [[170, 'rocks'], [300, 'middle'], [440, 'nearly']] },
-  { name: 'coaster', price: 5000, stars: 18, money: 5400, owned: ['pickup', 'flatbed'], kind: 'barrel', at: [2.6, 4], job: 'beach-bar', road: 'lagoon-run', top: 8, shots: [[60, 'swell'], [185, 'big'], [330, 'nearly']] },
-  { name: 'barge', price: 14000, stars: 60, money: 14100, owned: ['pickup', 'flatbed', 'artic', 'coaster'], kind: 'container', at: [5.2, 8.6], job: 'boxes-again', road: null, top: 7, shots: [[90, 'early'], [220, 'middle'], [380, 'nearly']] },
-  { name: 'prop', price: 22000, stars: 200, money: 22100, owned: ['pickup', 'flatbed', 'artic', 'coaster', 'barge'], kind: 'piano', spots: [-2.4, 0.4], job: 'hilltop', road: 'cumulus-hop', shots: [[150, 'off'], [500, 'cruise'], [1100, 'approach'], [1265, 'down']] },
-  { name: 'heavy', price: 48000, stars: 400, money: 48100, owned: ['pickup', 'flatbed', 'artic', 'coaster', 'barge', 'prop'], kind: 'car', spots: [-4.6, -0.3], job: 'motors', road: 'jetstream', shots: [[200, 'off'], [900, 'traffic'], [2000, 'approach'], [2150, 'down']] },
+  { name: 'lorry', id: 'artic', stars: 30, money: 6100, owned: ['pickup', 'flatbed'], kind: 'container', at: [2, 5.4], road: 'rattle-pass', top: 9, shots: [[170, 'rocks'], [300, 'middle'], [440, 'nearly']] },
+  { name: 'coaster', price: 4000, stars: 18, money: 4400, owned: ['pickup', 'flatbed'], kind: 'barrel', at: [2.6, 4], job: 'beach-bar', road: 'lagoon-run', top: 8, shots: [[60, 'swell'], [185, 'big'], [330, 'nearly']] },
+  { name: 'barge', price: 9000, stars: 60, money: 9100, owned: ['pickup', 'flatbed', 'artic', 'coaster'], kind: 'container', at: [5.2, 8.6], job: 'boxes-again', road: null, top: 7, shots: [[90, 'early'], [220, 'middle'], [380, 'nearly']] },
+  { name: 'prop', price: 14000, stars: 200, money: 14100, owned: ['pickup', 'flatbed', 'artic', 'coaster', 'barge'], kind: 'piano', spots: [-2.4, 0.4], job: 'hilltop', road: 'cumulus-hop', shots: [[150, 'off'], [500, 'cruise'], [1100, 'approach'], [1265, 'down']] },
+  { name: 'heavy', price: 26000, stars: 400, money: 26100, owned: ['pickup', 'flatbed', 'artic', 'coaster', 'barge', 'prop'], kind: 'car', spots: [-4.6, -0.3], job: 'motors', road: 'jetstream', shots: [[200, 'off'], [900, 'traffic'], [2000, 'approach'], [2150, 'down']] },
 ];
 for (const h of haul) {
   if (!wants(h.name)) continue;
@@ -756,7 +756,7 @@ for (const h of haul) {
   await shot(page, `100-${h.name}-sale`);
   await page.click('.screen.on [data-do=buyVehicle]');
   await page.waitForTimeout(300);
-  check(`${h.name} is bought`, await page.evaluate(([v, left]) => !!window.__game.company.fleet[v] && window.__game.company.money === left, [id, h.money - (h.price ?? (id === 'artic' ? 9000 : 2500))]));
+  check(`${h.name} is bought`, await page.evaluate(([v, left]) => !!window.__game.company.fleet[v] && window.__game.company.money === left, [id, h.money - (h.price ?? (id === 'artic' ? 6000 : 2400))]));
   await page.keyboard.press('Escape');
   await arrive(page, 'base');
   await page.click('.screen.on [data-do=openBoard]');

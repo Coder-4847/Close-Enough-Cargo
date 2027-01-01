@@ -42,7 +42,7 @@ describe('save', () => {
     const old = { version: 4, settings: { sound: false, quality: 'high' }, bestTimes: {}, deliveries: { 'mill-lane': { pay: 900, stars: 3 } }, company: { name: 'Bump & Sons', named: true, money: 1234, stars: 17, reputation: 66, trips: 9, upgrades: { engine: 3, suspension: 0, grip: 2, brakes: 5, capacity: 1, straps: 4 } } };
     const save = parseSave(JSON.stringify(old))!;
     expect(save.version).toBe(SAVE_VERSION);
-    expect(save.company).toMatchObject({ name: 'Bump & Sons', named: true, money: 1234, stars: 17, reputation: 66, trips: 9, fleet: { pickup: old.company.upgrades }, vehicle: 'pickup' });
+    expect(save.company).toMatchObject({ name: 'Bump & Sons', named: true, money: 1234, stars: 45, reputation: 66, trips: 9, fleet: { pickup: old.company.upgrades }, vehicle: 'pickup' });
     expect(save.deliveries).toEqual(old.deliveries);
   });
 
@@ -91,7 +91,7 @@ describe('save', () => {
     old.company.fleet = { pickup: { ...NO_UPGRADES, engine: 3 }, coaster: { ...NO_UPGRADES } };
     const save = parseSave(JSON.stringify(old))!;
     expect(save.version).toBe(SAVE_VERSION);
-    expect(save.company).toMatchObject({ name: 'Bump & Sons', money: 900, stars: 61, vehicle: 'coaster' });
+    expect(save.company).toMatchObject({ name: 'Bump & Sons', money: 900, stars: 105, vehicle: 'coaster' });
     expect(save.company.fleet.pickup?.engine).toBe(3);
     expect(save.company.fleet.prop).toBeUndefined();
   });

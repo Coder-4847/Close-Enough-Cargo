@@ -53,19 +53,19 @@ export const CONTRACTS: readonly Contract[] = [
   },
   {
     id: 'melons', client: 'Valley Greengrocer', title: 'Melon run', note: 'They roll. That is the whole problem.',
-    route: 'mill-lane', level: 1, cargo: ['watermelon', 'watermelon', 'crate', 'watermelon', 'watermelon', 'crate', 'watermelon', 'watermelon', 'crate'], rate: 1.45, ask: 0.72, clause: { kind: 'careful', value: 80, pay: 90 },
+    route: 'mill-lane', level: 1, cargo: ['watermelon', 'watermelon', 'crate', 'watermelon', 'watermelon', 'crate', 'watermelon', 'watermelon', 'crate'], rate: 1.85, ask: 0.72, clause: { kind: 'careful', value: 80, pay: 90 },
   },
   {
     id: 'garage', client: 'Hob & Daughter Motors', title: 'Garage restock', note: 'Barrels of something. Best not to ask what.',
-    route: 'mill-lane', level: 1, cargo: ['barrel', 'barrel', 'tyres', 'tyres', 'barrel', 'crate', 'crate', 'fridge'], rate: 1.15, ask: 0.55, clause: { kind: 'heavy', value: 360, pay: 80 },
+    route: 'mill-lane', level: 1, cargo: ['barrel', 'barrel', 'tyres', 'tyres', 'barrel', 'crate', 'crate', 'fridge'], rate: 1.55, ask: 0.55, clause: { kind: 'heavy', value: 360, pay: 80 },
   },
   {
     id: 'mill-cafe', client: 'The Windmill Café', title: 'Kitchen by lunch', note: 'Opening at noon. It is ten to.',
-    route: 'windmill-ridge', level: 2, cargo: ['fridge', 'fridge', 'crate', 'crate', 'sofa', 'watermelon', 'watermelon', 'barrel'], rate: 1.35, ask: 0.55, clause: { kind: 'rush', value: 50, pay: 120 },
+    route: 'windmill-ridge', level: 2, cargo: ['fridge', 'fridge', 'crate', 'crate', 'sofa', 'watermelon', 'watermelon', 'barrel'], rate: 1.75, ask: 0.55, clause: { kind: 'rush', value: 50, pay: 120 },
   },
   {
     id: 'potter', client: 'Orla the potter', title: 'Four vases, no lid', note: 'Handmade. Took a year. No pressure.',
-    route: 'mill-lane', level: 2, cargo: ['vase', 'sofa', 'vase', 'tyres', 'vase', 'crate', 'vase'], rate: 1.25, ask: 0.6, clause: { kind: 'careful', value: 70, pay: 150 },
+    route: 'mill-lane', level: 2, cargo: ['vase', 'sofa', 'vase', 'tyres', 'vase', 'crate', 'vase'], rate: 1.7, ask: 0.6, clause: { kind: 'careful', value: 70, pay: 150 },
   },
   {
     id: 'choir', client: 'Ridge Choir', title: 'Two pianos up a hill', note: 'They only need one. Bring both, just in case.',
@@ -73,11 +73,11 @@ export const CONTRACTS: readonly Contract[] = [
   },
   {
     id: 'quarry', client: 'Grumbold Quarry', title: 'Quarry supplies', note: 'Road surface: optional.',
-    route: 'quarry-road', level: 3, cargo: ['barrel', 'barrel', 'barrel', 'tyres', 'tyres', 'crate', 'crate', 'fridge', 'watermelon'], rate: 1.6, ask: 0.5, clause: { kind: 'count', value: 5, pay: 180 },
+    route: 'quarry-road', level: 3, cargo: ['barrel', 'barrel', 'barrel', 'tyres', 'tyres', 'crate', 'crate', 'fridge', 'watermelon'], rate: 2.15, ask: 0.5, clause: { kind: 'count', value: 5, pay: 180 },
   },
   {
     id: 'auction', client: 'Bidwell Auctions', title: 'Sold as seen', note: 'Everything must go. Ideally to the right place.',
-    route: 'windmill-ridge', level: 3, cargo: ['piano', 'vase', 'sofa', 'vase', 'fridge', 'crate', 'crate', 'barrel'], rate: 1.5, ask: 0.5, clause: { kind: 'careful', value: 65, pay: 220 },
+    route: 'windmill-ridge', level: 3, cargo: ['piano', 'vase', 'sofa', 'vase', 'fridge', 'crate', 'crate', 'barrel'], rate: 0.9, ask: 0.5, clause: { kind: 'careful', value: 65, pay: 220 },
   },
   {
     id: 'foreman', client: "The foreman's wife", title: 'Tea break, urgently', note: 'Fridge, sofa, melon. Do not ask questions.',
@@ -85,19 +85,19 @@ export const CONTRACTS: readonly Contract[] = [
   },
   {
     id: 'hotel', client: 'Hotel Bellweather', title: 'Grand opening', note: 'The lobby is empty and the mayor is on her way.',
-    route: 'mill-lane', level: 4, cargo: HOUSE, rate: 1.9, ask: 0.6, clause: { kind: 'rush', value: 40, pay: 260 },
+    route: 'mill-lane', level: 4, cargo: HOUSE, rate: 1, ask: 0.6, clause: { kind: 'rush', value: 40, pay: 260 },
   },
   {
     id: 'museum', client: 'Quarry Museum', title: 'Priceless, apparently', note: 'Insured for eleven dollars.',
-    route: 'quarry-road', level: 4, cargo: ['vase', 'crate', 'vase', 'crate', 'vase', 'sofa', 'piano', 'tyres'], rate: 1.9, ask: 0.45, clause: { kind: 'careful', value: 60, pay: 340 },
+    route: 'quarry-road', level: 4, cargo: ['vase', 'crate', 'vase', 'crate', 'vase', 'sofa', 'piano', 'tyres'], rate: 0.95, ask: 0.45, clause: { kind: 'careful', value: 60, pay: 340 },
   },
   {
     id: 'brewery', client: 'Ridge Brewery', title: 'Six barrels', note: 'The festival starts tonight, with or without you.',
-    route: 'windmill-ridge', level: 5, cargo: ['barrel', 'barrel', 'barrel', 'crate', 'crate', 'barrel', 'barrel', 'barrel', 'fridge'], rate: 2.3, ask: 0.5, clause: { kind: 'heavy', value: 650, pay: 420 },
+    route: 'windmill-ridge', level: 5, cargo: ['barrel', 'barrel', 'barrel', 'crate', 'crate', 'barrel', 'barrel', 'barrel', 'fridge'], rate: 3.1, ask: 0.5, clause: { kind: 'heavy', value: 650, pay: 420 },
   },
   {
     id: 'orchestra', client: 'Quarry Philharmonic', title: 'Concert in the pit', note: 'Great acoustics. Terrible parking.',
-    route: 'quarry-road', level: 5, cargo: ['piano', 'crate', 'crate', 'piano', 'vase', 'sofa', 'barrel'], rate: 2.4, ask: 0.42, clause: { kind: 'heavy', value: 580, pay: 480 },
+    route: 'quarry-road', level: 5, cargo: ['piano', 'crate', 'crate', 'piano', 'vase', 'sofa', 'barrel'], rate: 2.15, ask: 0.42, clause: { kind: 'heavy', value: 580, pay: 480 },
   },
   {
     id: 'manor', client: 'Lord Ashby-Downe', title: 'The entire manor', note: 'He would like it all in one trip.',
@@ -111,7 +111,7 @@ export const CONTRACTS: readonly Contract[] = [
   },
   {
     id: 'cold-drinks', client: 'Last Chance Petrol', title: 'Cold drinks', note: 'Fridges travel upright. In theory.',
-    route: 'lowbridge-canyon', level: 4, cargo: ['fridge', 'fridge', 'fridge', 'crate', 'crate', 'barrel', 'watermelon'], rate: 2, ask: 0.5, clause: { kind: 'count', value: 5, pay: 280 },
+    route: 'lowbridge-canyon', level: 4, cargo: ['fridge', 'fridge', 'fridge', 'crate', 'crate', 'barrel', 'watermelon'], rate: 2.7, ask: 0.5, clause: { kind: 'count', value: 5, pay: 280 },
   },
   {
     id: 'stunt', client: 'Dusty Knox Stunt Show', title: 'The understudy', note: 'Their driver quit halfway across.',
@@ -119,29 +119,29 @@ export const CONTRACTS: readonly Contract[] = [
   },
   {
     id: 'airmail', client: 'Gulch Post Office', title: 'Airmail, technically', note: 'Melons, by air, for about a second.',
-    route: 'gulch-jump', level: 5, cargo: ['watermelon', 'watermelon', 'crate', 'watermelon', 'watermelon', 'crate', 'vase', 'sofa', 'fridge'], rate: 3, ask: 0.5, clause: { kind: 'careful', value: 45, pay: 420 },
+    route: 'gulch-jump', level: 5, cargo: ['watermelon', 'watermelon', 'crate', 'watermelon', 'watermelon', 'crate', 'vase', 'sofa', 'fridge'], rate: 2.3, ask: 0.5, clause: { kind: 'careful', value: 45, pay: 420 },
   },
   {
     id: 'igloo', client: 'Hotel Minus Ten', title: 'Fridges to the snow', note: 'Do not mention the irony. They know.',
-    route: 'sled-run', level: 6, cargo: ['fridge', 'fridge', 'piano', 'sofa', 'vase', 'vase', 'crate'], rate: 3, ask: 0.5, clause: { kind: 'careful', value: 75, pay: 520 },
+    route: 'sled-run', level: 6, cargo: ['fridge', 'fridge', 'piano', 'sofa', 'vase', 'vase', 'crate'], rate: 3.8, ask: 0.5, clause: { kind: 'careful', value: 75, pay: 520 },
   },
   {
     id: 'presents', client: 'A Mr Klaus', title: 'Late for the season', note: 'His usual transport has a cold.',
-    route: 'sled-run', level: 6, cargo: ['crate', 'crate', 'crate', 'crate', 'sofa', 'tyres', 'barrel', 'vase'], rate: 3.4, ask: 0.5, clause: { kind: 'rush', value: 56, pay: 560 },
+    route: 'sled-run', level: 6, cargo: ['crate', 'crate', 'crate', 'crate', 'sofa', 'tyres', 'barrel', 'vase'], rate: 4.6, ask: 0.5, clause: { kind: 'rush', value: 56, pay: 560 },
   },
 
   // By flatbed
   {
     id: 'sawmill', client: 'Splinter Sawmill', title: 'Heartwood', note: 'Six logs. No sides on the truck. Think about it.',
-    route: 'timber-line', level: 3, cargo: ['log', 'log', 'log', 'log', 'log', 'log'], rate: 1.5, ask: 0.62, clause: { kind: 'heavy', value: 2500, pay: 260 },
+    route: 'timber-line', level: 3, cargo: ['log', 'log', 'log', 'log', 'log', 'log'], rate: 2.05, ask: 0.62, clause: { kind: 'heavy', value: 2500, pay: 260 },
   },
   {
     id: 'pipes', client: 'Valley Water Board', title: 'Pipe dream', note: 'Round things on a flat thing. What could go wrong?',
-    route: 'timber-line', level: 3, cargo: ['pipe', 'pipe', 'log', 'log', 'log', 'pipe', 'pipe'], rate: 1.6, ask: 0.5, clause: { kind: 'count', value: 4, pay: 280 },
+    route: 'timber-line', level: 3, cargo: ['pipe', 'pipe', 'log', 'log', 'log', 'pipe', 'pipe'], rate: 1.6, ask: 0.52, clause: { kind: 'count', value: 4, pay: 280 },
   },
   {
     id: 'classic', client: 'Red Rock Motors', title: 'One careful owner', note: 'It has never been driven in the wet. Or at all.',
-    route: 'cactus-crossing', level: 4, cargo: ['car', 'drum', 'girder', 'girder', 'log', 'log'], rate: 1.7, ask: 0.55, clause: { kind: 'careful', value: 70, pay: 420 },
+    route: 'cactus-crossing', level: 4, cargo: ['car', 'drum', 'girder', 'girder', 'log', 'log'], rate: 1.35, ask: 0.55, clause: { kind: 'careful', value: 70, pay: 420 },
   },
   {
     id: 'telegraph', client: 'Desert Telegraph', title: 'Long distance call', note: 'Four drums of cable. They want to roll home.',
@@ -149,25 +149,25 @@ export const CONTRACTS: readonly Contract[] = [
   },
   {
     id: 'founder', client: 'Town of Upper Drift', title: 'Our glorious founder', note: 'He looked better in the drawings.',
-    route: 'big-grade', level: 5, cargo: ['statue', 'girder', 'girder', 'log', 'log', 'drum'], rate: 2, ask: 0.55, clause: { kind: 'careful', value: 55, pay: 640 },
+    route: 'big-grade', level: 5, cargo: ['statue', 'girder', 'girder', 'log', 'log', 'drum'], rate: 1, ask: 0.55, clause: { kind: 'careful', value: 55, pay: 640 },
   },
   {
     id: 'regatta', client: 'Summit Yacht Club', title: 'The mountain regatta', note: 'There is a lake up there. Allegedly.',
-    route: 'big-grade', level: 5, cargo: ['boat', 'boat', 'container', 'drum', 'boat'], rate: 2.1, ask: 0.55, clause: { kind: 'count', value: 3, pay: 560 },
+    route: 'big-grade', level: 5, cargo: ['boat', 'boat', 'container', 'drum', 'boat'], rate: 2.75, ask: 0.55, clause: { kind: 'count', value: 3, pay: 560 },
   },
 
   // By lorry
   {
     id: 'boxes', client: 'Rattlesnake Freight', title: 'Three boxes, no questions', note: 'One of them is humming.',
-    route: 'rattle-pass', level: 5, cargo: ['container', 'container', 'container', 'drum', 'girder', 'girder'], rate: 1.9, ask: 0.6, clause: { kind: 'heavy', value: 3700, pay: 700 },
+    route: 'rattle-pass', level: 5, cargo: ['container', 'container', 'container', 'drum', 'girder', 'girder'], rate: 1.35, ask: 0.61, clause: { kind: 'heavy', value: 3700, pay: 700 },
   },
   {
     id: 'showroom', client: 'Red Rock Motors', title: 'New showroom', note: 'Same cars. Bigger lorry. More confidence.',
-    route: 'rattle-pass', level: 5, cargo: ['car', 'car', 'car', 'boat', 'drum'], rate: 2, ask: 0.55, clause: { kind: 'careful', value: 60, pay: 900 },
+    route: 'rattle-pass', level: 5, cargo: ['car', 'car', 'car', 'boat', 'drum'], rate: 1.3, ask: 0.8, clause: { kind: 'careful', value: 60, pay: 900 },
   },
   {
     id: 'repairs', client: 'Department of Bridges', title: 'Parts for the bridge', note: 'Yes, that bridge. Yes, today.',
-    route: 'crumble-causeway', level: 6, cargo: ['girder', 'girder', 'girder', 'pipe', 'pipe', 'log', 'log', 'pipe'], rate: 2.6, ask: 0.55, clause: { kind: 'rush', value: 88, pay: 900 },
+    route: 'crumble-causeway', level: 6, cargo: ['girder', 'girder', 'girder', 'pipe', 'pipe', 'log', 'log', 'pipe'], rate: 2.6, ask: 0.69, clause: { kind: 'rush', value: 88, pay: 900 },
   },
   {
     id: 'turbine', client: 'Frost Pass Power', title: 'Keep the lights on', note: 'The town has one candle left.',
@@ -175,118 +175,118 @@ export const CONTRACTS: readonly Contract[] = [
   },
   {
     id: 'gallery', client: 'The Far Gallery', title: 'Two founders', note: 'The first one did not survive the unveiling.',
-    route: 'long-white', level: 6, cargo: ['statue', 'statue', 'car', 'container', 'boat'], rate: 2.6, ask: 0.5, clause: { kind: 'careful', value: 60, pay: 1400 },
+    route: 'long-white', level: 6, cargo: ['statue', 'statue', 'car', 'container', 'boat'], rate: 1.35, ask: 0.79, clause: { kind: 'careful', value: 60, pay: 1400 },
   },
   {
     id: 'firewood', client: 'Outpost Nine', title: 'Winter fuel', note: 'Bring wood. Bring all the wood.',
-    route: 'long-white', level: 6, cargo: ['log', 'log', 'log', 'log', 'log', 'log', 'pipe', 'pipe', 'boat'], rate: 3.2, ask: 0.55, clause: { kind: 'count', value: 6, pay: 1100 },
+    route: 'long-white', level: 6, cargo: ['log', 'log', 'log', 'log', 'log', 'log', 'pipe', 'pipe', 'boat'], rate: 3.2, ask: 0.86, clause: { kind: 'count', value: 6, pay: 1100 },
   },
 
   // By coaster
   {
     id: 'beach-bar', client: 'The Listing Parrot', title: 'Opening night', note: 'The bar is ready. The bar is also empty.',
-    route: 'lagoon-run', level: 4, cargo: ['barrel', 'barrel', 'barrel', 'fridge', 'crate', 'crate', 'piano', 'sofa', 'watermelon', 'watermelon'], rate: 2.1, ask: 0.55, clause: { kind: 'count', value: 7, pay: 300 },
+    route: 'lagoon-run', level: 4, cargo: ['barrel', 'barrel', 'barrel', 'fridge', 'crate', 'crate', 'piano', 'sofa', 'watermelon', 'watermelon'], rate: 2.85, ask: 0.68, clause: { kind: 'count', value: 7, pay: 300 },
   },
   {
     id: 'island-piano', client: 'Isla Bonanza Resort', title: 'Three pianos, one island', note: 'It is going to be a very specific holiday.',
-    route: 'lagoon-run', level: 4, cargo: ['piano', 'piano', 'piano', 'vase', 'vase', 'crate', 'crate', 'sofa'], rate: 2, ask: 0.55, clause: { kind: 'careful', value: 70, pay: 360 },
+    route: 'lagoon-run', level: 4, cargo: ['piano', 'piano', 'piano', 'vase', 'vase', 'crate', 'crate', 'sofa'], rate: 1.4, ask: 0.78, clause: { kind: 'careful', value: 70, pay: 360 },
   },
   {
     id: 'sandcastle', client: 'Turtle Bank Rangers', title: 'Turtles need fridges', note: 'For the ice cream. Please do not ask the turtles.',
-    route: 'tidewater-flats', level: 5, cargo: ['fridge', 'fridge', 'fridge', 'crate', 'crate', 'barrel', 'barrel', 'boat', 'tyres'], rate: 2.6, ask: 0.55, clause: { kind: 'careful', value: 75, pay: 440 },
+    route: 'tidewater-flats', level: 5, cargo: ['fridge', 'fridge', 'fridge', 'crate', 'crate', 'barrel', 'barrel', 'boat', 'tyres'], rate: 2.6, ask: 0.61, clause: { kind: 'careful', value: 75, pay: 440 },
   },
   {
     id: 'shallow-grave', client: 'Low Tide Antiques', title: 'Mind the bottom', note: 'The boat has one too. They must not meet.',
-    route: 'tidewater-flats', level: 5, cargo: ['piano', 'vase', 'vase', 'drum', 'sofa', 'crate', 'crate', 'fridge'], rate: 2.6, ask: 0.5, clause: { kind: 'rush', value: 70, pay: 420 },
+    route: 'tidewater-flats', level: 5, cargo: ['piano', 'vase', 'vase', 'drum', 'sofa', 'crate', 'crate', 'fridge'], rate: 2.35, ask: 0.77, clause: { kind: 'rush', value: 70, pay: 420 },
   },
   {
     id: 'more-wood', client: 'Strait Timber', title: 'More wood', note: 'Yes, there is wood in the water. This is different wood.',
-    route: 'driftwood-strait', level: 5, cargo: ['log', 'log', 'log', 'barrel', 'barrel', 'crate', 'crate', 'tyres'], rate: 2.6, ask: 0.55, clause: { kind: 'heavy', value: 1300, pay: 460 },
+    route: 'driftwood-strait', level: 5, cargo: ['log', 'log', 'log', 'barrel', 'barrel', 'crate', 'crate', 'tyres'], rate: 2.6, ask: 0.65, clause: { kind: 'heavy', value: 1300, pay: 460 },
   },
   {
     id: 'lifeboat', client: 'Strait Rescue', title: 'A boat for the boat', note: 'Theirs sank. They would rather not talk about it.',
-    route: 'driftwood-strait', level: 5, cargo: ['boat', 'crate', 'crate', 'fridge', 'barrel', 'barrel', 'tyres', 'sofa'], rate: 2.8, ask: 0.55, clause: { kind: 'count', value: 5, pay: 420 },
+    route: 'driftwood-strait', level: 5, cargo: ['boat', 'crate', 'crate', 'fridge', 'barrel', 'barrel', 'tyres', 'sofa'], rate: 3.6, ask: 0.55, clause: { kind: 'count', value: 5, pay: 420 },
   },
   {
     id: 'ringmaster', client: 'Spindrift Circus', title: 'The show must go round', note: 'They wanted a venue with atmosphere.',
-    route: 'the-corkscrews', level: 6, cargo: ['piano', 'barrel', 'barrel', 'barrel', 'sofa', 'crate', 'crate', 'watermelon', 'tyres'], rate: 3.6, ask: 0.55, clause: { kind: 'careful', value: 65, pay: 620 },
+    route: 'the-corkscrews', level: 6, cargo: ['piano', 'barrel', 'barrel', 'barrel', 'sofa', 'crate', 'crate', 'watermelon', 'tyres'], rate: 4.3, ask: 0.86, clause: { kind: 'careful', value: 65, pay: 620 },
   },
   {
     id: 'lighthouse', client: 'Keeper of the Corkscrew Light', title: 'Forty years of post', note: 'He has asked that nobody spill the news.',
-    route: 'the-corkscrews', level: 6, cargo: ['crate', 'crate', 'crate', 'crate', 'fridge', 'sofa', 'vase', 'vase', 'drum'], rate: 3.8, ask: 0.55, clause: { kind: 'rush', value: 64, pay: 640 },
+    route: 'the-corkscrews', level: 6, cargo: ['crate', 'crate', 'crate', 'crate', 'fridge', 'sofa', 'vase', 'vase', 'drum'], rate: 3.8, ask: 0.67, clause: { kind: 'rush', value: 64, pay: 640 },
   },
 
   // By barge
   {
     id: 'boxes-again', client: 'Rattlesnake Freight', title: 'The boxes again', note: 'The humming one has started singing.',
-    route: 'reef-road', level: 6, cargo: ['container', 'container', 'container', 'container', 'drum', 'girder', 'girder'], rate: 2.7, ask: 0.55, clause: { kind: 'heavy', value: 5200, pay: 1300 },
+    route: 'reef-road', level: 6, cargo: ['container', 'container', 'container', 'container', 'drum', 'girder', 'girder'], rate: 2.7, ask: 0.54, clause: { kind: 'heavy', value: 5200, pay: 1300 },
   },
   {
     id: 'reef-parking', client: 'Coral Coast Council', title: 'A car park at sea', note: 'Nobody has a car there yet. That is where you come in.',
-    route: 'reef-road', level: 6, cargo: ['car', 'car', 'car', 'boat', 'boat', 'pipe', 'pipe'], rate: 2.7, ask: 0.55, clause: { kind: 'careful', value: 65, pay: 1400 },
+    route: 'reef-road', level: 6, cargo: ['car', 'car', 'car', 'boat', 'boat', 'pipe', 'pipe'], rate: 2.3, ask: 0.84, clause: { kind: 'careful', value: 65, pay: 1400 },
   },
   {
     id: 'rig', client: 'Storm Sea Drilling', title: 'Things for the rig', note: 'They sent the weather forecast. It is just a scream.',
-    route: 'cape-calamity', level: 6, cargo: ['girder', 'girder', 'girder', 'container', 'container', 'container', 'drum', 'drum'], rate: 3.4, ask: 0.5, clause: { kind: 'heavy', value: 5600, pay: 1700 },
+    route: 'cape-calamity', level: 6, cargo: ['girder', 'girder', 'girder', 'container', 'container', 'container', 'drum', 'drum'], rate: 2.95, ask: 0.53, clause: { kind: 'heavy', value: 5600, pay: 1700 },
   },
   {
     id: 'three-founders', client: 'The Cape Founders Society', title: 'Third time lucky', note: 'This statue faces the sea. So did the last one, briefly.',
-    route: 'cape-calamity', level: 6, cargo: ['statue', 'container', 'container', 'car', 'boat', 'drum', 'log', 'log'], rate: 3.4, ask: 0.5, clause: { kind: 'careful', value: 55, pay: 1900 },
+    route: 'cape-calamity', level: 6, cargo: ['statue', 'container', 'container', 'car', 'boat', 'drum', 'log', 'log'], rate: 1.85, ask: 0.8, clause: { kind: 'careful', value: 55, pay: 1900 },
   },
   // Flights.
   {
     id: 'hilltop', client: 'St Ouse Hilltop School', title: 'Two pianos, one runway', note: 'The music teacher has not been told about the runway.',
-    route: 'cumulus-hop', level: 7, cargo: ['piano', 'crate', 'piano', 'crate', 'crate', 'sofa', 'drum', 'barrel'], rate: 3.4, ask: 0.55, clause: { kind: 'careful', value: 80, pay: 800 },
+    route: 'cumulus-hop', level: 7, cargo: ['piano', 'crate', 'piano', 'crate', 'crate', 'sofa', 'drum', 'barrel'], rate: 3.4, ask: 0.81, clause: { kind: 'careful', value: 80, pay: 800 },
   },
   {
     id: 'post', client: 'Cloud Line Post', title: 'Second class airmail', note: 'It says urgent on every single one.',
-    route: 'cumulus-hop', level: 7, cargo: ['crate', 'crate', 'crate', 'barrel', 'barrel', 'fridge', 'drum', 'drum', 'tyres', 'tyres'], rate: 3.5, ask: 0.55, clause: { kind: 'heavy', value: 1300, pay: 820 },
+    route: 'cumulus-hop', level: 7, cargo: ['crate', 'crate', 'crate', 'barrel', 'barrel', 'fridge', 'drum', 'drum', 'tyres', 'tyres'], rate: 3.5, ask: 0.71, clause: { kind: 'heavy', value: 1300, pay: 820 },
   },
   {
     id: 'goose', client: 'Goose Alley Wildlife Trust', title: 'Nest boxes for geese', note: 'A peace offering. They have not accepted it yet.',
-    route: 'goose-alley', level: 7, cargo: ['crate', 'crate', 'crate', 'crate', 'sofa', 'barrel', 'barrel', 'drum', 'tyres'], rate: 3.8, ask: 0.55, clause: { kind: 'count', value: 6, pay: 880 },
+    route: 'goose-alley', level: 7, cargo: ['crate', 'crate', 'crate', 'crate', 'sofa', 'barrel', 'barrel', 'drum', 'tyres'], rate: 5.15, ask: 0.89, clause: { kind: 'count', value: 6, pay: 880 },
   },
   {
     id: 'upstairs', client: 'The Upstairs Gallery', title: 'Art, at altitude', note: 'Vases. In a plane. With geese. You do you.',
-    route: 'goose-alley', level: 7, cargo: ['vase', 'sofa', 'vase', 'crate', 'vase', 'piano', 'crate', 'drum'], rate: 3.6, ask: 0.5, clause: { kind: 'careful', value: 70, pay: 960 },
+    route: 'goose-alley', level: 7, cargo: ['vase', 'sofa', 'vase', 'crate', 'vase', 'piano', 'crate', 'drum'], rate: 4.9, ask: 0.65, clause: { kind: 'careful', value: 70, pay: 960 },
   },
   {
     id: 'hut', client: 'High Peaks Rescue', title: 'Restock the hut', note: 'Soup, blankets and one frankly unnecessary fridge.',
-    route: 'saddle-pass', level: 7, cargo: ['fridge', 'barrel', 'barrel', 'barrel', 'crate', 'crate', 'sofa', 'drum'], rate: 4, ask: 0.55, clause: { kind: 'rush', value: 84, pay: 980 },
+    route: 'saddle-pass', level: 7, cargo: ['fridge', 'barrel', 'barrel', 'barrel', 'crate', 'crate', 'sofa', 'drum'], rate: 5.4, ask: 0.89, clause: { kind: 'rush', value: 84, pay: 980 },
   },
   {
     id: 'chairlift', client: 'Old Baldy Ski Lift', title: 'Spare chairs', note: 'It is a chairlift. They ran out of chairs.',
-    route: 'saddle-pass', level: 7, cargo: ['sofa', 'sofa', 'sofa', 'drum', 'drum', 'crate', 'tyres'], rate: 4.2, ask: 0.55, clause: { kind: 'count', value: 5, pay: 920 },
+    route: 'saddle-pass', level: 7, cargo: ['sofa', 'sofa', 'sofa', 'drum', 'drum', 'crate', 'tyres'], rate: 5.7, ask: 0.65, clause: { kind: 'count', value: 5, pay: 920 },
   },
   {
     id: 'icecream', client: 'Icebox Dairy', title: 'Ice cream to a glacier', note: 'They insisted. The fridges are not plugged in.',
-    route: 'icebox-col', level: 8, cargo: ['fridge', 'fridge', 'fridge', 'barrel', 'barrel', 'drum', 'crate', 'crate'], rate: 4.6, ask: 0.55, clause: { kind: 'careful', value: 75, pay: 1300 },
+    route: 'icebox-col', level: 8, cargo: ['fridge', 'fridge', 'fridge', 'barrel', 'barrel', 'drum', 'crate', 'crate'], rate: 6.2, ask: 0.89, clause: { kind: 'careful', value: 75, pay: 1300 },
   },
   {
     id: 'observatory', client: 'Col Observatory', title: 'One heavy telescope', note: 'It is in the drums. Some assembly required.',
-    route: 'icebox-col', level: 8, cargo: ['drum', 'drum', 'drum', 'piano', 'crate', 'crate', 'vase'], rate: 4.6, ask: 0.5, clause: { kind: 'heavy', value: 1500, pay: 1350 },
+    route: 'icebox-col', level: 8, cargo: ['drum', 'drum', 'drum', 'piano', 'crate', 'crate', 'vase'], rate: 3.45, ask: 0.62, clause: { kind: 'heavy', value: 1500, pay: 1350 },
   },
   {
     id: 'motors', client: 'Skyline Motors', title: 'Cars above the clouds', note: 'Zero miles on the clock. Technically still true.',
-    route: 'jetstream', level: 8, cargo: ['car', 'car', 'car', 'boat', 'drum', 'drum', 'pipe'], rate: 3.8, ask: 0.55, clause: { kind: 'careful', value: 75, pay: 2100 },
+    route: 'jetstream', level: 8, cargo: ['car', 'car', 'car', 'boat', 'drum', 'drum', 'pipe'], rate: 4.5, ask: 0.73, clause: { kind: 'careful', value: 75, pay: 2100 },
   },
   {
     id: 'tower', client: 'Signal Hill Radio', title: 'A mast in pieces', note: 'Taller than it needs to be. So is the invoice.',
-    route: 'jetstream', level: 8, cargo: ['girder', 'girder', 'girder', 'girder', 'container', 'drum', 'drum', 'pipe', 'pipe'], rate: 3.8, ask: 0.55, clause: { kind: 'heavy', value: 4200, pay: 2000 },
+    route: 'jetstream', level: 8, cargo: ['girder', 'girder', 'girder', 'girder', 'container', 'drum', 'drum', 'pipe', 'pipe'], rate: 5.15, ask: 0.55, clause: { kind: 'heavy', value: 4200, pay: 2000 },
   },
   {
     id: 'dam', client: 'High Peaks Power', title: 'Parts for the dam', note: 'It leaks a bit. Everyone below is very calm.',
-    route: 'thunderhead', level: 8, cargo: ['container', 'container', 'container', 'girder', 'girder', 'drum', 'drum'], rate: 4.4, ask: 0.55, clause: { kind: 'heavy', value: 4600, pay: 2600 },
+    route: 'thunderhead', level: 8, cargo: ['container', 'container', 'container', 'girder', 'girder', 'drum', 'drum'], rate: 4.4, ask: 0.78, clause: { kind: 'heavy', value: 4600, pay: 2600 },
   },
   {
     id: 'four-founders', client: 'The Summit Founders Society', title: 'The founder ascends', note: 'The last three are at the bottom of something. Fourth time lucky.',
-    route: 'thunderhead', level: 8, cargo: ['statue', 'container', 'container', 'drum', 'drum', 'boat'], rate: 4.4, ask: 0.5, clause: { kind: 'careful', value: 60, pay: 2900 },
+    route: 'thunderhead', level: 8, cargo: ['statue', 'container', 'container', 'drum', 'drum', 'boat'], rate: 2.85, ask: 0.89, clause: { kind: 'careful', value: 60, pay: 2900 },
   },
 
   // Special clients, with cargo that has ideas of its own.
   {
     id: 'zoo', client: 'Valley Zoo', title: 'Do not wake Gerald', note: 'He is asleep. He weighs 220 kg. These facts are related.',
-    route: 'mill-lane', level: 2, cargo: ['bear', 'crate', 'vase', 'crate', 'barrel', 'sofa', 'watermelon'], rate: 1.35, ask: 0.55, clause: { kind: 'careful', value: 75, pay: 130 },
+    route: 'mill-lane', level: 2, cargo: ['bear', 'crate', 'vase', 'crate', 'barrel', 'sofa', 'watermelon'], rate: 1.15, ask: 0.55, clause: { kind: 'careful', value: 75, pay: 130 },
     reply: ['Gerald slept through it, or made a friend. Either is fine.', 'Gerald would like to speak to whoever was driving.'],
   },
   {
@@ -296,7 +296,7 @@ export const CONTRACTS: readonly Contract[] = [
   },
   {
     id: 'wedding', client: 'The Bunt–Pottle wedding', title: 'Three tiers of trouble', note: 'The cake took four days. The marriage took longer.',
-    route: 'mill-lane', level: 3, cargo: ['cake', 'sofa', 'vase', 'crate', 'crate', 'watermelon', 'vase', 'piano'], rate: 1.55, ask: 0.5, clause: { kind: 'careful', value: 80, pay: 240 },
+    route: 'mill-lane', level: 3, cargo: ['cake', 'sofa', 'vase', 'crate', 'crate', 'watermelon', 'vase', 'piano'], rate: 1.3, ask: 0.5, clause: { kind: 'careful', value: 80, pay: 240 },
     reply: ['There was not a dry eye in the house, or a dent in the cake.', 'We cut it with a shovel. It was still lovely.'],
   },
   {
@@ -306,12 +306,12 @@ export const CONTRACTS: readonly Contract[] = [
   },
   {
     id: 'scrapyard', client: 'Magnus Scrap', title: 'Attractive offer', note: 'If you pass any metal on the way, he says keep it. You will not have a choice.',
-    route: 'windmill-ridge', level: 3, cargo: ['magnet', 'barrel', 'barrel', 'fridge', 'barrel', 'crate', 'vase'], rate: 1.5, ask: 0.45, clause: { kind: 'count', value: 5, pay: 220 },
+    route: 'windmill-ridge', level: 3, cargo: ['magnet', 'barrel', 'barrel', 'fridge', 'barrel', 'crate', 'vase'], rate: 1.75, ask: 0.45, clause: { kind: 'count', value: 5, pay: 220 },
     reply: ['Magnificent. That road sign was ours all along.', 'I had hoped for more metal. I always hope for more metal.'],
   },
   {
     id: 'drive-in', client: 'Starlite Drive-In', title: 'Popcorn, unpopped', note: 'They would rather it popped here. The desert would rather it did not wait.',
-    route: 'lowbridge-canyon', level: 4, cargo: ['popcorn', 'popcorn', 'crate', 'vase', 'popcorn', 'barrel', 'fridge', 'popcorn'], rate: 2, ask: 0.5, clause: { kind: 'count', value: 5, pay: 300 },
+    route: 'lowbridge-canyon', level: 4, cargo: ['popcorn', 'popcorn', 'crate', 'vase', 'popcorn', 'barrel', 'fridge', 'popcorn'], rate: 2.7, ask: 0.5, clause: { kind: 'count', value: 5, pay: 300 },
     reply: ['Warm, fluffy and slightly on fire. Five stars.', 'We found your truck by following the popcorn.'],
   },
   {
@@ -321,22 +321,22 @@ export const CONTRACTS: readonly Contract[] = [
   },
   {
     id: 'island-wedding', client: 'Isla Bonanza Weddings', title: 'Something borrowed', note: 'A cake, by sea, in this economy.',
-    route: 'lagoon-run', level: 4, cargo: ['cake', 'sofa', 'popcorn', 'piano', 'vase', 'balloons', 'barrel', 'barrel', 'crate'], rate: 2.2, ask: 0.5, clause: { kind: 'careful', value: 75, pay: 380 },
+    route: 'lagoon-run', level: 4, cargo: ['cake', 'sofa', 'popcorn', 'piano', 'vase', 'balloons', 'barrel', 'barrel', 'crate'], rate: 2.2, ask: 0.59, clause: { kind: 'careful', value: 75, pay: 380 },
     reply: ['The cake outlived the dance floor. Wonderful.', 'The top tier is being served to the turtles.'],
   },
   {
     id: 'aquarium', client: 'The Reef Aquarium', title: 'Fish to the sea', note: 'Yes, they know. No, they do not want to discuss it. Ignore the cat.',
-    route: 'reef-road', level: 6, cargo: ['fishbowl', 'container', 'fishbowl', 'container', 'cat', 'drum', 'statue', 'fishbowl', 'car'], rate: 2.8, ask: 0.5, clause: { kind: 'careful', value: 70, pay: 1400 },
+    route: 'reef-road', level: 6, cargo: ['fishbowl', 'container', 'fishbowl', 'container', 'cat', 'drum', 'statue', 'fishbowl', 'car'], rate: 1.55, ask: 0.9, clause: { kind: 'careful', value: 70, pay: 1400 },
     reply: ['The fish say thank you. The cat says nothing, meaningfully.', 'One of the fish has filed a complaint about the cat.'],
   },
   {
     id: 'balloonist', client: 'Ascent & Daughters', title: 'Coals to Newcastle', note: 'Balloons, by plane. They assure us there is a reason.',
-    route: 'cumulus-hop', level: 7, cargo: ['balloons', 'balloons', 'piano', 'balloons', 'crate', 'cake', 'drum', 'sofa', 'barrel'], rate: 3.8, ask: 0.5, clause: { kind: 'careful', value: 80, pay: 860 },
+    route: 'cumulus-hop', level: 7, cargo: ['balloons', 'balloons', 'piano', 'balloons', 'crate', 'cake', 'drum', 'sofa', 'barrel'], rate: 3.8, ask: 0.84, clause: { kind: 'careful', value: 80, pay: 860 },
     reply: ['Splendid! We are going up in the world. Again.', 'They came down before you did.'],
   },
   {
     id: 'circus-air', client: 'Spindrift Circus', title: 'Gerald takes the plane', note: 'He has a window seat and a cousin. Fly gently.',
-    route: 'jetstream', level: 8, cargo: ['bear', 'container', 'bear', 'car', 'popcorn', 'magnet', 'drum', 'cake', 'drum'], rate: 4, ask: 0.5, clause: { kind: 'careful', value: 75, pay: 2200 },
+    route: 'jetstream', level: 8, cargo: ['bear', 'container', 'bear', 'car', 'popcorn', 'magnet', 'drum', 'cake', 'drum'], rate: 4.8, ask: 0.77, clause: { kind: 'careful', value: 75, pay: 2200 },
     reply: ['Both bears rested, both pilots pale. Perfect.', 'Gerald has asked to go home by boat.'],
   },
 ];
