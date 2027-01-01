@@ -6,15 +6,17 @@ import type { Stat, UpgradeId } from '../company/upgrades';
 import type { VehicleId } from '../config/vehicles';
 import { LOAD_LIMITS } from '../config/cargo';
 import type { DeliveryRecord } from '../save/save';
+import { DEFAULT_KEYS, keyName, type Keys, type Slider } from '../save/settings';
 import type { Route } from '../sim/Route';
 import { clauseText, EMERGENCY_SHARE, loadZone, MODIFIERS, overloadMultiplier, seriousFor, type Clause, type LoadZone, type ModifierId, type Payslip } from '../sim/scoring';
 import type { TripStats } from '../sim/Simulation';
 import { baseNotes, chart, COMPANY_TEMPLATE, fleetTabs, jobCards, money, partCard, regionOf, regionTabs, roadCard, saleCard, upgradeLines } from './companyScreens';
 import { deskPage, deskTabs, type Desk } from './officeScreens';
+import { settingsPage, settingsTabs, sliderWord, type SettingsView } from './settingsScreen';
 import { line as CHEVRON, STAR } from './icons';
 
 export { money };
-export type Screen = 'menu' | 'base' | 'board' | 'workshop' | 'map' | 'settings' | 'name' | 'company' | 'load' | 'drive' | 'paused' | 'finished' | 'delivered';
+export type Screen = 'menu' | 'base' | 'board' | 'workshop' | 'map' | 'settings' | 'name' | 'company' | 'load' | 'drive' | 'paused' | 'finished' | 'delivered' | 'replay';
 
 export interface UiActions {
   /** Open the gates, naming the company first if it's new. */
@@ -46,22 +48,31 @@ export interface UiActions {
   resume(): void;
   restart(): void;
   quit(): void;
-  toggleSound(): void;
   nextQuality(): void;
+  openSettingsTab(id: string): void;
+  toggle(id: string): void;
+  rebind(action: string): void;
+  resetKeys(): void;
+  /** Moves a slider to a new value, 0 to 10. */
+  slide(id: Slider, value: number): void;
+  skipLesson(): void;
+  replay(): void;
 }
 
 const PROMPTS: Record<Device, readonly (readonly [string, string])[]> = {
   keyboard: [
-    ['D', 'Accelerate'],
-    ['A', 'Brake, reverse'],
-    ['W S', 'Tilt in the air'],
-    ['Hold R', 'Restart'],
+    ['{gas}', 'Accelerate'],
+    ['{brake}', 'Brake, reverse'],
+    ['{noseUp} {noseDown}', 'Tilt in the air'],
+    ['{horn}', 'Horn'],
+    ['Hold {restart}', 'Restart'],
     ['Esc', 'Pause'],
   ],
   gamepad: [
     ['RT', 'Accelerate'],
     ['LT', 'Brake, reverse'],
     ['Left stick', 'Tilt in the air'],
+    ['Y', 'Horn'],
     ['Hold View', 'Restart'],
     ['Menu', 'Pause'],
   ],
@@ -75,16 +86,18 @@ const PROMPTS: Record<Device, readonly (readonly [string, string])[]> = {
 
 const FLY_PROMPTS: Record<Device, readonly (readonly [string, string])[]> = {
   keyboard: [
-    ['D', 'More throttle'],
-    ['A', 'Less, then brake'],
-    ['W S', 'Nose up, down'],
-    ['Hold R', 'Restart'],
+    ['{gas}', 'More throttle'],
+    ['{brake}', 'Less, then brake'],
+    ['{noseUp} {noseDown}', 'Nose up, down'],
+    ['{horn}', 'Horn'],
+    ['Hold {restart}', 'Restart'],
     ['Esc', 'Pause'],
   ],
   gamepad: [
     ['RT', 'More throttle'],
     ['LT', 'Less, then brake'],
     ['Left stick', 'Nose up, down'],
+    ['Y', 'Horn'],
     ['Hold View', 'Restart'],
     ['Menu', 'Pause'],
   ],
@@ -111,10 +124,10 @@ export function formatTime(seconds: number): string {
 
 const LOAD_PROMPTS: Record<Device, readonly (readonly [string, string])[]> = {
   keyboard: [
-    ['Mouse', 'Move the crane'],
-    ['Click', 'Grab, let go'],
-    ['Q E', 'Turn'],
-    ['Hold R', 'Start over'],
+    ['Mouse', 'Or {noseUp} {brake} {noseDown} {gas}'],
+    ['Click', 'Or {grab}: grab, let go'],
+    ['{turnLeft} {turnRight}', 'Turn'],
+    ['Hold {restart}', 'Start over'],
   ],
   gamepad: [
     ['Left stick', 'Move the crane'],
@@ -152,11 +165,13 @@ const TEMPLATE = `
     <div class="gap"></div>
     <div class="ticket speed height" data-in="drive" data-id="heightBox"><span class="value" data-id="height">0</span><span class="label">m up</span></div>
     <div class="ticket speed" data-in="drive finished delivered"><span class="value" data-id="speed">0</span><span class="label">km/h</span></div>
-    <button class="depart" data-in="load" data-do="depart"><span data-id="departLabel">Drive off</span><kbd data-id="departKey"></kbd></button>
+    <button class="skip" data-in="load" data-do="skipLesson">Skip the lesson</button>
+    <button class="depart" data-in="load" data-do="depart" data-id="departButton"><span data-id="departLabel">Drive off</span><kbd data-id="departKey"></kbd></button>
     <button class="icon pause" data-in="load drive" data-do="pause" aria-label="Pause">${CHEVRON('M8 5v14M16 5v14')}</button>
   </div>
   <div class="moods" data-in="load drive" aria-hidden="true">${'<div class="mood"><b></b><i></i></div>'.repeat(5)}</div>
   <div class="tag" data-in="load"></div>
+  <div class="marker" data-in="load drive" aria-hidden="true">${CHEVRON('M5 9l7 7 7-7')}</div>
   <div class="warning" data-in="drive" role="alert"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="birds" d="M2 10c3-3 6-2 10 3 4-5 7-6 10-3-4 0-7 3-10 8-3-5-6-8-10-8z"/><path class="plane" d="M2 12.500l6-1.500 5-7h2.200l-2 7H20l2-2.500h1.500L22.200 13l1.300 4.500H22L20 15h-6.800l2 7H13l-5-7-6-1z"/></svg><b></b></div>
   <div class="scale" data-in="load">
     <div class="row"><span class="value" data-id="kg"></span><span class="zone" data-id="zone"></span><span class="value right" data-id="worth"></span></div>
@@ -167,6 +182,7 @@ const TEMPLATE = `
 </div>
 <div class="notes"><p class="hint" role="status"></p><div class="toasts" aria-live="polite"></div></div>
 <div class="gauge" data-for="drive"><span class="label">Throttle</span><i></i><b></b></div>
+<div class="touch" data-for="drive"><div class="pad horn" data-action="horn" role="button" aria-label="Horn">${CHEVRON('M3 10v4h3l9 5V5L6 10zM18.500 9.500a4 4 0 0 1 0 5M8 14.500l1 5')}</div></div>
 <div class="touch flight" data-for="drive">
   <div class="cluster left"><div class="slide stick" data-slide="pitch" role="slider" aria-label="Nose up or down" aria-valuemin="-1" aria-valuemax="1" aria-valuenow="0">${CHEVRON('M5 15l7-7 7 7')}<b></b>${CHEVRON('M5 9l7 7 7-7')}</div></div>
   <div class="cluster right"><div class="slide lever" data-slide="throttle" role="slider" aria-label="Throttle" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><span>Throttle</span><i></i><b></b><em>Brake</em></div></div>
@@ -210,8 +226,9 @@ const TEMPLATE = `
       <button data-do="resume" data-first>Resume</button>
       <button data-do="restart" data-id="restartLabel">Restart</button>
       <button data-do="reload" data-id="reloadLabel">Change the load</button>
-      <button data-do="toggleSound" data-sound></button>
-      <button data-do="nextQuality" data-quality></button>
+      <button data-do="replay">Watch the replay</button>
+      <button data-do="openSettings">Settings</button>
+      <button data-do="skipLesson" data-id="skipLabel">Skip the lesson</button>
       <button data-do="quit" data-id="quitLabel"></button>
     </div>
     <dl class="prompts"></dl>
@@ -229,6 +246,7 @@ const TEMPLATE = `
     </tbody></table>
     <div class="menu">
       <button data-do="restart" data-first data-id="againLabel">Drive again</button>
+      <button data-do="replay">Watch the replay<small data-clip></small></button>
       <button data-do="quit">Back</button>
     </div>
   </div>
@@ -248,9 +266,14 @@ const TEMPLATE = `
         <button data-do="quit" data-first>Back to base</button>
         <button data-do="restart" data-id="sameLoad">Same load again</button>
         <button data-do="reload" data-id="newLoad">New load</button>
+        <button data-do="replay">Watch the replay<small data-clip></small></button>
       </div>
     </div>
   </div>
+</section>
+<section class="screen replay" data-for="replay">
+  <div class="reel"><b>Replay</b><span data-clip></span><div class="bar"><i data-id="reelBar"></i></div></div>
+  <button class="back" data-do="back" data-first>Enough of that</button>
 </section>
 ${COMPANY_TEMPLATE}
 <div class="veil" aria-hidden="true"><b></b><span></span></div>
@@ -284,6 +307,7 @@ export class Ui {
       // A finger still working the brake must not land on the payslip that has just come up.
       if (this.screen === 'delivered' && performance.now() - this.shownAt < 700) return;
       const { do: name, arg = '' } = button.dataset;
+      this.onPress?.(button.getAttribute('aria-disabled') === 'true');
       if (name === 'nameIdea') return this.suggestName();
       (this.actions[name as keyof typeof this.actions] as (arg: string) => void)(arg);
     });
@@ -298,11 +322,55 @@ export class Ui {
       else return;
       e.preventDefault();
     });
+    // Sliders: press or drag anywhere along them.
+    root.addEventListener('pointerdown', (e) => {
+      const el = (e.target as Element).closest<HTMLElement>('[data-slider]');
+      if (!el || e.button !== 0) return;
+      e.preventDefault();
+      el.focus({ preventScroll: true });
+      el.setPointerCapture(e.pointerId);
+      const dial = el.querySelector('.dial') as HTMLElement;
+      const move = (at: PointerEvent): void => {
+        const r = dial.getBoundingClientRect();
+        this.slide(el, Math.round(((at.clientX - r.left) / r.width) * 10));
+      };
+      const end = (): void => {
+        el.removeEventListener('pointermove', move);
+        el.removeEventListener('pointerup', end);
+        el.removeEventListener('pointercancel', end);
+      };
+      move(e);
+      el.addEventListener('pointermove', move);
+      el.addEventListener('pointerup', end);
+      el.addEventListener('pointercancel', end);
+    });
     // Only a mouse that really moves takes the highlight, not one resting where a button turns up.
     root.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch' || (!e.movementX && !e.movementY)) return;
       (e.target as Element).closest<HTMLElement>('.menu button, .dock button, .job, .hand, .swatch')?.focus({ preventScroll: true });
     });
+  }
+
+  /** A button was pressed. True if it wouldn't do anything. */
+  onPress: ((dead: boolean) => void) | null = null;
+  /** The highlight moved. */
+  onMove: (() => void) | null = null;
+
+  private slide(el: HTMLElement, to: number): void {
+    const v = Math.min(Math.max(to, 0), 10);
+    if (v === Number(el.getAttribute('aria-valuenow'))) return;
+    const id = el.dataset.slider as Slider;
+    el.setAttribute('aria-valuenow', String(v));
+    el.setAttribute('aria-valuetext', sliderWord(id, v));
+    el.style.setProperty('--v', String(v / 10));
+    (el.lastElementChild as HTMLElement).textContent = sliderWord(id, v);
+    this.actions.slide(id, v);
+  }
+
+  /** What the keys are called now, for every prompt that mentions one. */
+  keys: Keys = { ...DEFAULT_KEYS };
+  words(text: string): string {
+    return text.replace(/\{(\w+)\}/g, (_, a: string) => keyName(this.keys[a as keyof Keys] ?? ''));
   }
 
   private get nameBox(): HTMLInputElement {
@@ -350,13 +418,14 @@ export class Ui {
 
   /** Moves the focus to the nearest control in that direction, wherever it sits on screen. */
   menu(command: MenuCommand): void {
-    const list = [...this.root.querySelectorAll<HTMLElement>(`.screen[data-for="${this.screen}"] :is(button, input, li[tabindex]):not([hidden])`)];
+    const list = [...this.root.querySelectorAll<HTMLElement>(`.screen[data-for="${this.screen}"] :is(button, input, li[tabindex], [role='slider']):not([hidden], .none)`)];
     if (list.length === 0) return;
     const at = list.indexOf(document.activeElement as HTMLElement);
     const now = list[at];
     if (command === 'accept') return (now ?? list[0])?.click();
     if (command !== 'up' && command !== 'down' && command !== 'left' && command !== 'right') return;
     if (!now) return list[0]?.focus();
+    if (now.dataset.slider && (command === 'left' || command === 'right')) return this.slide(now, Number(now.getAttribute('aria-valuenow')) + (command === 'left' ? -1 : 1));
     const a = now.getBoundingClientRect();
     const flat = command === 'left' || command === 'right';
     const sign = command === 'down' || command === 'right' ? 1 : -1;
@@ -375,6 +444,7 @@ export class Ui {
     // Off the end of a list, go round to the other side.
     if (!best && !flat) best = list[(at + sign + list.length) % list.length];
     best?.focus();
+    if (best) this.onMove?.();
     best?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
@@ -391,7 +461,7 @@ export class Ui {
   prompts(loading: boolean): void {
     this.loading = loading;
     const html = (list: readonly (readonly [string, string])[]): string =>
-      list.map(([key, what]) => `<div><dt>${key}</dt><dd>${what}</dd></div>`).join('');
+      list.map(([key, what]) => `<div><dt>${this.words(key)}</dt><dd>${this.words(what)}</dd></div>`).join('');
     const list = html((loading ? LOAD_PROMPTS : this.craft === 'plane' ? FLY_PROMPTS : PROMPTS)[this.current].map(([key, what]) => [key, this.craft === 'boat' && what === 'Tilt in the air' ? 'Lift, dip the bow' : what] as const));
     this.root.querySelectorAll('.prompts').forEach((el) => (el.innerHTML = list));
     const keys = this.root.querySelector('.keys');
@@ -592,14 +662,41 @@ export class Ui {
       .join('');
   }
 
-  sound(on: boolean): void {
-    this.root.querySelectorAll('[data-sound]').forEach((b) => (b.textContent = on ? 'Sound: on' : 'Sound: off'));
+  settings(v: SettingsView, focus: string | null): void {
+    const page = this.root.querySelector('[data-id="settingsPage"]') as HTMLElement;
+    const at = page.scrollTop;
+    const now = document.activeElement as HTMLElement | null;
+    const { slider, arg, do: what } = now?.dataset ?? {};
+    if (!focus && now && page.contains(now)) focus = slider ? `[data-slider="${slider}"]` : arg ? `[data-do="${what}"][data-arg="${arg}"]` : `[data-do="${what}"]`;
+    this.fill('settingsTabs', settingsTabs(v));
+    this.fill('settingsPage', settingsPage(v));
+    page.scrollTop = at;
+    this.centre('settingsTabs');
+    if (focus) this.refocus(focus);
   }
 
-  quality(setting: string, actual: string): void {
-    const name = (q: string): string => q.charAt(0).toUpperCase() + q.slice(1);
-    const text = setting === 'auto' ? `Auto (${name(actual)})` : name(setting);
-    this.root.querySelectorAll('[data-quality]').forEach((b) => (b.textContent = `Graphics: ${text}`));
+  /** The first delivery has a way out, and fewer numbers. */
+  lesson(on: boolean): void {
+    document.body.classList.toggle('lesson', on);
+    this.root.querySelectorAll<HTMLElement>('[data-do="skipLesson"]').forEach((b) => b.classList.toggle('none', !on));
+    (this.root.querySelector('[data-id="reloadLabel"]') as HTMLElement).classList.toggle('none', on);
+  }
+
+  /** An arrow over whatever the lesson is about. */
+  marker(at: { readonly x: number; readonly y: number } | null): void {
+    const el = this.root.querySelector('.marker') as HTMLElement;
+    el.classList.toggle('on', at !== null);
+    if (at) el.style.transform = `translate(${Math.round(Math.min(Math.max(at.x, 40), window.innerWidth - 40))}px, ${Math.round(Math.max(at.y, 90))}px) translate(-50%, -100%)`;
+  }
+
+  /** Offers the best moment of the trip, if there was one. */
+  clip(title: string | null): void {
+    this.root.querySelectorAll<HTMLElement>('[data-do="replay"]').forEach((b) => (b.hidden = title === null));
+    this.root.querySelectorAll('[data-clip]').forEach((el) => (el.textContent = title ?? ''));
+  }
+
+  reel(share: number): void {
+    this.bar('reelBar', share);
   }
 
   /** What the delivery did for the company. */
@@ -689,10 +786,6 @@ export class Ui {
     this.nameBox.value = name;
   }
 
-  erase(sure: boolean): void {
-    this.text('erase', sure ? 'Really erase everything?' : 'Start a new company');
-  }
-
   /** A title card that hides the work of building another road. */
   veil(title: string, note: string, work: () => void): void {
     const el = this.root.querySelector('.veil') as HTMLElement;
@@ -710,7 +803,7 @@ export class Ui {
 
   records(seconds: number | undefined, c: Company): void {
     this.text('best', seconds === undefined ? '' : `Best time ${formatTime(seconds)}`);
-    this.text('workLabel', c.named ? 'Open the gates' : 'Start a company');
+    this.text('workLabel', !c.named ? 'Start a company' : c.taught ? 'Open the gates' : 'First delivery');
     this.text('record', c.named ? `${c.name}, ${money(c.money)}` : '');
   }
 
@@ -721,7 +814,8 @@ export class Ui {
     this.text('speed', String(Math.round(Math.abs(speed) * 3.6)));
   }
 
-  hint(text: string): void {
+  hint(raw: string): void {
+    const text = this.words(raw);
     if (text === this.hintText) return;
     this.hintText = text;
     const el = this.root.querySelector('.hint');

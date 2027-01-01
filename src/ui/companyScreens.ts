@@ -34,7 +34,7 @@ export const COMPANY_TEMPLATE = `
     <button data-do="openWorkshop">Workshop<small data-id="shopNote"></small></button>
     <button data-do="openMap">Route map<small data-id="mapNote"></small></button>
     <button data-do="openCompany">Company<small data-id="crewNote"></small></button>
-    <button data-do="openSettings">Settings<small>Sound, graphics</small></button>
+    <button data-do="openSettings">Settings<small>Sound, controls</small></button>
     <button data-do="back">Main menu<small>Your company is saved</small></button>
   </nav>
 </section>
@@ -56,17 +56,9 @@ export const COMPANY_TEMPLATE = `
   <header class="bar-top">${BACK('Base')}<h2>Company</h2><button class="back rename" data-do="openName">Change the name</button></header>
   <div class="desk"><div class="tabs" data-id="desks" role="group" aria-label="Company"></div><div class="page" data-id="desk"></div></div>
 </section>
-<section class="screen dim" data-for="settings">
-  <div class="card narrow">
-    <h2>Settings</h2>
-    <div class="menu">
-      <button data-do="toggleSound" data-sound data-first></button>
-      <button data-do="nextQuality" data-quality></button>
-      <button data-do="eraseCompany" data-id="erase">Start a new company</button>
-      <button data-do="back">Back</button>
-    </div>
-    <dl class="prompts"></dl>
-  </div>
+<section class="screen sheet dim options" data-for="settings">
+  <header class="bar-top">${BACK('Back')}<h2>Settings</h2></header>
+  <div class="desk"><div class="tabs" data-id="settingsTabs" role="group" aria-label="Settings"></div><div class="page" data-id="settingsPage"></div></div>
 </section>
 <section class="screen dim" data-for="name">
   <form class="card narrow naming" autocomplete="off">

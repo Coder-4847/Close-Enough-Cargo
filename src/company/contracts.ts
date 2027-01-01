@@ -40,6 +40,12 @@ export interface Contract {
 
 const HOUSE: readonly CargoKind[] = ['piano', 'fridge', 'tyres', 'barrel', 'barrel', 'vase', 'sofa', 'crate', 'crate', 'watermelon', 'watermelon'];
 
+/** The one that teaches. Never on the board. */
+export const FIRST_JOB: Contract = {
+  id: 'first-delivery', client: 'Mrs Pottle', title: 'First delivery', note: 'Anything that arrives is a good start.',
+  route: 'mill-lane', level: 1, cargo: ['barrel', 'watermelon', 'sofa', 'crate', 'crate'], rate: 1, ask: 0.5, clause: { kind: 'count', value: 2, pay: 40 },
+};
+
 export const CONTRACTS: readonly Contract[] = [
   {
     id: 'house-move', client: 'Mrs Pottle', title: 'House move', note: 'Take what fits. She has already bought new curtains.',

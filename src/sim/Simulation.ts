@@ -82,6 +82,8 @@ export class Simulation {
   onLost: ((item: CargoItem) => void) | null = null;
   /** Called with the percent of condition lost in one hit. */
   onDamage: ((item: CargoItem, percent: number) => void) | null = null;
+  /** One thing bumped into another, with the change of speed in m/s. */
+  onKnock: ((item: CargoItem, speed: number) => void) | null = null;
   onStyle: ((id: StyleId) => void) | null = null;
   onSnap: ((item: CargoItem) => void) | null = null;
   phase: Phase = 'driving';
@@ -468,6 +470,7 @@ export class Simulation {
   private settleCargo(): void {
     for (const item of this.cargo) {
       const lost = this.finished ? 0 : item.settle(this.tuning.cargo.damageScale);
+      if (item.knock > 0.7) this.onKnock?.(item, item.knock);
       if (lost > 0) {
         if (item.aboard) this.damageTaken += lost;
         this.onDamage?.(item, lost);

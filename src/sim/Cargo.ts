@@ -150,10 +150,14 @@ export class CargoItem {
     this.hit = Math.max(this.hit, impulse / this.def.mass);
   }
 
+  /** How much harder than lately it was hit in the last step, in m/s. */
+  knock = 0;
+
   /** Turns hits into damage and returns the percent lost this step. */
   settle(scale: number): number {
     const over = (dv: number): number => Math.max(dv - this.def.toughness, 0);
     let lost = 0;
+    this.knock = Math.max(this.hit - this.peak, 0);
     if (this.hit > this.peak) {
       lost = (over(this.hit) - over(this.peak)) * this.def.fragility * scale * this.shield;
       this.peak = this.hit;

@@ -24,6 +24,15 @@ export class TrackedBody {
     this.pa = this.body.getAngle();
   }
 
+  /** Puts it somewhere else by hand, still blending from where it was. */
+  place(x: number, y: number, angle: number): void {
+    this.capture();
+    this.body.setTransform({ x, y }, angle);
+    // Planck winds the angle back to within one turn. Blend the short way round.
+    const now = this.body.getAngle();
+    this.pa = now + Math.atan2(Math.sin(this.pa - now), Math.cos(this.pa - now));
+  }
+
   pose(alpha: number): Pose {
     const p = this.body.getPosition();
     return {
@@ -69,6 +78,11 @@ export class PhysicsWorld {
     const t = new TrackedBody(this.world.createBody(def));
     this.tracked.push(t);
     return t;
+  }
+
+  /** Everything that can be drawn in motion, in the order it was added. */
+  get bodies(): readonly TrackedBody[] {
+    return this.tracked;
   }
 
   /** One stretch of ground. `before` and `after` are its neighbours, so wheels roll over the joins. */

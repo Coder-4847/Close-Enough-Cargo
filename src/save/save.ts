@@ -4,15 +4,15 @@ import { DRIVER_IDS } from '../company/crew';
 import { PAINTS, TRINKETS } from '../company/style';
 import { MAX_LEVEL, NO_UPGRADES, UPGRADE_IDS } from '../company/upgrades';
 import { VEHICLE_IDS } from '../config/vehicles';
-import { QUALITY_SETTINGS, type QualitySetting } from '../render/quality';
+import { newSettings, readSettings, type Settings } from './settings';
 
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 const KEY = 'close-enough-cargo';
 const BACKUP_KEY = `${KEY}.corrupt`;
 
 export interface SaveData {
   version: number;
-  settings: { sound: boolean; quality: QualitySetting };
+  settings: Settings;
   /** Best time in seconds, by route id. */
   bestTimes: Record<string, number>;
   /** Best result by delivery route id. */
@@ -26,7 +26,7 @@ export interface DeliveryRecord {
 }
 
 export const newSave = (): SaveData => ({
-  version: SAVE_VERSION, settings: { sound: true, quality: 'auto' }, bestTimes: {}, deliveries: {}, company: newCompany(),
+  version: SAVE_VERSION, settings: newSettings(), bestTimes: {}, deliveries: {}, company: newCompany(),
 });
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -56,6 +56,8 @@ const migrations: Record<number, (old: Record<string, unknown>) => Record<string
   6: (old) => old,
   // Phase 8 added drivers, awards, paint and the daily job. Everyone starts with none.
   7: (old) => old,
+  // Phase 9 added more settings, and a first delivery that teaches. Anyone who has delivered before doesn't need it.
+  8: (old) => (isRecord(old.company) ? { ...old, company: { ...old.company, taught: old.company.named === true } } : old),
 };
 
 /** Reads any JSON into a valid save. Returns null if it can't be trusted. */
@@ -76,14 +78,7 @@ export function parseSave(text: string): SaveData | null {
   }
   const data = raw as Record<string, unknown>;
   const save = newSave();
-  if (isRecord(data.settings) && typeof data.settings.sound === 'boolean') {
-    save.settings.sound = data.settings.sound;
-  }
-  if (isRecord(data.settings)) {
-    const { quality } = data.settings;
-    const known = QUALITY_SETTINGS.find((q) => q === quality);
-    if (known) save.settings.quality = known;
-  }
+  if (isRecord(data.settings)) save.settings = readSettings(data.settings);
   if (isRecord(data.bestTimes)) {
     for (const [id, time] of Object.entries(data.bestTimes)) {
       if (typeof time === 'number' && Number.isFinite(time) && time > 0) save.bestTimes[id] = time;
@@ -106,6 +101,7 @@ function readCompany(from: Record<string, unknown>, to: Company): void {
     typeof v === 'number' && Number.isFinite(v) ? Math.min(Math.max(Math.round(v), 0), max) : fallback;
   if (typeof from.name === 'string') to.name = cleanName(from.name);
   to.named = from.named === true;
+  to.taught = from.taught === true;
   to.money = whole(from.money, 1e9, to.money);
   to.stars = whole(from.stars, 1e6, to.stars);
   to.reputation = whole(from.reputation, 100, to.reputation);

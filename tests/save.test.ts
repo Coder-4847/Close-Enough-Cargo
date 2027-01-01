@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { newCompany } from '../src/company/company';
 import { NO_UPGRADES } from '../src/company/upgrades';
 import { loadSave, newSave, parseSave, SAVE_VERSION, writeSave } from '../src/save/save';
+import { bind, canBind, DEFAULT_KEYS, keyName, newSettings } from '../src/save/settings';
 import { formatTime } from '../src/ui/Ui';
 
 function memory(initial?: string): { map: Map<string, string>; get: () => Pick<Storage, 'getItem' | 'setItem'> } {
@@ -33,7 +34,7 @@ describe('save', () => {
   it('upgrades a Phase 1 save without losing anything', () => {
     const old = '{"version":1,"settings":{"sound":false},"bestTimes":{"proving-ground":44.5}}';
     expect(parseSave(old)).toEqual({
-      version: SAVE_VERSION, settings: { sound: false, quality: 'auto' }, bestTimes: { 'proving-ground': 44.5 }, deliveries: {}, company: newCompany(),
+      version: SAVE_VERSION, settings: { ...newSettings(), sound: false }, bestTimes: { 'proving-ground': 44.5 }, deliveries: {}, company: newCompany(),
     });
   });
 
@@ -59,7 +60,7 @@ describe('save', () => {
   it('upgrades a Phase 2 save and ignores unknown graphics settings', () => {
     const old = '{"version":2,"settings":{"sound":false},"bestTimes":{"a":9},"deliveries":{"mill-lane":{"pay":634,"stars":2}}}';
     expect(parseSave(old)).toEqual({
-      version: SAVE_VERSION, settings: { sound: false, quality: 'auto' }, bestTimes: { a: 9 }, deliveries: { 'mill-lane': { pay: 634, stars: 2 } },
+      version: SAVE_VERSION, settings: { ...newSettings(), sound: false }, bestTimes: { a: 9 }, deliveries: { 'mill-lane': { pay: 634, stars: 2 } },
       // Past work is paid for.
       company: { ...newCompany(), money: 634, stars: 2, trips: 1 },
     });
@@ -108,5 +109,33 @@ describe('formatTime', () => {
   it('never shows sixty seconds', () => {
     expect(formatTime(59.96)).toBe('1:00.0');
     expect(formatTime(75.34)).toBe('1:15.3');
+  });
+});
+
+describe('settings', () => {
+  it('keeps good values and repairs the rest', () => {
+    const save = newSave();
+    const raw = JSON.parse(JSON.stringify(save));
+    Object.assign(raw.settings, { music: 99, effects: 'loud', engine: 2.4, latch: true, calm: 'yes', keys: { gas: 'KeyP', horn: 'KeyP' } });
+    const { settings } = parseSave(JSON.stringify(raw))!;
+    expect(settings).toMatchObject({ music: 10, effects: 8, engine: 2, latch: true, calm: false });
+    expect(settings.keys).toEqual(DEFAULT_KEYS);
+  });
+
+  it('swaps keys instead of leaving an action without one', () => {
+    const keys = { ...DEFAULT_KEYS };
+    expect(bind(keys, 'gas', 'KeyA')).toBe(true);
+    expect(keys).toMatchObject({ gas: 'KeyA', brake: 'KeyD' });
+    expect(bind(keys, 'gas', 'Escape')).toBe(false);
+    expect(bind(keys, 'horn', 'F5')).toBe(false);
+    expect(keys.gas).toBe('KeyA');
+    expect(canBind('ShiftLeft')).toBe(true);
+    expect([keyName('KeyH'), keyName('Digit4'), keyName('ShiftLeft')]).toEqual(['H', '4', 'Left Shift']);
+  });
+
+  it('does not teach a company that was already running', () => {
+    const old = (named: boolean): string => JSON.stringify({ version: 8, settings: { sound: true, quality: 'high' }, bestTimes: {}, deliveries: {}, company: { ...newCompany(), named, taught: undefined } });
+    expect(parseSave(old(true))!.company.taught).toBe(true);
+    expect(parseSave(old(false))!.company.taught).toBe(false);
   });
 });

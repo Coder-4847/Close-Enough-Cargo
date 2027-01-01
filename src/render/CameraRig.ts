@@ -24,6 +24,11 @@ export class CameraRig {
   private now: CameraState = { x: 0, y: 0, distance: 25, dip: 0, look: 0 };
   private before: CameraState = { ...this.now };
   private dipVelocity = 0;
+  /** How much of the shaking gets through. 1 is the usual amount. */
+  shake = 1;
+  /** A hard knock rattles the camera for a moment. */
+  private rattle = 0;
+  private clock = 0;
   /** 0 just after leaving the yard, 1 once the camera has caught up. */
   private settled = 0;
   aspect = 16 / 9;
@@ -43,6 +48,7 @@ export class CameraRig {
   snap(sim: Simulation): void {
     const p = sim.truck.chassis.body.getPosition();
     this.dipVelocity = 0;
+    this.rattle = 0;
     this.settled = 1;
     this.now = { x: p.x, y: p.y, distance: sim.tuning.camera.distance, dip: 0, look: 0 };
     if (sim.phase === 'loading') this.now = this.yardFrame(sim);
@@ -50,7 +56,8 @@ export class CameraRig {
   }
 
   land(impact: number, sim: Simulation): void {
-    this.dipVelocity -= Math.min(impact, 16) * sim.tuning.camera.landingDip * 2.2;
+    this.dipVelocity -= Math.min(impact, 16) * sim.tuning.camera.landingDip * 2.2 * this.shake;
+    this.rattle = Math.max(this.rattle, Math.min(Math.max(impact - 6, 0) / 9, 1));
   }
 
   /** The whole yard and the crane rail, whatever the screen shape. */
@@ -84,6 +91,8 @@ export class CameraRig {
   step(sim: Simulation): void {
     const t = sim.tuning.camera;
     this.before = { ...this.now };
+    this.clock += STEP_DT;
+    this.rattle *= 1 - STEP_DT * 5.5;
     if (sim.phase === 'loading') {
       this.settled = 0;
       const f = this.yardFrame(sim);
@@ -126,10 +135,10 @@ export class CameraRig {
   view(alpha: number): CameraState {
     const mix = (a: number, b: number): number => a + (b - a) * alpha;
     return {
-      x: mix(this.before.x + this.before.look, this.now.x + this.now.look),
+      x: mix(this.before.x + this.before.look, this.now.x + this.now.look) + Math.sin(this.clock * 71) * this.rattle * this.shake * 0.085,
       y: mix(this.before.y, this.now.y),
       distance: mix(this.before.distance, this.now.distance),
-      dip: mix(this.before.dip, this.now.dip),
+      dip: mix(this.before.dip, this.now.dip) + Math.sin(this.clock * 83 + 1) * this.rattle * this.shake * 0.1,
       look: this.now.look,
     };
   }

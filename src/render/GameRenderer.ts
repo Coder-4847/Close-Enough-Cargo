@@ -259,6 +259,20 @@ export class GameRenderer {
     this.rig.followHook = on;
   }
 
+  /** 0 stops the camera shaking. 1 is the usual amount. */
+  set shake(amount: number) {
+    this.rig.shake = amount;
+  }
+
+  /** Cuts straight to wherever things are now. `close` moves the camera in for a replay. */
+  cut(sim: Simulation, close: boolean): void {
+    this.closeness = close ? 0.7 : 1;
+    this.rig.snap(sim);
+  }
+  private closeness = 1;
+  /** Menus cut instead of gliding. */
+  calm = false;
+
   /** Share of each half of the screen that thumbs cover. */
   set thumbs(share: number) {
     this.rig.thumbs = share;
@@ -320,7 +334,7 @@ export class GameRenderer {
     }
     this.mood.biome = sim.route.delivery?.biome ?? (sim.route.sea ? 'coral' : 'valley');
     this.cargo.reset(sim.cargo);
-    this.rig.snap(sim);
+    this.cut(sim, false);
     this.particles.clear();
     this.chunks.clear();
     this.skids.clear();
@@ -588,7 +602,7 @@ export class GameRenderer {
   }
 
   private framed<V extends { x: number; y: number; distance: number }>(view: V, dt: number): V {
-    const ease = 1 - Math.exp(-5 * dt);
+    const ease = this.calm ? 1 : 1 - Math.exp(-5 * dt);
     this.focusing += ((this.focus ? 1 : 0) - this.focusing) * ease;
     if (this.focus) for (const k of ['x', 'y', 'distance'] as const) this.lastFocus[k] += (this.focus[k] - this.lastFocus[k]) * ease;
     if (this.focusing < 0.001) return view;
@@ -619,11 +633,11 @@ export class GameRenderer {
     const view = this.framed(this.rig.view(alpha), dt);
     // Narrow screens pull back so the same stretch of road stays visible.
     const fit = sim.phase === 'loading' ? 1 : Math.max(1, 1.55 / this.camera.aspect);
-    const distance = view.distance * fit;
+    const distance = view.distance * fit * this.closeness;
     const width = 2 * distance * Math.tan((FOV * Math.PI) / 360) * this.camera.aspect;
     this.shift += (this.menuShift - this.shift) * (1 - Math.exp(-6 * dt));
     const lookX = view.x - this.shift * width;
-    const lookY = view.y + LOOK_LIFT + view.dip;
+    const lookY = view.y + LOOK_LIFT * (this.closeness < 1 ? 0.35 : 1) + view.dip;
     this.camera.position.set(lookX, lookY + this.tuning.camera.height * Math.min(distance / 20, 1), distance);
     this.camera.lookAt(lookX, lookY, 0);
     const kind = sim.job?.modifier;

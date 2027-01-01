@@ -7,6 +7,8 @@ export interface Company {
   name: string;
   /** False until the owner has picked a name. */
   named: boolean;
+  /** Has finished, or skipped, the first delivery. */
+  taught: boolean;
   money: number;
   /** Every star ever earned. Levels come from this. */
   stars: number;
@@ -34,7 +36,7 @@ export interface Company {
 export const DEFAULT_NAME = 'Close Enough Cargo';
 export const MAX_NAME = 20;
 export const newCompany = (): Company => ({
-  name: DEFAULT_NAME, named: false, money: 0, stars: 0, reputation: 40, trips: 0, fleet: { pickup: { ...NO_UPGRADES } }, vehicle: 'pickup',
+  name: DEFAULT_NAME, named: false, taught: false, money: 0, stars: 0, reputation: 40, trips: 0, fleet: { pickup: { ...NO_UPGRADES } }, vehicle: 'pickup',
   crew: [], paidAt: 0, awards: [], paint: 'factory', trinket: 'none', wardrobe: [], daily: '', dailies: 0,
 });
 

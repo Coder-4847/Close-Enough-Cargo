@@ -1,22 +1,14 @@
 import type { CraneInput } from '../sim/Crane';
+import { DEFAULT_KEYS, KEY_ACTIONS, type KeyAction, type Keys } from '../save/settings';
 import type { DriveInput } from '../sim/Truck';
 
 export type Device = 'keyboard' | 'gamepad' | 'touch';
-export type Action = 'gas' | 'brake' | 'noseUp' | 'noseDown' | 'restart' | 'grab' | 'turnLeft' | 'turnRight';
+export type Action = KeyAction;
 export type Mode = 'menu' | 'load' | 'drive';
 export type MenuCommand = 'up' | 'down' | 'left' | 'right' | 'accept' | 'back' | 'pause' | 'depart';
 
-/** Kept as data so keys can be remapped later. */
-export const KEY_BINDINGS: Record<Action, readonly string[]> = {
-  gas: ['KeyD', 'ArrowRight'],
-  brake: ['KeyA', 'ArrowLeft'],
-  noseUp: ['KeyW', 'ArrowUp'],
-  noseDown: ['KeyS', 'ArrowDown'],
-  restart: ['KeyR'],
-  grab: ['Space'],
-  turnLeft: ['KeyQ'],
-  turnRight: ['KeyE'],
-};
+/** These work whatever the other keys are set to. */
+const ALWAYS: Partial<Record<Action, string>> = { gas: 'ArrowRight', brake: 'ArrowLeft', noseUp: 'ArrowUp', noseDown: 'ArrowDown' };
 
 const MENU_KEYS: Record<string, MenuCommand> = {
   ArrowUp: 'up',
@@ -33,7 +25,7 @@ const MENU_KEYS: Record<string, MenuCommand> = {
 };
 
 /** Standard-mapping gamepad button numbers. */
-const PAD = { a: 0, b: 1, x: 2, lb: 4, rb: 5, lt: 6, rt: 7, view: 8, menu: 9, up: 12, down: 13, left: 14, right: 15 } as const;
+const PAD = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, view: 8, menu: 9, up: 12, down: 13, left: 14, right: 15 } as const;
 const DEAD_ZONE = 0.18;
 /** Physics steps before a held turn button repeats, and between repeats. */
 const TURN_DELAY = 42;
@@ -50,6 +42,17 @@ export class InputManager {
   device: Device;
   onDevice: ((d: Device) => void) | null = null;
   onMenu: ((c: MenuCommand) => void) | null = null;
+  onHorn: (() => void) | null = null;
+  /** Any key, tap or button at all. */
+  onTouched: (() => void) | null = null;
+  /** Which key does what. */
+  bindings: Keys = { ...DEFAULT_KEYS };
+  /** One press of the accelerator keeps it down. */
+  latch = false;
+  private latched = false;
+  private triggerDown = false;
+  /** While set, the next key goes here instead of to the game. Null means never mind. */
+  capture: ((code: string | null) => void) | null = null;
   /** What the same keys and buttons mean right now. */
   mode: Mode = 'menu';
   /** Turns a screen position into game metres. Set by the game. */
@@ -133,6 +136,8 @@ export class InputManager {
 
   /** One-shot actions, remembered until the next physics step picks them up. */
   private press(action: Action): void {
+    if (action === 'horn' && this.mode !== 'menu') this.onHorn?.();
+    if (action === 'gas' && this.mode === 'drive') this.latched = this.latch && !this.latched;
     if (this.mode !== 'load') return;
     if (action === 'grab') this.grabPending = true;
     else if (action === 'turnLeft') this.turnPending++;
@@ -178,20 +183,29 @@ export class InputManager {
     // Leave browser shortcuts and the debug sliders alone.
     if (e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
     this.setDevice('keyboard');
+    if (this.capture) {
+      e.preventDefault();
+      if (!e.repeat) this.capture(e.code === 'Escape' ? null : e.code);
+      return;
+    }
     const command = MENU_KEYS[e.code];
-    if (command) {
+    if (command || (this.mode !== 'menu' && KEY_ACTIONS.some((a) => this.bound(a, e.code)))) {
       e.preventDefault();
       if (!e.repeat) {
-        if (this.mode === 'menu' || command === 'pause') this.onMenu?.(command);
+        if (command && (this.mode === 'menu' || command === 'pause')) this.onMenu?.(command);
         else if (this.mode === 'load' && e.code === 'Enter') this.onMenu?.('depart');
       }
     }
     if (!e.repeat) {
-      for (const a of ['grab', 'turnLeft', 'turnRight'] as const) {
-        if (KEY_BINDINGS[a].includes(e.code)) this.press(a);
+      for (const a of ['grab', 'turnLeft', 'turnRight', 'horn', 'gas'] as const) {
+        if (this.bound(a, e.code)) this.press(a);
       }
     }
     this.keys.add(e.code);
+  }
+
+  private bound(action: Action, code: string): boolean {
+    return this.bindings[action] === code || ALWAYS[action] === code;
   }
 
   private setDevice(d: Device): void {
@@ -288,6 +302,7 @@ export class InputManager {
     this.nudge = { x: 0, y: 0 };
     this.grabPending = false;
     this.turnPending = 0;
+    this.latched = false;
     document.querySelectorAll('[data-action].held').forEach((el) => el.classList.remove('held'));
   }
 
@@ -300,6 +315,7 @@ export class InputManager {
       if (active) {
         this.padIndex = p.index;
         this.setDevice('gamepad');
+        this.onTouched?.();
       }
       if (!best || p.index === this.padIndex) best = p;
     }
@@ -314,6 +330,7 @@ export class InputManager {
       const [x = 0, y = 0] = pad.axes;
       const down = (i: number): boolean => pad.buttons[i]?.pressed ?? false;
       if (down(PAD.menu)) held.add('pause');
+      if (down(PAD.y) && this.mode !== 'menu') held.add('do:horn');
       if (this.mode === 'load') {
         if (down(PAD.x)) held.add('depart');
         for (const [i, a] of [[PAD.a, 'grab'], [PAD.lb, 'turnLeft'], [PAD.rb, 'turnRight']] as const) {
@@ -334,13 +351,17 @@ export class InputManager {
     if (pad?.buttons[PAD.a]?.pressed) held.add('do:grab').add('accept');
     for (const c of held) {
       if (previous.has(c)) continue;
+      if (this.capture) {
+        this.capture(null);
+        return;
+      }
       if (c.startsWith('do:')) this.press(c.slice(3) as Action);
       else if (c !== 'accept' || this.mode === 'menu') this.onMenu?.(c as MenuCommand);
     }
   }
 
   private held(action: Action): boolean {
-    if (KEY_BINDINGS[action].some((k) => this.keys.has(k))) return true;
+    if (this.keys.has(this.bindings[action]) || this.keys.has(ALWAYS[action] ?? '')) return true;
     for (const a of this.touch.values()) if (a === action) return true;
     return false;
   }
@@ -353,9 +374,14 @@ export class InputManager {
     const y = deadZone(pad?.axes[1] ?? 0);
     const stick = -(Math.abs(x) > Math.abs(y) ? x : y);
     const keys = (this.held('noseUp') ? 1 : 0) - (this.held('noseDown') ? 1 : 0);
+    const pulled = trigger(PAD.rt) > 0.3;
+    if (pulled && !this.triggerDown) this.press('gas');
+    this.triggerDown = pulled;
+    const brake = Math.max(this.held('brake') ? 1 : 0, trigger(PAD.lt));
+    if (brake > 0.1 || !this.latch) this.latched = false;
     return {
-      gas: Math.max(this.held('gas') ? 1 : 0, trigger(PAD.rt)),
-      brake: Math.max(this.held('brake') ? 1 : 0, trigger(PAD.lt)),
+      gas: this.latch ? (this.latched ? 1 : 0) : Math.max(this.held('gas') ? 1 : 0, trigger(PAD.rt)),
+      brake,
       tilt: keys !== 0 ? keys : this.pitch !== 0 ? this.pitch : stick,
       lever: this.lever,
     };

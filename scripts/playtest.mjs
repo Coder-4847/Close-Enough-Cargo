@@ -1,5 +1,5 @@
 // Plays the built game in a real browser: node scripts/playtest.mjs [url] [outDir] [scenario,...]
-// Scenarios: keyboard, route, phone, controller, debug, delivery, company, phoneload, padload, graphics, flatbed, lorry, phonelorry, coaster, barge, phoneboat, padboat, prop, heavy, phoneplane, padplane, strange, daily. Run them as separate processes to save time.
+// Scenarios: keyboard, route, phone, controller, debug, delivery, company, phoneload, padload, graphics, flatbed, lorry, phonelorry, coaster, barge, phoneboat, padboat, prop, heavy, phoneplane, padplane, strange, daily, solokeys, solopad, solotouch, options. Run them as separate processes to save time.
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
@@ -321,8 +321,14 @@ const mouseCrane = (page) => {
 if (wants('delivery')) {
   const page = await open('?debug&quality=low&fast', desktop);
   await hideDebug(page);
-  // Start, name, base, board, first job: five presses of Enter.
-  for (const screen of ['name', 'base', 'board', 'load']) {
+  // Start, name, and straight into the first delivery. Skip that, then base, board, first job.
+  for (const screen of ['name', 'load']) {
+    await page.keyboard.press('Enter');
+    await arrive(page, screen);
+  }
+  await page.click('.skip');
+  await arrive(page, 'base');
+  for (const screen of ['board', 'load']) {
     await page.keyboard.press('Enter');
     await arrive(page, screen);
   }
@@ -554,8 +560,8 @@ const touchCrane = async (page) => {
 if (wants('phoneload')) {
   const page = await open('?debug&quality=low&fast', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   await hideDebug(page);
-  for (const [button, screen] of [['[data-do=work]', 'name'], ['[type=submit]', 'base'], ['[data-do=openBoard]', 'board'], ['.job', 'load']]) {
-    await page.tap(`.screen.on ${button} >> nth=0`);
+  for (const [button, screen] of [['.screen.on [data-do=work]', 'name'], ['.screen.on [type=submit]', 'load'], ['.skip', 'base'], ['.screen.on [data-do=openBoard]', 'board'], ['.screen.on .job', 'load']]) {
+    await page.tap(`${button} >> nth=0`);
     await arrive(page, screen);
   }
   await page.waitForTimeout(700);
@@ -621,7 +627,13 @@ if (wants('padload')) {
   check('controller can pick a name', (await page.inputValue('[data-id=nameInput]')) !== 'Close Enough Cargo', await page.inputValue('[data-id=nameInput]'));
   await press(12);
   await press(0);
+  await arrive(page, 'load');
+  // Out of the first delivery by way of the pause menu.
+  await press(9);
+  await press(12);
+  await press(0);
   await arrive(page, 'base');
+  check('leaving the first delivery skips the lesson', await page.evaluate(() => window.__game.company.taught));
   // Right to the workshop, B back out, left to contracts.
   await press(15);
   await press(0);
@@ -1033,8 +1045,10 @@ if (wants('graphics')) {
   const page = await open('?debug', desktop);
   const settings = () => page.click('.screen.on [data-do=openSettings]');
   await settings();
+  const picture = () => page.click('.screen.on [data-arg=picture]');
+  await picture();
   const level = () => page.evaluate(() => window.__game.renderer.qualityName);
-  const button = page.locator('.screen[data-for="settings"] [data-quality]');
+  const button = page.locator('.screen[data-for="settings"] [data-do=nextQuality]');
   for (const name of ['low', 'medium', 'high', 'ultra']) {
     await button.click();
     await page.waitForTimeout(100);
@@ -1045,6 +1059,7 @@ if (wants('graphics')) {
   await page.waitForFunction(() => window.__game);
   check('graphics choice is kept', (await level()) === 'ultra');
   await settings();
+  await picture();
   await button.click();
   check('graphics back to auto', (await button.textContent()).includes('Auto'));
   await page.waitForFunction(() => window.__game.renderer.qualityName === 'low', null, { timeout: 60000 });
@@ -1139,6 +1154,276 @@ if (wants('daily')) {
     check('the board is back to three after a refresh', await page.evaluate(() => window.__game.jobs().length === 3 && !window.__game.jobs().some((j) => j.day)));
     await page.context().close();
   }
+}
+
+// The whole game from the first screen with nothing but one kind of input: name, lesson, trip, replay, pay, shop, settings, next job.
+const soloists = {
+  async solokeys(page) {
+    const tap = async (k) => { await page.keyboard.press(k); await page.waitForTimeout(90); };
+    const held = {};
+    const hold = async (k, on) => {
+      if (!!held[k] === on) return;
+      held[k] = on;
+      await (on ? page.keyboard.down(k) : page.keyboard.up(k));
+    };
+    return {
+      words: 'Space', move: (d) => tap(`Arrow${d}`), accept: () => tap('Enter'), back: () => tap('Escape'), pause: () => tap('Escape'),
+      push: async (x, y) => { await hold('d', x > 0); await hold('a', x < 0); await hold('w', y > 0); await hold('s', y < 0); },
+      grab: () => tap('Space'), leave: () => tap('Enter'), horn: () => tap('h'), pedals: keys(page),
+    };
+  },
+  async solopad(page) {
+    await page.evaluate(() => {
+      const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
+      const pad = { index: 0, id: 'test', connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons };
+      window.__pad = (i, value) => Object.assign(buttons[i], { pressed: value > 0.1, value });
+      window.__stick = (x, y) => { pad.axes[0] = x; pad.axes[1] = y; };
+      navigator.getGamepads = () => [pad];
+    });
+    const set = (i, v) => page.evaluate(([b, n]) => window.__pad(b, n), [i, v]);
+    const tap = async (i) => { await set(i, 1); await page.waitForTimeout(150); await set(i, 0); await page.waitForTimeout(150); };
+    const pedal = { gas: 7, brake: 6 };
+    return {
+      words: 'stick', move: (d) => tap({ Up: 12, Down: 13, Left: 14, Right: 15 }[d]), accept: () => tap(0), back: () => tap(1), pause: () => tap(9),
+      push: (x, y) => page.evaluate(([a, b]) => window.__stick(a, b), [x * 0.6, -y * 0.6]),
+      grab: () => tap(0), leave: () => tap(2), horn: () => tap(3), pedals: [(k) => set(pedal[k], 1), (k) => set(pedal[k], 0)],
+    };
+  },
+  async solotouch(page) {
+    const cdp = await page.context().newCDPSession(page);
+    const fingers = new Map();
+    const send = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...fingers.values()] });
+    const press = async (k, on) => {
+      const b = await page.locator(`[data-action=${k}]`).boundingBox().catch(() => null);
+      if (on && !b) return;
+      if (on) fingers.set(k, { x: b.x + b.width / 2, y: b.y + b.height / 2, id: k === 'gas' ? 1 : 2 });
+      else fingers.delete(k);
+      await send(on ? 'touchStart' : 'touchEnd');
+    };
+    return {
+      words: 'Drag', tap: (sel) => page.tap(`${sel} >> nth=0`), pause: () => page.tap('.pause'), drag: await touchCrane(page).catch(() => null),
+      grab: () => page.tap('[data-action=grab]'), leave: () => page.tap('.depart'), horn: () => page.tap('[data-action=horn]'), pedals: [(k) => press(k, true), (k) => press(k, false)],
+    };
+  },
+};
+for (const [name, build] of Object.entries(soloists)) {
+  if (!wants(name)) continue;
+  const touch = name === 'solotouch';
+  const page = await open('?debug&quality=low&fast', touch ? { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : desktop);
+  await hideDebug(page);
+  const me = await build(page);
+  /** Walks the highlight to a control and presses it, or just taps it. */
+  const pick = async (sel, act = true) => {
+    const full = `.screen.on ${sel}`;
+    if (touch) return act ? me.tap(full) : undefined;
+    for (let n = 0; n < 30; n++) {
+      const to = await page.evaluate((q) => {
+        const goal = document.querySelector(q);
+        const now = document.activeElement;
+        if (!goal) return 'missing';
+        if (goal === now) return 'here';
+        const a = now.getBoundingClientRect();
+        const b = goal.getBoundingClientRect();
+        const dx = b.left + b.width / 2 - a.left - a.width / 2;
+        const dy = b.top + b.height / 2 - a.top - a.height / 2;
+        const across = b.top < a.bottom && b.bottom > a.top;
+        return across ? (dx > 0 ? 'Right' : 'Left') : dy > 0 ? 'Down' : 'Up';
+      }, full);
+      if (to === 'here') return act ? me.accept() : undefined;
+      if (to === 'missing') throw new Error(`${sel} is not on this screen`);
+      const before = await page.evaluateHandle(() => document.activeElement);
+      await me.move(to);
+      // Nothing that way: step sideways.
+      if (await page.evaluate((b) => b === document.activeElement, before)) await me.move(to === 'Up' || to === 'Down' ? (n % 2 ? 'Left' : 'Right') : n % 2 ? 'Up' : 'Down');
+    }
+    throw new Error(`Could not reach ${sel}`);
+  };
+  const steer = async (label, target) => {
+    if (touch) return me.drag(label, target);
+    const end = Date.now() + 40000;
+    while (Date.now() < end) {
+      const s = await yard(page);
+      const d = target(s);
+      if (Math.hypot(d.x, d.y) < 0.2 && s.swing < 0.3) break;
+      const c = (v) => (Math.abs(v) < 0.1 ? 0 : Math.sign(v));
+      // All or nothing, so dab at it when it's close.
+      await me.push(c(d.x), c(d.y));
+      await page.waitForTimeout(Math.hypot(d.x, d.y) < 0.8 ? 30 : 90);
+      if (Math.hypot(d.x, d.y) < 0.8) { await me.push(0, 0); await page.waitForTimeout(130); }
+    }
+    await me.push(0, 0);
+  };
+  const load = async (index, x) => {
+    const item = (await yard(page)).items[index];
+    await steer('over', (s) => ({ x: item.x - s.hook.x, y: item.y + 1.4 - s.hook.y }));
+    await steer('reach', (s) => ({ x: item.x - s.hook.x, y: item.y + 0.6 - s.hook.y }));
+    await me.grab();
+    await until(page, (s) => s.held === item.kind, 15000);
+    await steer('up', (s) => ({ x: 0, y: 4.2 - s.items[index].y }));
+    await steer('across', (s) => ({ x: x - s.items[index].x, y: 0 }));
+    await steer('down', (s) => ({ x: 0, y: s.landing ? s.landing.y + 0.06 - s.items[index].y : 0 }));
+    await me.grab();
+    await until(page, (s) => s.held === null, 15000);
+    await page.waitForTimeout(500);
+  };
+  const lesson = () => page.evaluate(() => [document.querySelector('.hint').textContent, document.querySelector('.marker').classList.contains('on')]);
+
+  await pick('[data-do=work]');
+  await arrive(page, 'name');
+  await pick('[type=submit]');
+  await arrive(page, 'load');
+  await page.waitForTimeout(900);
+  if (touch) me.drag = await touchCrane(page);
+  const [words, arrow] = await lesson();
+  check('the first delivery starts by itself and points at something', arrow && words.includes(me.words), words);
+  await shot(page, `200-${name}-yard`);
+  await load(4, -0.95);
+  check('then asks for one more', (await lesson())[0].startsWith('One more'), (await lesson())[0]);
+  await load(3, -2.0);
+  check('and says when to go', (await lesson())[0].startsWith('Good enough'), (await lesson())[0]);
+  await page.evaluate(() => {
+    const { fx } = window.__game.sound;
+    const was = fx.horn.bind(fx);
+    window.__toots = 0;
+    fx.horn = (v) => { window.__toots++; was(v); };
+  });
+  await me.leave();
+  await arrive(page, 'drive');
+  await me.horn();
+  await page.waitForTimeout(200);
+  check('the horn sounds', (await page.evaluate(() => window.__toots)) === 1);
+  await shot(page, `201-${name}-drive`);
+  await me.pause();
+  await arrive(page, 'paused');
+  await pick('[data-do=resume]');
+  await arrive(page, 'drive');
+  await driveKeys(page, ...me.pedals, [[300, `202-${name}-road`]]);
+  await page.waitForTimeout(1900);
+  await shot(page, `203-${name}-paid`);
+  check('the first delivery is paid', await page.evaluate(() => window.__game.screen === 'delivered' && window.__game.sim.result.total > 50 && window.__game.company.taught));
+  // There is always something to watch: if the trip was quiet, say so and carry on.
+  if (await page.evaluate(() => window.__game.clip !== null)) {
+    const before = await page.evaluate(() => window.__game.sim.truck.chassis.body.getPosition().x);
+    await pick('[data-do=replay]');
+    await arrive(page, 'replay');
+    await page.waitForTimeout(700);
+    await shot(page, `204-${name}-replay`);
+    await pick('[data-do=back]');
+    await arrive(page, 'delivered');
+    check('the replay plays and puts the truck back', Math.abs((await page.evaluate(() => window.__game.sim.truck.chassis.body.getPosition().x)) - before) < 0.05);
+    await page.waitForTimeout(800);
+  } else check('a quiet trip offers no replay', !(await page.isVisible('.screen.on [data-do=replay]')));
+  await pick('[data-do=quit]');
+  await arrive(page, 'base');
+  await pick('[data-do=openWorkshop]');
+  await arrive(page, 'workshop');
+  await pick('[data-do=testDrive]', false);
+  if (touch) await me.tap('.screen.on .back');
+  else await me.back();
+  await arrive(page, 'base');
+  await pick('[data-do=openSettings]');
+  await arrive(page, 'settings');
+  if (touch) {
+    const b = await page.locator('[data-slider=music] .dial').boundingBox();
+    await page.touchscreen.tap(b.x + b.width * 0.3, b.y + b.height / 2);
+  } else {
+    await pick('[data-slider=music]', false);
+    for (let i = 0; i < 3; i++) await me.move('Left');
+  }
+  check('the music slider slides', (await page.evaluate(() => window.__game.settings.music)) === 3);
+  for (const tab of ['picture', 'controls', 'keys', 'company']) {
+    await pick(`[data-arg=${tab}]`);
+    await page.waitForTimeout(200);
+    await shot(page, `205-${name}-${tab}`);
+  }
+  await pick('.back');
+  await arrive(page, 'base');
+  await pick('[data-do=openBoard]');
+  await arrive(page, 'board');
+  await pick('.job');
+  await arrive(page, 'load');
+  check('the next job comes without a lesson', !(await page.isVisible('.skip')));
+  await me.pause();
+  await arrive(page, 'paused');
+  await pick('[data-do=quit]');
+  await arrive(page, 'base');
+  await page.context().close();
+}
+
+// Settings that change how it plays: keys, latch, slow motion, text, motion.
+if (wants('options')) {
+  const page = await openWith(fleetSave(12, 900, ['pickup']), desktop);
+  const click = (sel) => page.click(`.screen.on ${sel} >> nth=0`);
+  const set = () => page.evaluate(() => window.__game.settings);
+  await click('[data-do=openSettings]');
+  await click('[data-arg=keys]');
+  await click('[data-arg=gas]');
+  await page.keyboard.press('Escape');
+  check('Escape leaves a key alone', (await set()).keys.gas === 'KeyD' && (await state(page)).screen === 'settings');
+  await click('[data-arg=gas]');
+  await page.keyboard.press('a');
+  check('two actions swap keys', (await set()).keys.gas === 'KeyA' && (await set()).keys.brake === 'KeyD');
+  await click('[data-arg=controls]');
+  await click('[data-arg=latch]');
+  await click('[data-arg=picture]');
+  await click('[data-arg=largeText]');
+  await page.waitForTimeout(200);
+  await shot(page, '210-large');
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await page.waitForFunction(() => window.__game);
+  await hideDebug(page);
+  check('settings outlive a refresh', (await set()).latch && (await set()).largeText && (await set()).keys.gas === 'KeyA');
+  await page.evaluate(() => window.__game.play('house-move'));
+  await arrive(page, 'load');
+  await page.evaluate(() => {
+    const { sim } = window.__game;
+    const at = sim.truck.deck.body.getWorldPoint({ x: -1.1, y: 0.75 });
+    sim.cargo[1].body.setTransform(at, 0);
+  });
+  await page.waitForTimeout(700);
+  await page.keyboard.press('Enter');
+  await arrive(page, 'drive');
+  await page.waitForTimeout(300);
+  check('hints use the new key', (await page.textContent('.hint')).includes('Hold A to drive'), await page.textContent('.hint'));
+  await page.keyboard.press('a');
+  await page.waitForTimeout(900);
+  const gas = () => page.evaluate(() => window.__game.sim.truck.throttle);
+  check('one press keeps the gas on', (await gas()) > 0.9, `${await gas()}`);
+  await page.keyboard.down('d');
+  await page.waitForTimeout(500);
+  await page.keyboard.up('d');
+  await page.waitForTimeout(500);
+  check('braking lets go of it', (await gas()) < 0.1, `${await gas()}`);
+  // Stand it on its tail and time should stretch, once.
+  const tip = () => page.evaluate(() => {
+    const { sim } = window.__game;
+    const { body } = sim.truck.chassis;
+    sim.stats.time = Math.max(sim.stats.time, 3);
+    body.setTransform(body.getPosition(), 1.15);
+    body.setAngularVelocity(0);
+  });
+  await tip();
+  const slowest = async () => {
+    let low = 1;
+    for (let i = 0; i < 25; i++) { low = Math.min(low, await page.evaluate(() => window.__game.pace)); await page.waitForTimeout(40); }
+    return low;
+  };
+  const first = await slowest();
+  check('a wobble slows time down', first < 0.6, first.toFixed(2));
+  await page.waitForTimeout(1200);
+  await tip();
+  const second = await slowest();
+  check('but not twice running', second > 0.9, second.toFixed(2));
+  await page.keyboard.press('Escape');
+  await click('[data-do=openSettings]');
+  await click('[data-arg=picture]');
+  await click('[data-arg=calm]');
+  const moves = await page.evaluate(() => getComputedStyle(document.querySelector('.card')).transitionDuration);
+  check('less motion stops the sliding', Number.parseFloat(moves) < 0.01, moves);
+  await page.keyboard.press('Escape');
+  check('settings go back to the paused trip', (await state(page)).screen === 'paused');
+  await page.context().close();
 }
 
 await browser.close();

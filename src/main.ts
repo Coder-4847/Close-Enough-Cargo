@@ -1,5 +1,7 @@
 import './ui/style.css';
-import { Thud } from './audio/Thud';
+import type { Ground } from './audio/Engine';
+import type { ThemeId } from './audio/Music';
+import { Sound } from './audio/Sound';
 import { buy, buyVehicle, cleanName, DEFAULT_NAME, levelOf, newCompany, ownedBy, partsOf, settle, upgradeCost } from './company/company';
 import { grant, type Award, type Trip } from './company/awards';
 import { collect, DRIVERS, hire, MAX_HOURS } from './company/crew';
@@ -7,7 +9,7 @@ import { wear } from './company/style';
 import { BOXES } from './config/cargo';
 import { emptyMass, FLOATS, type OddEvent } from './sim/Oddities';
 import { DESKS, type Desk } from './ui/officeScreens';
-import { board, CONTRACTS, dailyJob, reply, ROUTE_LEVEL, tariffFor, today, toJob, twist, vehicleFor, type Contract, type RouteId } from './company/contracts';
+import { board, CONTRACTS, dailyJob, FIRST_JOB, reply, ROUTE_LEVEL, tariffFor, today, toJob, twist, vehicleFor, type Contract, type RouteId } from './company/contracts';
 import { fit, MAX_LEVEL, stats, UPGRADE_IDS, type UpgradeId } from './company/upgrades';
 import { createTuning, STEP_DT, type Tuning } from './config/tuning';
 import { isBoat, isPlane, VEHICLE_IDS, VEHICLES, vehicleTuning, type VehicleId } from './config/vehicles';
@@ -16,8 +18,11 @@ import { FixedStepper } from './physics/FixedStepper';
 import { GameRenderer } from './render/GameRenderer';
 import { AutoQuality, QUALITY_SETTINGS, type QualitySetting } from './render/quality';
 import { loadSave, writeSave } from './save/save';
+import { bind, DEFAULT_KEYS, KEY_ACTIONS, type KeyAction } from './save/settings';
 import { autopilot } from './sim/autopilot';
 import type { CargoItem } from './sim/Cargo';
+import { dangerOf, Drama } from './sim/Drama';
+import { Playback, Recorder } from './sim/Replay';
 import { createProvingGround, type Route } from './sim/Route';
 import { createDeliveryRoutes, createHaulLoop, createSeaTrial, createTestFlight } from './sim/routes';
 import { MODIFIERS, STYLE, type ModifierId } from './sim/scoring';
@@ -28,46 +33,51 @@ import type { HazardEvent } from './sim/Hazards';
 import { WARNING, type AirEvent } from './sim/Skies';
 import type { SeaEvent } from './sim/Waters';
 import { firstRoadIn } from './ui/companyScreens';
+import { roadLesson, yardLesson } from './ui/lesson';
+import { SETTINGS_TABS, TOGGLES, type SettingsTab } from './ui/settingsScreen';
 import { DebugPanel } from './ui/DebugPanel';
 import { money, Ui, type Screen, type UiActions } from './ui/Ui';
 
 declare const __COMMIT__: string;
-const PHASE = 8;
+const PHASE = 9;
 const BUILD = `Phase ${PHASE} · ${__COMMIT__}`;
 const RESTART_HOLD = 0.4;
 
 const RESTART_HOW: Record<Device, string> = {
-  keyboard: 'Hold R to restart',
+  keyboard: 'Hold {restart} to restart',
   gamepad: 'Hold View to restart',
   touch: 'Tap pause to restart',
 };
 const GO_HOW: Record<Device, string> = {
-  keyboard: 'Hold D to drive',
+  keyboard: 'Hold {gas} to drive',
   gamepad: 'Hold RT to drive',
   touch: 'Hold Gas to drive',
 };
 
 const SAIL_HOW: Record<Device, string> = {
-  keyboard: 'Hold D to sail',
+  keyboard: 'Hold {gas} to sail',
   gamepad: 'Hold RT to sail',
   touch: 'Hold Gas to sail',
 };
 
 const FLY_HOW: Record<Device, string> = {
-  keyboard: 'Hold D to open the throttle',
+  keyboard: 'Hold {gas} to open the throttle',
   gamepad: 'Hold RT to open the throttle',
   touch: 'Push the throttle lever up',
 };
 const PULL_HOW: Record<Device, string> = {
-  keyboard: 'Hold W to lift off',
+  keyboard: 'Hold {noseUp} to lift off',
   gamepad: 'Pull the stick back to lift off',
   touch: 'Slide the stick up to lift off',
 };
 const STOP_HOW: Record<Device, string> = {
-  keyboard: 'Throttle shut. Hold A to brake',
+  keyboard: 'Throttle shut. Hold {brake} to brake',
   gamepad: 'Throttle shut. Hold LT to brake',
   touch: 'Pull the lever down to Brake',
 };
+
+/** What the tyres are rolling on, by what the sign calls it. */
+const GROUND: Record<string, Ground> = { 'Loose gravel': 'gravel', 'Forest track': 'gravel', 'Broken tarmac': 'gravel', 'Packed snow': 'snow', 'Gritted snow': 'snow', 'Cleared road': 'snow' };
 
 /** A truck parked in a yard laid out for something else: nothing to load. */
 const NO_JOB: Job = { yard: [], stars: [0, 0, 0], rate: 1, clause: null, reputation: 0 };
@@ -105,8 +115,9 @@ function start(): void {
   };
   refit();
   const input = new InputManager();
-  const thud = new Thud();
-  thud.enabled = save.settings.sound;
+  const { settings } = save;
+  const sound = new Sound();
+  const { fx } = sound;
   const touch = window.matchMedia('(pointer: coarse)').matches;
   const guess = AutoQuality.guess(touch, navigator.hardwareConcurrency || 4);
   // `?quality=ultra` overrides the saved setting for one visit.
@@ -150,12 +161,34 @@ function start(): void {
   let strokes = 0;
   /** The grab label goes away once the player has the hang of it. */
   let drops = 0;
+  let settingsTab: SettingsTab = 'sound';
+  let waiting: KeyAction | null = null;
+  let recorder = new Recorder();
+  let drama = new Drama();
+  let playback: Playback | null = null;
+  let replayFrom: Screen = 'delivered';
+  /** Real seconds left at the end of a replay before it goes back by itself. */
+  let linger = 0;
+  /** Real seconds of slow motion left, and how fast time is passing. */
+  let slow = 0;
+  let pace = 1;
+  let upset = false;
+  let squash: number[] = [];
+
+  /** The trip is stopped, perhaps with the settings open on top of it. */
+  const frozen = (): boolean => screen === 'paused' || (screen === 'settings' && settingsFrom === 'paused');
+  const learning = (): boolean => contract === FIRST_JOB;
+  /** Stretches the next second, if there hasn't been one of these lately. */
+  const savour = (): void => {
+    if (!settings.calm && drama.allow(sim.stats.time)) slow = 0.85;
+  };
 
   const land = (e: LandingEvent): void => {
     renderer.landing(e, sim);
     const power = Math.min(e.impact / 14, 1);
+    if (e.airTime > 0.5 || e.impact > 8) recorder.mark(e.airTime > 0.5 ? `${e.airTime.toFixed(1)} seconds in the air` : 'A hard landing', e.impact + Math.min(e.airTime, 2.5) * 6, power);
     if (power > 0.1) {
-      thud.play(power);
+      fx.play(power);
       input.rumble(power, 120 + power * 200);
     }
   };
@@ -168,10 +201,12 @@ function start(): void {
     const words: Partial<Record<HazardEvent, string>> = { rocks: 'Falling rocks', bells: 'Train coming', trainHit: 'That was a train', jackknife: 'Jackknifed' };
     const text = words[e];
     if (text) ui.toast(text, e !== 'bells');
-    if (e === 'train') thud.horn();
+    if (e === 'train') fx.train();
+    const shown: Partial<Record<HazardEvent, readonly [string, number]>> = { trainHit: ['That was a train', 70], jackknife: ['Jackknifed', 30], fallen: ['The road gave way', 50] };
+    if (shown[e]) recorder.mark(...shown[e], 0.9);
     const power = { rocks: 0.45, bells: 0, train: 0, trainHit: 1, collapse: 0.4, jackknife: 0.55, crumble: 0.3, fallen: 0.9, bogged: 0 }[e];
     if (power) {
-      thud.play(power);
+      fx.play(power);
       input.rumble(power, 160);
     }
   };
@@ -181,11 +216,13 @@ function start(): void {
     const words: Partial<Record<SeaEvent, string>> = { holed: 'Holed. Taking on water', swamped: 'Taking on water', capsized: 'Capsized', sunk: 'Sunk', whirl: 'Whirlpool' };
     const text = words[e];
     if (text) ui.toast(text, e !== 'whirl');
-    if (e === 'thunder') return thud.thunder();
+    if (e === 'capsized') recorder.mark('Capsized', 50, 0.8);
+    if (e === 'holed') recorder.mark('Holed', 28, 0.8);
+    if (e === 'thunder') return fx.thunder();
     const power = { holed: 0.8, swamped: 0.2, capsized: 0.9, sunk: 0.6, whirl: 0, thump: 0.4, aground: 0.3, thunder: 0 }[e];
     if (!power) return;
-    thud.play(power);
-    if (e !== 'thump') thud.splash(power);
+    fx.play(power);
+    if (e !== 'thump') fx.splash(power);
     input.rumble(power, 180);
   };
 
@@ -195,12 +232,17 @@ function start(): void {
     const text = words[e];
     if (text) ui.toast(text, e !== 'around' && e !== 'miss' && e !== 'high');
     if (e === 'birds' || e === 'plane') beep = 0;
-    if (e === 'thunder') return thud.thunder();
+    if (e === 'miss') savour();
+    // The plane is about to be somewhere else entirely.
+    if (e === 'around') recorder.cut();
+    const shown: Partial<Record<AirEvent, readonly [string, number]>> = { planeHit: ['Met the mail plane', 60], wrecked: ['End of the plane', 65], engine: ['Engine out', 30], birdHit: ['Goose', 20], miss: ['Near miss', 24] };
+    if (shown[e]) recorder.mark(...shown[e], e === 'miss' ? 0 : 0.8);
+    if (e === 'thunder') return fx.thunder();
     const power: Partial<Record<AirEvent, number>> = { birdHit: 0.35, planeHit: 1, door: 0.6, engine: 0.7, wrecked: 1, scrape: 0.35, hard: 0.6 };
-    if (e === 'birdHit') thud.honk();
+    if (e === 'birdHit') fx.honk();
     const p = power[e];
     if (!p) return;
-    thud.play(p);
+    fx.play(p);
     input.rumble(p, 180);
   };
   const act = (e: OddEvent, item: CargoItem, other: CargoItem | null): void => {
@@ -212,15 +254,15 @@ function start(): void {
     };
     const text = words[e];
     if (text) ui.toast(text[0], text[1]);
-    if (e === 'wake') thud.growl();
-    if (e === 'popped') thud.pops();
-    if (e === 'burst') thud.bang();
-    if (e === 'cat' || e === 'paw' || e === 'scared') thud.mew();
-    if (e === 'rattle' || e === 'grab') thud.clink();
+    if (e === 'wake') fx.growl();
+    if (e === 'popped') fx.pops();
+    if (e === 'burst') fx.bang();
+    if (e === 'cat' || e === 'paw' || e === 'scared') fx.mew();
+    if (e === 'rattle' || e === 'grab') fx.clink();
     const power: Partial<Record<OddEvent, number>> = { wake: 0.4, popped: 0.4, burst: 0.4, grab: 0.35, slide: 0.25, paw: 0.15, rattle: 0.12 };
     const p = power[e];
     if (!p) return;
-    if (e === 'grab' || e === 'slide') thud.play(p);
+    if (e === 'grab' || e === 'slide') fx.play(p);
     input.rumble(p, 160);
   };
   const craft = (): 'plane' | 'boat' | 'truck' => (sim.plane ? 'plane' : sim.boat ? 'boat' : 'truck');
@@ -233,7 +275,16 @@ function start(): void {
     if (sim.waters) sim.waters.onEvent = wash;
     if (sim.skies) sim.skies.onEvent = fly;
     sim.onOdd = act;
+    recorder = new Recorder();
+    drama = new Drama();
+    playback = null;
+    slow = 0;
+    pace = 1;
+    upset = false;
+    squash = [];
     ui.moods([]);
+    ui.marker(null);
+    ui.clip(null);
     ui.rush(null);
     slap = 0;
     ui.warn(null);
@@ -243,19 +294,22 @@ function start(): void {
       const now = performance.now();
       if (percent < 1 || now < quietUntil) return;
       quietUntil = now + 70;
-      thud.play(Math.min(0.12 + percent / 50, 0.8));
+      fx.crack(item.kind, Math.min(percent / 35, 1));
     };
+    sim.onKnock = (item, speed) => fx.knock(item.kind, item.def.mass, Math.min((speed - 0.6) / 6, 1));
     sim.onLost = (item) => {
       renderer.spill(item, sim);
-      if (sim.sea) thud.splash(0.7);
+      recorder.mark(`Goodbye, ${item.def.name.toLowerCase()}`, 15 + Math.min(item.def.mass / 60, 8), 0.5);
+      if (sim.sea) fx.splash(0.7);
       ui.toast(`Lost: ${item.def.name.toLowerCase()}`, true);
-      thud.play(0.5);
+      fx.play(0.5);
     };
     sim.onSnap = () => {
       ui.toast('Strap snapped', true);
-      thud.play(0.3);
+      fx.snap();
     };
     sim.onStyle = (id) => {
+      if (id === 'near' && (sim.styles.near ?? 0) <= 1) fx.clink();
       const s = STYLE[id];
       if ((sim.styles[id] ?? 0) <= s.max) ui.toast(`${s.name} +${money(s.pay)}`);
     };
@@ -264,6 +318,7 @@ function start(): void {
     resultsDelay = 0;
     ui.hint('');
     ui.trip(route.delivery !== null, sim.phase === 'loading', craft());
+    ui.lesson(learning());
     if (route.delivery) ui.job(contract ? contract.title + (contract.modifier ? `. ${MODIFIERS[contract.modifier].name}` : '') : route.name, sim.job?.stars ?? route.delivery.stars);
   };
 
@@ -289,7 +344,7 @@ function start(): void {
       const distance = renderer.distanceFor(((spec.nose - from + 1.4) * w) / Math.max(w - panel, 200), 6.4);
       const wide = (distance * 2 * Math.tan(Math.PI / 12) * w) / h;
       renderer.focus = { x: (from + spec.nose) / 2 + (wide * panel) / w / 2, y: ground - 0.6, distance };
-    } else if (['base', 'board', 'map', 'settings', 'name'].includes(screen) && !(screen === 'settings' && settingsFrom === 'menu')) {
+    } else if (['base', 'board', 'map', 'settings', 'name'].includes(screen) && !(screen === 'settings' && settingsFrom !== 'base')) {
       const wide = seenLevel >= 5;
       const distance = renderer.distanceFor(wide ? 36 : 25.5, 13.5);
       const tall = distance * 2 * Math.tan(Math.PI / 12);
@@ -345,18 +400,45 @@ function start(): void {
   };
   const showMap = (focus: 'pin' | 'tab' | null): void => ui.map(company, place, road(place), save.deliveries[place], jobs(), focus);
 
+  const showSettings = (focus: string | null): void => {
+    const actual = renderer.qualityName;
+    const name = (q: string): string => q.charAt(0).toUpperCase() + q.slice(1);
+    ui.settings({ settings, tab: settingsTab, quality: quality === 'auto' ? `Auto (${name(actual)})` : name(quality), waiting, sure, canErase: settingsFrom !== 'paused' }, focus);
+  };
+  /** Puts every setting to work. */
+  const applySettings = (): void => {
+    sound.apply(settings);
+    input.bindings = settings.keys;
+    input.latch = settings.latch;
+    ui.keys = settings.keys;
+    renderer.shake = settings.calm ? 0 : settings.shake / 7;
+    renderer.calm = settings.calm;
+    renderer.thumbs = input.device === 'touch' ? 0.4 * (0.8 + settings.pads * 0.04) : 0;
+    const { body } = document;
+    body.classList.toggle('calm', settings.calm);
+    body.classList.toggle('large', settings.largeText);
+    body.style.setProperty('--pads', String(0.8 + settings.pads * 0.04));
+    ui.device(input.device);
+  };
+  const setting = (focus: string | null): void => {
+    applySettings();
+    writeSave(save);
+    showSettings(focus);
+  };
+
   const go = (next: Screen): void => {
     const before = screen;
     // A vehicle that was only being looked at goes back where it came from.
     if (before === 'workshop' && !company.fleet[shown] && next !== 'workshop') rollOut(company.vehicle);
     screen = next;
+    input.capture = waiting = null;
     input.setMode(next === 'drive' || next === 'load' ? next : 'menu');
     const title = next === 'menu' || (next === 'settings' && settingsFrom === 'menu');
     const { innerWidth: w, innerHeight: h } = window;
     // Slide the view so the truck stands beside the card instead of behind it.
     renderer.menuShift = title && h <= 460 ? 0.13 : next === 'delivered' && w >= 1000 ? (w * 0.94 - 720) / w / 2 - (sim.vehicle === 'pickup' ? 0.5 : 0.59) : 0;
     // Time passes at the base too: a different light after every job.
-    const playing = ['load', 'drive', 'paused', 'finished', 'delivered'].includes(next);
+    const playing = ['load', 'drive', 'paused', 'finished', 'delivered', 'replay'].includes(next) || frozen();
     renderer.hour = title ? 0.8 : playing ? null : ([0.35, 0.85, 1.25][company.trips % 3] ?? 0.5);
     if (next === 'menu') ui.records(save.bestTimes[provingGround.id], company);
     if (next === 'base') ui.base(company, jobs().length, cheapest(), before !== 'menu');
@@ -365,7 +447,12 @@ function start(): void {
     if (next === 'workshop') showWorkshop(null);
     if (next === 'map') showMap(null);
     if (next === 'name') ui.naming(company.name);
-    if (next === 'settings') ui.erase((sure = false));
+    if (next === 'settings') {
+      sure = false;
+      if (settingsTab === 'company' && settingsFrom === 'paused') settingsTab = 'sound';
+      showSettings(null);
+    }
+    if (next === 'paused' || next === 'finished' || next === 'delivered') ui.clip(sim.phase === 'driving' ? (recorder.clip?.title ?? null) : null);
     aim();
     ui.show(next);
     if (next === 'base') {
@@ -410,7 +497,7 @@ function start(): void {
       seenLevel = level;
       aim();
       ui.toast(`Level ${level}`);
-      thud.play(0.7);
+      fx.play(0.7);
       const ground = yard.yardY;
       // Dust where the new part of the base went up.
       const spot = [0, 0, -9.7, -2.1, -2.1, 10.5, -12, -18.8, 4.2][level] ?? -8;
@@ -432,9 +519,9 @@ function start(): void {
     for (const b of [chassis, trailer]) b?.body.setLinearVelocity({ x: 0, y: shown === 'pickup' ? 1.9 : 1.1 });
     const { x } = chassis.body.getPosition();
     const y = sim.surfaceAt(x);
-    if (sim.boat) thud.splash(0.4);
+    if (sim.boat) fx.splash(0.4);
     renderer.celebrate([x + spec.rear + 0.9, x + 1.6, ...(trailer ? [x - 10, x - 6] : [])].map((at) => ({ x: at, y, z: 1.2 })), 0.35);
-    thud.play(0.6);
+    fx.play(0.6);
     input.rumble(0.6, 160);
   };
 
@@ -458,7 +545,7 @@ function start(): void {
   };
 
   const actions: UiActions & { pause(): void } = {
-    work: () => (company.named ? park('base') : go('name')),
+    work: () => (!company.named ? go('name') : company.taught ? park('base') : begin(FIRST_JOB)),
     openBoard: () => go('board'),
     openWorkshop: (id) => {
       rollOut(VEHICLE_IDS.find((v) => v === id) ?? company.vehicle, () => go('workshop'));
@@ -466,7 +553,7 @@ function start(): void {
     openMap: () => go('map'),
     openName: () => go('name'),
     openSettings: () => {
-      settingsFrom = screen === 'base' ? 'base' : 'menu';
+      settingsFrom = screen === 'base' || screen === 'paused' ? screen : 'menu';
       go('settings');
     },
     back: () => {
@@ -474,6 +561,8 @@ function start(): void {
       else if (screen === 'name') go(company.named ? 'company' : 'menu');
       else if (screen === 'base') go('menu');
       else if (screen === 'delivered') park('base');
+      else if (screen === 'finished') actions.quit();
+      else if (screen === 'replay') endReplay();
       else if (screen === 'board' || screen === 'workshop' || screen === 'map' || screen === 'company') go('base');
     },
     openCompany: () => go('company'),
@@ -484,7 +573,7 @@ function start(): void {
     hire: (id) => {
       const d = DRIVERS.find((x) => x.id === id);
       if (!d || !hire(company, d.id, Date.now())) return;
-      thud.play(0.35);
+      fx.play(0.35);
       ui.toast(`${d.name} starts today`);
       bought();
       showOffice(`[data-arg="${id}"]`);
@@ -530,16 +619,20 @@ function start(): void {
       showWorkshop('buy');
     },
     saveName: (text) => {
-      const back = company.named ? 'company' : 'base';
+      const fresh = !company.named;
       company.name = cleanName(text);
       company.named = true;
       writeSave(save);
       dressUp();
-      thud.play(0.35);
-      go(back);
+      fx.press();
+      if (!fresh) go('company');
+      else actions.work();
     },
     eraseCompany: () => {
-      if (!sure) return ui.erase((sure = true));
+      if (!sure) {
+        sure = true;
+        return showSettings('[data-do="eraseCompany"]');
+      }
       Object.assign(company, newCompany(), { name: DEFAULT_NAME });
       save.deliveries = {};
       writeSave(save);
@@ -571,24 +664,73 @@ function start(): void {
     },
     resume: play,
     restart,
-    quit: () => park(sim.route.delivery ? 'base' : home),
+    quit: () => {
+      // Walking out of the first delivery counts as not needing it.
+      if (learning() && !company.taught) return actions.skipLesson();
+      park(sim.route.delivery ? 'base' : home);
+    },
+    skipLesson: () => {
+      company.taught = true;
+      writeSave(save);
+      park('base');
+    },
+    replay: () => {
+      const { clip } = recorder;
+      if (!clip || !['paused', 'finished', 'delivered'].includes(screen)) return;
+      replayFrom = screen;
+      playback = new Playback(sim, clip);
+      linger = 0.5;
+      stepper.reset();
+      go('replay');
+      renderer.cut(sim, true);
+    },
     pause: () => {
       if (screen === 'drive' || screen === 'load') go('paused');
-    },
-    toggleSound: () => {
-      save.settings.sound = thud.enabled = !thud.enabled;
-      ui.sound(thud.enabled);
-      writeSave(save);
-      thud.play(0.4);
     },
     nextQuality: () => {
       const at = QUALITY_SETTINGS.indexOf(quality);
       quality = QUALITY_SETTINGS[(at + 1) % QUALITY_SETTINGS.length] ?? 'auto';
       auto = new AutoQuality(guess);
       renderer.setQuality(quality === 'auto' ? guess : quality);
-      ui.quality(quality, renderer.qualityName);
-      save.settings.quality = quality;
+      settings.quality = quality;
+      setting('[data-do="nextQuality"]');
+    },
+    openSettingsTab: (id) => {
+      settingsTab = SETTINGS_TABS.find((t) => t === id) ?? settingsTab;
+      input.capture = waiting = null;
+      sure = false;
+      showSettings('.tab.chosen');
+    },
+    toggle: (id) => {
+      const which = TOGGLES.find((t) => t === id);
+      if (!which) return;
+      settings[which] = !settings[which];
+      setting(`[data-arg="${id}"]`);
+    },
+    slide: (id, value) => {
+      settings[id] = value;
+      applySettings();
       writeSave(save);
+      // Something to judge it by.
+      if (id === 'effects') fx.knock('crate', 80, 0.6);
+      if (id === 'shake') renderer.landing({ impact: 11, airTime: 0, x: 0, y: 0 }, sim);
+    },
+    rebind: (id) => {
+      const action = KEY_ACTIONS.find((a) => a === id);
+      if (!action) return;
+      waiting = action;
+      const focus = `[data-arg="${id}"]`;
+      showSettings(focus);
+      input.capture = (code) => {
+        if (code && !bind(settings.keys, action, code)) return ui.toast('That key is taken. Try another');
+        input.capture = waiting = null;
+        setting(focus);
+      };
+    },
+    resetKeys: () => {
+      input.capture = waiting = null;
+      settings.keys = { ...DEFAULT_KEYS };
+      setting('[data-arg="gas"]');
     },
   };
   const ui: Ui = new Ui(document.querySelector('#ui') as HTMLElement, actions, BUILD);
@@ -599,11 +741,16 @@ function start(): void {
   });
   input.onDevice = (d) => {
     renderer.followHook = d !== 'keyboard';
-    renderer.thumbs = d === 'touch' ? 0.4 : 0;
-    ui.device(d);
+    applySettings();
   };
   renderer.followHook = input.device !== 'keyboard';
-  renderer.thumbs = input.device === 'touch' ? 0.4 : 0;
+  input.onHorn = () => {
+    fx.horn(sim.vehicle);
+    input.rumble(0.2, 120);
+  };
+  input.onTouched = () => sound.unlock();
+  ui.onPress = (dead) => (dead ? fx.tick() : fx.press());
+  ui.onMove = () => fx.tick();
   input.onMenu = (c) => {
     const playing = screen === 'drive' || screen === 'load';
     if (c === 'depart') depart();
@@ -613,13 +760,14 @@ function start(): void {
       else actions.back();
     } else if (!playing) ui.menu(c);
   };
-  for (const type of ['pointerup', 'keydown']) window.addEventListener(type, () => thud.unlock());
+  for (const type of ['pointerup', 'keydown']) window.addEventListener(type, () => sound.unlock());
 
   const autoPause = (): void => {
     if (screen === 'drive' || screen === 'load') go('paused');
   };
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) autoPause();
+    sound.hide(document.hidden);
   });
   const portrait = window.matchMedia('(orientation: portrait) and (pointer: coarse)');
   portrait.addEventListener('change', () => {
@@ -650,13 +798,77 @@ function start(): void {
       const holding = sim.crane?.held;
       if (wasHolding && !holding) drops++;
       if (!wasHolding !== !holding) {
-        thud.play(0.16);
+        fx.latch(Boolean(holding));
         input.rumble(0.25, 60);
       }
     } else {
       sim.step(screen !== 'drive' ? NO_INPUT : robot ? autopilot(sim) : input.drive());
     }
     renderer.step(sim);
+    if (screen !== 'drive') return;
+    recorder.record(sim);
+    if (!settings.calm && drama.watch(sim)) slow = 0.85;
+    if (!upset && sim.flippedFor > 0.3) {
+      upset = true;
+      recorder.mark('The wrong way up', 40, 0.6);
+    }
+  };
+
+  const endReplay = (): void => {
+    if (!playback) return;
+    playback.restore();
+    playback = null;
+    recorder.cut();
+    stepper.reset();
+    renderer.cut(sim, false);
+    go(replayFrom);
+  };
+  /** The same few seconds again, with the real truck. */
+  const stepReplay = (): void => {
+    if (!playback) return;
+    const { clip, time } = playback;
+    playback.step();
+    renderer.step(sim);
+    if (time >= clip.at || playback.time < clip.at || clip.power === 0) return;
+    fx.play(clip.power);
+    const p = sim.truck.chassis.body.getPosition();
+    if (sim.boat) fx.splash(clip.power);
+    else if (!sim.plane || sim.plane.groundedCount > 0) renderer.celebrate([-1.5, 0, 1.5].map((dx) => ({ x: p.x + dx, y: sim.surfaceAt(p.x + dx) })), clip.power * 0.6);
+  };
+
+  /** Hands the moment to everything that hums. */
+  const hear = (dt: number): void => {
+    const { truck, boat, plane, crane, route } = sim;
+    const live = screen === 'drive' && !sim.finished;
+    const p = truck.chassis.body.getPosition();
+    const biome = route.delivery?.biome ?? (boat ? 'coral' : plane ? 'cloud' : 'valley');
+    const playing = screen === 'drive' || screen === 'load' || screen === 'finished' || screen === 'delivered' || screen === 'replay' || frozen();
+    const down = truck.axles.filter((a) => a.grounded);
+    if (live && dt > 0) {
+      const now = truck.axles.map((a) => a.compression);
+      const hit = Math.max(0, ...now.map((c, i) => (c - (squash[i] ?? c)) / Math.max(dt, 1 / 60)));
+      if (squash.length && hit > 1.5) fx.creak(Math.min((hit - 1.5) / 4, 1));
+      squash = now;
+    }
+    const zone = route.zoneAt(p.x)?.kind;
+    const mass = sim.cargo.reduce((n, c) => n + (c.aboard && !c.lost ? c.felt : 0), 0);
+    const hook = crane ? (crane.held ?? crane.hook).body.getLinearVelocity() : null;
+    const breeze: Partial<Record<ThemeId, number>> = { storm: 0.5, peaks: 0.4, frost: 0.3, desert: 0.2 };
+    const theme: ThemeId = playing ? biome : 'base';
+    sound.update({
+      vehicle: sim.vehicle,
+      on: live && !boat?.sunk && !plane?.engineOut && !plane?.wrecked,
+      throttle: truck.throttle,
+      load: mass / Math.max(sim.tuning.cargo.rated, 1),
+      speed: truck.forwardSpeed,
+      wheels: down.length || boat || plane ? truck.forwardSpeed : truck.forwardSpeed * 1.25,
+      ground: !live || boat || down.length === 0 ? 'none' : zone === 'mud' ? 'mud' : zone === 'ice' ? 'none' : (GROUND[route.delivery?.surface.name ?? ''] ?? 'tarmac'),
+      skid: live && zone !== 'ice' ? Math.max(0, ...down.map((a) => Math.abs(a.slip))) : 0,
+      wind: frozen() ? 0 : playing ? (breeze[biome] ?? 0.08) + (live ? Math.abs(plane?.airspeed ?? truck.forwardSpeed) / 62 : 0) : 0.06,
+      water: !playing || frozen() ? 0 : boat ? (biome === 'storm' ? 1 : 0.6) : 0,
+      crane: screen === 'load' && hook ? Math.hypot(hook.x, hook.y) : 0,
+      pace,
+    }, theme, live ? dangerOf(sim) : 0, frozen() ? 0.72 : Math.min((1 - pace) * 1.1, 0.75), dt);
   };
 
   const finish = (): void => {
@@ -669,6 +881,7 @@ function start(): void {
         stars: Math.max(best?.stars ?? 0, sim.result.stars),
       };
       const { load, result, sent } = sim;
+      company.taught = true;
       const words = contract && !result.emergency && result.cargo > 0 ? reply(contract, result.stars, company.trips) : '';
       const outcome = settle(company, result.total, result.stars);
       const daily = contract?.day !== undefined && result.total > 0;
@@ -687,7 +900,8 @@ function start(): void {
       const box = contract?.box && load.some((c) => c.kind === 'mystery') ? [`In the mystery box: ${BOXES[contract.box].name}.`] : [];
       ui.news([...box, ...story].slice(0, 2), won.map((a) => `${a.name} +${money(a.prize)}`), !spent());
       ui.growth(company, outcome);
-      return go('delivered');
+      go('delivered');
+      return sound.flourish(result.stars);
     }
     const previous = save.bestTimes[route.id];
     const record = previous === undefined || sim.stats.time < previous;
@@ -710,6 +924,11 @@ function start(): void {
     const at = renderer.toScreen(hook.x, hook.y);
     const state = crane.held ? 'drop' : crane.candidate ? 'grab' : null;
     ui.tag(input.device === 'touch' || drops < 3 ? state : null, at.x, at.y);
+    if (learning()) {
+      const tip = yardLesson(sim, input.device);
+      ui.marker(tip?.at ? renderer.toScreen(tip.at.x, tip.at.y) : null);
+      return ui.hint(tip?.text ?? '');
+    }
     ui.hint(traitOf(crane.held ?? crane.candidate, crane.held !== null) || (load.length === 0 && !crane.held ? sim.plane ? 'Load the hold. Keep the weight over the wing' : `Pick something up and put it on the ${craft()}` : ''));
   };
 
@@ -758,7 +977,7 @@ function start(): void {
       if (Math.abs(plane.forwardSpeed) > 1) return plane.lever > 0.05 ? 'Shut the throttle' : delivery && x > delivery.bay.from - 90 && x < delivery.bay.to ? 'Stop in the bay' : STOP_HOW[input.device];
       if (!delivery || sim.inBay) return '';
       if (over) return x < delivery.bay.from ? 'Taxi to the bay' : 'Too far. Back up into the bay';
-      return plane.engineOut ? '' : { keyboard: 'Hold A to land here for part pay, or take off again', gamepad: 'Hold LT to land here for part pay, or take off again', touch: 'Hold the lever on Brake for part pay, or take off again' }[input.device];
+      return plane.engineOut ? '' : { keyboard: 'Hold {brake} to land here for part pay, or take off again', gamepad: 'Hold LT to land here for part pay, or take off again', touch: 'Hold the lever on Brake for part pay, or take off again' }[input.device];
     }
     if (plane.stall > 0.35) return 'Nose down, throttle up';
     if (plane.engineOut) return over ? 'Hold it off, then let it settle' : 'Engine out. Glide to somewhere flat';
@@ -783,7 +1002,7 @@ function start(): void {
       ui.warn(null);
       if (live && slow > 0.5 && beep <= 0) {
         beep = 0.42;
-        thud.reed();
+        fx.reed();
       }
       return;
     }
@@ -793,8 +1012,8 @@ function start(): void {
     if (beep > 0) return;
     const near = 1 - Math.min(eta / WARNING[next.kind], 1);
     beep = 0.62 - near * 0.4;
-    if (next.kind === 'birds') thud.honk();
-    else thud.alarm(near);
+    if (next.kind === 'birds') fx.honk();
+    else fx.alarm(near);
     input.rumble(0.12 + near * 0.15, 50);
   };
 
@@ -831,7 +1050,7 @@ function start(): void {
     const at = sim.truck.chassis.body.getPosition().x;
     const ringing = screen === 'drive' && sim.hazards.crossings.some((c) => c.state !== 'open' && Math.abs(c.x - at) < 55);
     strokes = ringing ? strokes + dt * 2.6 : 0;
-    if (ringing && Math.floor(strokes) !== Math.floor(strokes - dt * 2.6)) thud.bell(Math.floor(strokes) % 2 === 0);
+    if (ringing && Math.floor(strokes) !== Math.floor(strokes - dt * 2.6)) fx.bell(Math.floor(strokes) % 2 === 0);
     ui.hud(sim.progress, sim.truck.forwardSpeed);
     if (sim.boat) {
       ui.water(sim.boat.swamped);
@@ -839,7 +1058,7 @@ function start(): void {
       const hit = Math.max((sim.boat.slam - 1.4) / 3.5, sim.boat.overside > 150 ? 0.5 : 0);
       if (hit > 0 && slap <= 0 && screen === 'drive') {
         slap = 0.7;
-        thud.splash(Math.min(hit, 1));
+        fx.splash(Math.min(hit, 1));
         input.rumble(Math.min(hit, 1) * 0.6, 140);
       }
     }
@@ -850,11 +1069,21 @@ function start(): void {
       ui.cargo(averageCondition(load), load.length - extra, sim.sent, sim.payNow(), extra);
     }
     updateMoods();
+    const left = sim.job?.modifier === 'rush' && sim.job.limit !== undefined ? sim.job.limit - sim.stats.time : 99;
+    if (!sim.plane && screen === 'drive' && !sim.finished && ((left < 10 && left > 0) || (sim.boat && sim.boat.swamped > 0.4))) {
+      beep -= dt;
+      if (beep <= 0) {
+        beep = left < 4 ? 0.5 : 1;
+        fx.pip();
+      }
+    }
     if (sim.finished && screen === 'drive') {
       resultsDelay += dt;
       if (resultsDelay > 0.9) return finish();
     }
-    ui.hint(driveHint());
+    const tip = learning() && screen === 'drive' && !sim.finished ? roadLesson(sim, input.device) : null;
+    ui.marker(tip?.at ? renderer.toScreen(tip.at.x, tip.at.y) : null);
+    ui.hint(tip?.text || driveHint());
   };
 
   const updateRestart = (dt: number): void => {
@@ -875,16 +1104,24 @@ function start(): void {
     last = now;
     input.poll();
     // A paused game is frozen. On the menu and the results screen the world keeps settling.
-    const alpha = stepper.advance(screen === 'paused' ? 0 : dt * timeScale, step);
+    slow = screen === 'drive' ? Math.max(slow - dt, 0) : 0;
+    const wanted = playback ? playback.pace : slow > 0 ? 0.3 : 1;
+    pace += (wanted - pace) * (1 - Math.exp(-Math.min(dt, 0.1) * (wanted < pace ? 16 : 7)));
+    const alpha = stepper.advance(frozen() ? 0 : dt * timeScale * pace, playback ? stepReplay : step);
+    if (playback) {
+      ui.reel(playback.time / playback.length);
+      if (playback.done && (linger -= dt) <= 0) endReplay();
+    }
+    hear(dt);
     if (screen === 'load') updateLoad();
     else if (screen === 'drive' || screen === 'finished' || screen === 'delivered') updateDrive(dt);
     updateRestart(dt);
-    if (!fast || frames++ % 10 === 0) renderer.render(sim, alpha, screen === 'paused' ? 0 : Math.min(dt, 0.1) * timeScale);
+    if (!fast || frames++ % 10 === 0) renderer.render(sim, alpha, frozen() ? 0 : Math.min(dt, 0.1) * timeScale * pace);
     if (quality === 'auto' && !document.hidden) {
       const level = auto.sample(dt);
       if (level) {
         renderer.setQuality(level);
-        ui.quality(quality, level);
+        if (screen === 'settings' && settingsTab === 'picture' && !input.capture) showSettings(null);
       }
     }
     if (debug) {
@@ -907,10 +1144,8 @@ function start(): void {
     }
   };
 
-  ui.device(input.device);
+  applySettings();
   wearIt();
-  ui.sound(thud.enabled);
-  ui.quality(quality, renderer.qualityName);
   run(yardFor(company.vehicle), null, company.vehicle);
   go('menu');
   renderer.settleShift();
@@ -923,6 +1158,11 @@ function start(): void {
         toScreen: (x: number, y: number) => renderer.toScreen(x, y),
         renderer,
         company,
+        settings,
+        sound,
+        get pace() { return pace; },
+        get clip() { return recorder.clip; },
+        mark: (title: string, score: number) => recorder.mark(title, score, 0.8),
         jobs,
         /** Any job, with or without a twist, whatever is on the board. */
         play: (id: string, m?: ModifierId) => {
