@@ -1,6 +1,6 @@
 # Progress
 
-**Current phase:** 8 (Strange cargo and a living company). Waiting for the owner to say "next" before starting Phase 9.
+**Current phase:** 9 (Sound, onboarding and polish). Waiting for the owner to say "next" before starting Phase 10.
 
 ## Decisions
 - Layers: `sim` and `physics` never import rendering, UI or the DOM. `render` reads the simulation and never writes to it.
@@ -9,7 +9,6 @@
 - Springs are tuned in N/m and N·s/m, then converted to the frequency and damping ratio Planck expects.
 - Planck wheel joints have no travel limit, so bump stops are an extra force in `Truck.drive`.
 - In the air, gas lifts the nose and brake drops it (`air.pedalPitch`). This is what makes flooring it risky.
-- Only the landing thud makes sound so far. Engine and the rest belong to Phase 9.
 - System fonts for now. Good web fonts are usually OFL, not CC0, so ask the owner before adding any.
 - Pages uses relative asset URLs (`base: './'`).
 
@@ -22,6 +21,18 @@
 - `chassis.wheelie` is a deliberate cheat: true physics alone never lifted the nose with a tail-heavy load.
 - Stars are pay targets, worked out per contract from what a sensible load is worth.
 - Save version 2 adds `deliveries`. Version 1 saves migrate.
+
+## How sound, the lesson and the replay work (Phase 9)
+- `audio/Mixer.ts` has three channels (effects, engine, music) into one limiter. `Effects` holds one-shot sounds, with a ring for each material. `Engine` holds everything continuous: motor with gearbox, tyres, skids, wind, sea, crane. `Music` writes its tunes from a few rules per region and tightens with `dangerOf(sim)`. `Sound` is the only class the game talks to.
+- `Simulation.onKnock` reports each bump between things, `Cargo.knock` says how hard.
+- `save/settings.ts` holds every setting, key names and key swapping. Binding a taken key swaps the two, so no action is ever left without one. Arrows always drive, Escape always pauses.
+- Prompts use `{gas}` style placeholders. `Ui.words` fills in whatever key is set.
+- The first delivery (`FIRST_JOB`, never on the board) starts right after naming the company. `ui/lesson.ts` decides what to say and where the arrow points. Leaving it, skipping it or finishing any job sets `company.taught`.
+- `sim/Drama.ts` spots a wobble that could go either way and allows slow motion at most three times a trip, 12 s apart.
+- `sim/Replay.ts` records every body 30 times a second for the last 4 s and keeps the best moment. Playback moves the real bodies, then puts them back, so it works in the middle of a paused trip.
+- Less motion (`calm`) starts out as whatever the system asks for. It turns off slow motion, shake and sliding.
+- Warnings carry a triangle as well as a colour.
+- Save version 9 adds the settings and `company.taught`. Companies that already have a name count as taught.
 
 ## How odd cargo and the company office work (Phase 8)
 - `sim/Oddities.ts` runs every reaction. An item has a `mood` (the label above it, with a meter) before anything happens, and each event also writes a `story` line for the payslip. Nothing may cost money without both.
@@ -93,6 +104,11 @@
 - `?quality=ultra` forces a preset for one visit. `?fast` draws small and only every tenth frame, for the automated playtest.
 - Run playtest scenarios at most two at a time here. More, and they starve each other and fail.
 
+## Tuning notes (Phase 9)
+- Loudest 100 ms at the default sliders: engines 0.07 to 0.12 flat out, music 0.11 to 0.15, hard landing 0.17, horns and the train about 0.08.
+- Crane keys start at a fifth of full speed and reach it in half a second. At full speed from the start, one tap moved the hook 0.6 m.
+- Screen shake 7 is the strength the game had before the slider.
+
 ## Tuning notes (Phase 8)
 - All reaction numbers are in `ODD` in `src/sim/Oddities.ts`. Every reaction gives at least about 1.5 s of notice.
 - Drivers: $12 to $450 an hour each, $898 for all six. One good late delivery pays more than a full 8 hours of most of them. Judge again in Phase 10.
@@ -133,6 +149,6 @@
 
 ## Known issues
 - Tags can't be pushed from the cloud session (HTTP 403). `phase-1` belongs on `187eeed`. `phase-2` belongs on the deployed Phase 2 commit, `8335dc1`. `phase-3` belongs on `f697398`. `phase-4` belongs on `d9bc37f`. `phase-5` belongs on `beed0e4`. `phase-6` belongs on `cfb6d87`. `phase-7` belongs on `9350cba`. `phase-8` belongs on `eb58cef`.
-- The horn from the controls table isn't built yet. It needs a phase: suggest Phase 9 with the other sounds.
+- Nobody has listened to the sound yet: levels were measured offline (`OfflineAudioContext`), not heard. Judge the mix by ear.
 - Real frame rates are unmeasured: the cloud machine has no graphics card.
 - No gameplay bugs confirmed. Real phones, real controllers, rumble, Firefox and Safari are untested.

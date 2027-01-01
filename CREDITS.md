@@ -1,6 +1,6 @@
 # Credits
 
-Models, signs, plants, clouds, sounds, icons and routes are original and generated in code.
+Models, signs, plants, clouds, sounds, music, icons and routes are original and generated in code.
 Menus use fonts already on the player's device.
 
 ## Downloaded assets

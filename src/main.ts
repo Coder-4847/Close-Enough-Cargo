@@ -186,7 +186,7 @@ function start(): void {
   const land = (e: LandingEvent): void => {
     renderer.landing(e, sim);
     const power = Math.min(e.impact / 14, 1);
-    if (e.airTime > 0.5 || e.impact > 8) recorder.mark(e.airTime > 0.5 ? `${e.airTime.toFixed(1)} seconds in the air` : 'A hard landing', e.impact + Math.min(e.airTime, 2.5) * 6, power);
+    if (e.airTime > 0.25 || e.impact > 3.5) recorder.mark(e.airTime > 0.25 ? `${e.airTime.toFixed(1)} seconds in the air` : e.impact > 8 ? 'A hard landing' : 'A landing, technically', e.impact + Math.min(e.airTime, 2.5) * 6, power);
     if (power > 0.1) {
       fx.play(power);
       input.rumble(power, 120 + power * 200);

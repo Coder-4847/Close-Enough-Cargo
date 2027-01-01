@@ -194,6 +194,8 @@ const yard = (page) =>
       candidate: c?.candidate?.kind ?? null,
       hook: c ? c.hookPose(1) : null,
       swing: c ? Math.abs((c.held ?? c.hook).body?.getLinearVelocity().x ?? 0) : 0,
+      // How far the hook still has to go to where it was told to be.
+      lag: c ? { x: c.target.x - c.trolley.body.getPosition().x, y: c.held ? 0 : c.target.y - c.hookPose(1).y } : null,
       landing: c?.landing,
       load: sim.load.map((i) => `${i.kind} ${i.condition.toFixed(0)}`),
       items: sim.cargo.map((i) => {
@@ -1185,7 +1187,7 @@ const soloists = {
     const pedal = { gas: 7, brake: 6 };
     return {
       words: 'stick', move: (d) => tap({ Up: 12, Down: 13, Left: 14, Right: 15 }[d]), accept: () => tap(0), back: () => tap(1), pause: () => tap(9),
-      push: (x, y) => page.evaluate(([a, b]) => window.__stick(a, b), [x * 0.6, -y * 0.6]),
+      push: (x, y) => page.evaluate(([a, b]) => window.__stick(a, b), [x, -y]), analog: true,
       grab: () => tap(0), leave: () => tap(2), horn: () => tap(3), pedals: [(k) => set(pedal[k], 1), (k) => set(pedal[k], 0)],
     };
   },
@@ -1227,7 +1229,7 @@ for (const [name, build] of Object.entries(soloists)) {
         const dx = b.left + b.width / 2 - a.left - a.width / 2;
         const dy = b.top + b.height / 2 - a.top - a.height / 2;
         const across = b.top < a.bottom && b.bottom > a.top;
-        return across ? (dx > 0 ? 'Right' : 'Left') : dy > 0 ? 'Down' : 'Up';
+        return across || Math.abs(dx) > Math.abs(dy) * 1.3 ? (dx > 0 ? 'Right' : 'Left') : dy > 0 ? 'Down' : 'Up';
       }, full);
       if (to === 'here') return act ? me.accept() : undefined;
       if (to === 'missing') throw new Error(`${sel} is not on this screen`);
@@ -1244,11 +1246,14 @@ for (const [name, build] of Object.entries(soloists)) {
     while (Date.now() < end) {
       const s = await yard(page);
       const d = target(s);
-      if (Math.hypot(d.x, d.y) < 0.2 && s.swing < 0.3) break;
-      const c = (v) => (Math.abs(v) < 0.1 ? 0 : Math.sign(v));
-      // All or nothing, so dab at it when it's close.
+      if (Math.hypot(d.x, d.y) < 0.13 && s.swing < 0.3) break;
+      d.x -= s.lag.x;
+      d.y -= s.lag.y;
+      // A stick leans as far as it needs to. Keys are all or nothing, so dab at it when it's close.
+      const c = (v) => (Math.abs(v) < 0.08 ? 0 : Math.sign(v) * (me.analog ? Math.min(0.28 + Math.abs(v) * 0.3, 1) : 1));
       await me.push(c(d.x), c(d.y));
-      await page.waitForTimeout(Math.hypot(d.x, d.y) < 0.8 ? 30 : 90);
+      if (me.analog) { await page.waitForTimeout(40); continue; }
+      await page.waitForTimeout(Math.hypot(d.x, d.y) < 0.8 ? 40 : 60);
       if (Math.hypot(d.x, d.y) < 0.8) { await me.push(0, 0); await page.waitForTimeout(130); }
     }
     await me.push(0, 0);
@@ -1277,9 +1282,9 @@ for (const [name, build] of Object.entries(soloists)) {
   const [words, arrow] = await lesson();
   check('the first delivery starts by itself and points at something', arrow && words.includes(me.words), words);
   await shot(page, `200-${name}-yard`);
-  await load(4, -0.95);
+  await load(4, -1.1);
   check('then asks for one more', (await lesson())[0].startsWith('One more'), (await lesson())[0]);
-  await load(3, -2.0);
+  await load(3, -2.05);
   check('and says when to go', (await lesson())[0].startsWith('Good enough'), (await lesson())[0]);
   await page.evaluate(() => {
     const { fx } = window.__game.sound;

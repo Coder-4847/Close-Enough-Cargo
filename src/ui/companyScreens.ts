@@ -411,7 +411,7 @@ export function roadCard(c: Company, id: RouteId, route: Route, record: Delivery
 <table><tbody>
   <tr><th>Vehicle</th><td>${VEHICLES[routeVehicle(id)].name}</td></tr>
   <tr><th>Length</th><td>${route.finishX.toFixed(0)} m</td></tr>
-  <tr><th>${sea ? 'Biggest wave' : route.air ? 'Highest ground' : 'Climb'}</th><td>${sea ? `${(sea.trains.reduce((n, t) => n + t.height, 0) * Math.max(...sea.rough) * 2).toFixed(1)} m` : route.air ? `${Math.max(high, 0).toFixed(0)} m` : `${climb.toFixed(0)} m`}</td></tr>
+  <tr><th>${sea ? 'Biggest wave' : route.air ? 'Highest ground' : 'Climb'}</th><td>${sea ? `${(sea.trains.reduce((n, t) => n + t.height, 0) * Math.max(...sea.rough) * 2).toFixed(1)} m` : route.air ? `${high < 1 ? 'Flat fields' : `${high.toFixed(0)} m`}` : `${climb.toFixed(0)} m`}</td></tr>
   <tr><th>${sea ? 'Water' : route.air ? 'Sky' : 'Surface'}</th><td>${route.delivery?.surface.name}</td></tr>
   <tr><th>Best pay</th><td>${best}</td></tr>
   ${record ? `<tr><th>Best stars</th><td class="won-stars">${STAR.repeat(record.stars) || 'None'}</td></tr>` : ''}

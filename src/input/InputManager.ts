@@ -64,6 +64,8 @@ export class InputManager {
   private grabPending = false;
   private turnPending = 0;
   private turnHeld = 0;
+  /** Physics steps the crane keys have been down. */
+  private keyFor = 0;
 
   private readonly keys = new Set<string>();
   private readonly touch = new Map<number, Action>();
@@ -154,8 +156,13 @@ export class InputManager {
   crane(): CraneInput {
     const pad = this.pad();
     const axis = (plus: Action, minus: Action): number => (this.held(plus) ? 1 : 0) - (this.held(minus) ? 1 : 0);
-    const moveX = axis('gas', 'brake') || deadZone(pad?.axes[0] ?? 0);
-    const moveY = axis('noseUp', 'noseDown') || -deadZone(pad?.axes[1] ?? 0);
+    const keyX = axis('gas', 'brake');
+    const keyY = axis('noseUp', 'noseDown');
+    // A tap nudges. Holding builds up to full speed in half a second.
+    this.keyFor = keyX || keyY ? this.keyFor + 1 : 0;
+    const ease = Math.min(0.2 + (this.keyFor / 60) ** 2 * 0.8, 1);
+    const moveX = keyX * ease || deadZone(pad?.axes[0] ?? 0);
+    const moveY = keyY * ease || -deadZone(pad?.axes[1] ?? 0);
     // Keys and sticks take over from the mouse until it moves again.
     if (moveX !== 0 || moveY !== 0 || this.device !== 'keyboard') this.mouse = null;
 
