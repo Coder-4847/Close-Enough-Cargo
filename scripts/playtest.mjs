@@ -522,8 +522,9 @@ if (wants('company')) {
       }
       await press('[data-do=openSettings]');
       await press('[data-arg=company]');
+      const stars = await page.evaluate(() => window.__game.company.stars);
       await press('[data-do=eraseCompany]');
-      check('erasing asks first', await page.evaluate(() => window.__game.company.stars === 17));
+      check('erasing asks first', stars > 0 && (await page.evaluate(() => window.__game.company.stars)) === stars, `${stars} stars`);
       await press('[data-do=eraseCompany]');
       check('then starts over', await page.evaluate(() => window.__game.company.stars === 0 && window.__game.sim.truck.tuning.engine.powerKw < 100));
     }
