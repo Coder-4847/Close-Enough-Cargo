@@ -6,7 +6,7 @@ A physics delivery game for the browser. Stack a load with the crane, get it the
 
 **[Play it now](https://coder-4847.github.io/Close-Enough-Cargo/)**. Free, no download, no account.
 
-[![A piano is rarely the worst idea on the yard](docs/title.jpg)](https://coder-4847.github.io/Close-Enough-Cargo/)
+[![The title screen, with an overloaded pickup setting off](docs/title.jpg)](https://coder-4847.github.io/Close-Enough-Cargo/)
 
 | | |
 |---|---|

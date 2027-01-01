@@ -25,8 +25,8 @@ const measure = () => page.evaluate(() => { globalThis.gc?.(); return { ...windo
 const rounds = [];
 for (let round = 0; round < 3; round++) {
   for (const id of jobs) {
-    await page.evaluate((j) => window.__game.play(j), id);
-    await page.waitForFunction(() => window.__game.screen === 'load', null, { timeout: 30000 });
+    await page.evaluate((j) => { window.__before = window.__game.sim; window.__game.play(j); }, id);
+    await page.waitForFunction(() => window.__game.screen === 'load' && window.__game.sim !== window.__before, null, { timeout: 30000 });
     routes.add(await page.evaluate(() => window.__game.sim.route.name ?? window.__game.sim.route.id));
     await page.waitForTimeout(350);
   }
