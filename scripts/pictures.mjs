@@ -33,12 +33,14 @@ const shot = async (path, job, seconds, setup = '') => {
     const g = window.__game;
     const { sim } = g;
     for (let i = 0; i < seconds * 120; i++) { sim.step(g.autopilot(sim)); if (i % 2) g.renderer.step(sim); }
+    // Time for hatches to shut, which is drawn rather than simulated.
+    for (let i = 0; i < 25; i++) g.renderer.render(sim, 1, 0.1);
     g.renderer.cut(sim, false);
     g.renderer.scale = 1;
     g.renderer.resize();
   }, seconds);
-  // Long enough for hatches to shut.
-  await p.waitForTimeout(2500);
+  await p.waitForFunction(() => getComputedStyle(document.querySelector('.veil')).opacity === '0');
+  await p.waitForTimeout(900);
   await p.screenshot({ path, type: 'jpeg', quality: 84 });
 };
 /** A heap: everything up to this heavy, in rows, until it is this high. */
